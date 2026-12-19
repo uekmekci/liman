@@ -88,10 +88,11 @@ public partial class App : Application
     // Kabuk.exe --test : ağ ve ekran gerektirmeyen öz denetim, çıkış kodu 0 = geçti
     static int Sinama()
     {
-        const string j = """{"current":{"time":"2026-12-19T15:15","temperature_2m":12.4,"weather_code":61},"hourly":{"time":["2026-12-19T14:00","2026-12-19T15:00","2026-12-19T16:00","2026-12-19T17:00"],"temperature_2m":[13.0,12.0,11.0,10.0]},"daily":{"temperature_2m_max":[14.2],"temperature_2m_min":[8.1]}}""";
+        const string j = """{"current":{"time":"2026-12-19T15:15","temperature_2m":12.4,"weather_code":61},"hourly":{"time":["2026-12-19T14:00","2026-12-19T15:00","2026-12-19T16:00","2026-12-19T17:00"],"temperature_2m":[13.0,12.0,11.0,10.0]},"daily":{"time":["2026-12-19","2026-12-20"],"weather_code":[61,3],"temperature_2m_max":[14.2,10.0],"temperature_2m_min":[8.1,4.5],"precipitation_probability_max":[80,null]}}""";
         HavaVeri.Coz(j);
         bool tamam = HavaVeri.Hazir && HavaVeri.Sicaklik == 12.4 && HavaVeri.Max == 14.2 && HavaVeri.Min == 8.1
             && HavaVeri.Saatlik.Length == 3 && HavaVeri.Saatlik[0] == (15, 12.0) && HavaVeri.Saatlik[2] == (17, 10.0)
+            && HavaVeri.Gunler.Count == 2 && HavaVeri.Gunler[1] == (new DateTime(2026, 12, 20), 3, 4.5, 10.0, 0) && HavaVeri.Gunler[0].Yagis == 80
             && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
         Console.WriteLine(tamam ? "GEÇTİ" : "KALDI");
         return tamam ? 0 : 1;

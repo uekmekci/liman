@@ -4,6 +4,7 @@
     <!-- 10.0.19041: "şu an çalan" bilgisi için WinRT (Windows.Media.Control) -->
     <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>simge.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <SatelliteResourceLanguages>tr</SatelliteResourceLanguages>

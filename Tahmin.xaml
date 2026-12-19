@@ -1,0 +1,34 @@
+<Window x:Class="Kabuk.Tahmin" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" Width="440" SizeToContent="Height" Deactivated="Kapat" PreviewKeyDown="Tus">
+  <Border Background="{DynamicResource ZeminKoyu}" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="24" Padding="20,16">
+    <StackPanel>
+      <TextBlock x:Name="Baslik" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
+      <ItemsControl x:Name="Liste">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border BorderBrush="#18FFFFFF" BorderThickness="0,1,0,0" Padding="0,7">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="96"/><ColumnDefinition/><ColumnDefinition Width="42"/>
+                  <ColumnDefinition Width="36"/><ColumnDefinition Width="90"/><ColumnDefinition Width="36"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Gun}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                  <Ellipse Width="10" Height="10" Fill="{Binding Renk}" Margin="0,0,8,0"/>
+                  <TextBlock Text="{Binding Durum}" FontSize="12" Opacity=".85"/>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding Yagis}" FontSize="11" Foreground="#9CC8FF" VerticalAlignment="Center" ToolTip="Yağış olasılığı"/>
+                <TextBlock Grid.Column="3" Text="{Binding Min}" FontSize="12" Opacity=".7" TextAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <!-- 14 günün en düşük-en yüksek aralığı içinde o günün payı -->
+                <Grid Grid.Column="4" Height="6" VerticalAlignment="Center">
+                  <Border Background="#28FFFFFF" CornerRadius="3"/>
+                  <Border Background="{Binding Renk}" CornerRadius="3" HorizontalAlignment="Left" Margin="{Binding Sol}" Width="{Binding Gen}"/>
+                </Grid>
+                <TextBlock Grid.Column="5" Text="{Binding Max}" FontSize="12" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center"/>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </Border>
+</Window>

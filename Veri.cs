@@ -219,6 +219,7 @@ static class HavaVeri
     public static double Sicaklik, Min, Max;
     public static int Kod;
     public static (int Saat, double Derece)[] Saatlik = [];
+    public static List<(DateTime Gun, int Kod, double Min, double Max, int Yagis)> Gunler = new();
 
     public static async Task Yenile()
     {
@@ -231,7 +232,7 @@ static class HavaVeri
                 else if (!await Cihazdan()) await AdIle("Istanbul");
             }
             Coz(await ag.GetStringAsync("https://api.open-meteo.com/v1/forecast?" + konum +
-                "&current=temperature_2m,weather_code&hourly=temperature_2m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2"));
+                "&current=temperature_2m,weather_code&hourly=temperature_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=14"));
         }
         catch { }
     }
@@ -279,8 +280,18 @@ static class HavaVeri
         var t = k.GetProperty("hourly").GetProperty("temperature_2m").EnumerateArray().Select(e => e.GetDouble()).ToList();
         int i = Math.Max(0, z.FindIndex(s => s.StartsWith(simdi)));
         Saatlik = Enumerable.Range(i, Math.Min(5, z.Count - i)).Select(n => (int.Parse(z[n].Substring(11, 2)), t[n])).ToArray();
-        Max = k.GetProperty("daily").GetProperty("temperature_2m_max")[0].GetDouble();
-        Min = k.GetProperty("daily").GetProperty("temperature_2m_min")[0].GetDouble();
+        var g = k.GetProperty("daily");
+        Max = g.GetProperty("temperature_2m_max")[0].GetDouble();
+        Min = g.GetProperty("temperature_2m_min")[0].GetDouble();
+        Gunler = new();
+        if (g.TryGetProperty("time", out var gt) && g.TryGetProperty("weather_code", out var gk))
+            for (int n = 0; n < gt.GetArrayLength(); n++)
+            {
+                // yağış olasılığı uzak günlerde null gelebiliyor
+                int yagis = g.TryGetProperty("precipitation_probability_max", out var gy) && gy[n].ValueKind == JsonValueKind.Number ? gy[n].GetInt32() : 0;
+                Gunler.Add((DateTime.Parse(gt[n].GetString()!, CultureInfo.InvariantCulture), gk[n].GetInt32(),
+                    g.GetProperty("temperature_2m_min")[n].GetDouble(), g.GetProperty("temperature_2m_max")[n].GetDouble(), yagis));
+            }
         Hazir = true;
     }
 

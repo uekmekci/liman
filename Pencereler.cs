@@ -168,6 +168,12 @@ public partial class HavaKarti : Window
 public partial class HavaKarti
 {
     string sahne = "";
+    readonly Tahmin tahmin = new();
+
+    void Tikla(object s, MouseButtonEventArgs e)
+    {
+        if (tahmin.IsVisible) tahmin.Hide(); else tahmin.Ac_(Left - 10, Top);
+    }
 
     public void Canli(bool ac) => Sahne.Visibility = ac ? Visibility.Visible : Visibility.Collapsed;
 
@@ -679,6 +685,49 @@ public partial class Denetim : Window
         var k = ((string)((FrameworkElement)s).Tag).Split('|');
         try { System.Diagnostics.Process.Start(k[0], k[1]); } catch { }
         Hide();
+    }
+
+    void Kapat(object? s, EventArgs e) => Hide();
+    void Tus(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Hide(); }
+}
+
+/// Hava kartına tıklayınca açılan 14 günlük tahmin.
+public partial class Tahmin : Window
+{
+    public Tahmin()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => Sistem.Arac(this, false);
+        // yükseklik içeriğe göre; ekrandan taşmasın
+        SizeChanged += (_, _) => Top = Math.Max(10, Math.Min(Top, SystemParameters.PrimaryScreenHeight - ActualHeight - 10));
+    }
+
+    /// sag/ust: panelin sağ üst köşesinin duracağı nokta.
+    public void Ac_(double sag, double ust)
+    {
+        var g = HavaVeri.Gunler;
+        Baslik.Text = g.Count == 0 ? "Tahmin henüz alınamadı" : $"{HavaVeri.Sehir} \u00B7 {g.Count} günlük tahmin";
+        if (g.Count > 0)
+        {
+            const double ray = 90; // çubuk genişliği (XAML'deki sütunla aynı)
+            double dusuk = g.Min(x => x.Min), aralik = Math.Max(1, g.Max(x => x.Max) - dusuk);
+            Liste.ItemsSource = g.Select((x, i) => new
+            {
+                Gun = i == 0 ? "Bugün" : x.Gun.ToString("ddd d MMM", Bicim.Tr),
+                Durum = HavaVeri.Metin(x.Kod),
+                Renk = (Brush)new BrushConverter().ConvertFromString(
+                    x.Kod >= 95 ? "#B58CFF" : x.Kod is >= 71 and <= 77 or 85 or 86 ? "#FFFFFF" : x.Kod >= 51 ? "#6FB6FF" : x.Kod >= 2 ? "#C8D0DA" : "#FFD86A")!,
+                Yagis = x.Yagis > 0 ? $"%{x.Yagis}" : "",
+                Min = Bicim.Derece(x.Min),
+                Max = Bicim.Derece(x.Max),
+                Sol = new Thickness((x.Min - dusuk) / aralik * ray, 0, 0, 0),
+                Gen = Math.Max(6, (x.Max - x.Min) / aralik * ray),
+            }).ToList();
+        }
+        Left = Math.Max(10, sag - Width);
+        Top = ust;
+        Show();
+        Activate();
     }
 
     void Kapat(object? s, EventArgs e) => Hide();
