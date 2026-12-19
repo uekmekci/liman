@@ -46,6 +46,14 @@ static class Tema
         Uygula(false);
     }
 
+    /// Tema renginin beyaza yakın açık tonu (saat gibi zeminsiz öğeler için).
+    public static Color Acik(byte alfa)
+    {
+        var c = (Color)ColorConverter.ConvertFromString(Renk);
+        byte K(byte x) => (byte)(x + (255 - x) * .78);
+        return Color.FromArgb(alfa, K(c.R), K(c.G), K(c.B));
+    }
+
     public static void Uygula(bool kaydet = true)
     {
         var c = (Color)ColorConverter.ConvertFromString(Renk);
@@ -69,12 +77,14 @@ public partial class Saat : Window
         SourceInitialized += (_, _) => Sistem.Arac(this, true);
         Loaded += (_, _) => Sistem.Alta(this); // Show() öne getirir; gösterildikten sonra en alta it
         SizeChanged += (_, _) => { Left = (SystemParameters.PrimaryScreenWidth - ActualWidth) / 2; Top = 120; };
+        Tema.Degisti += () => { eski = ""; if (IsLoaded) Guncelle(); }; // rakamları yeni renkle yeniden çiz
     }
 
     public void Guncelle()
     {
         Sistem.Alta(this); // başka şeyler öne çıkarabiliyor; her saniye alta itmek ucuz ve sağlam
         Tarih.Text = DateTime.Now.ToString("dddd, d MMMM", Bicim.Tr);
+        Tarih.Foreground = new SolidColorBrush(Tema.Acik(0xF0));
         var t = DateTime.Now.ToString("HH:mm");
         if (t == eski) return;
         eski = t;
@@ -98,7 +108,8 @@ public partial class Saat : Window
         "M30,62 C0,62 2,5 30,5 C58,5 60,62 30,62 C-2,62 -2,135 30,135 C62,135 62,62 30,62 Z",
         "M20,135 C40,110 55,80 55,45 C55,-8 5,-8 5,45 C5,90 52,88 54,50",
     };
-    static readonly Brush Cam = new LinearGradientBrush(Color.FromArgb(0xD0, 255, 255, 255), Color.FromArgb(0x60, 255, 255, 255), 90);
+    // Cam rakamlar tema renginin açık tonuyla boyanır.
+    static Brush Cam => new LinearGradientBrush(Tema.Acik(0xD8), Tema.Acik(0x70), 90);
 
     static Path Rakam(int i) => new()
     {
