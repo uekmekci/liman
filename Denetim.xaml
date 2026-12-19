@@ -133,14 +133,40 @@
           </StackPanel>
         </Border>
         <StackPanel Grid.Column="2" VerticalAlignment="Center">
-          <ToggleButton x:Name="Wifi" Style="{StaticResource Hap}" Tag="&#xE701;" Click="Radyo">
+          <ToggleButton x:Name="Wifi" Style="{StaticResource Hap}" Tag="&#xE701;" Click="Radyo" MouseEnter="WifiUstunde">
             <StackPanel><TextBlock Text="Wi-Fi" FontSize="12" FontWeight="SemiBold"/><TextBlock x:Name="WifiDurum" FontSize="10" Opacity=".7"/></StackPanel>
           </ToggleButton>
-          <ToggleButton x:Name="Bt" Style="{StaticResource Hap}" Tag="&#xE702;" Click="Radyo" Margin="0,8,0,0">
+          <ToggleButton x:Name="Bt" Style="{StaticResource Hap}" Tag="&#xE702;" Click="Radyo" Margin="0,8,0,0" MouseEnter="BtUstunde">
             <StackPanel><TextBlock Text="Bluetooth" FontSize="12" FontWeight="SemiBold"/><TextBlock x:Name="BtDurum" FontSize="10" Opacity=".7"/></StackPanel>
           </ToggleButton>
         </StackPanel>
       </Grid>
+      <!-- Wi-Fi ya da Bluetooth'un üzerine gelince açılan liste: ağlar / eşleşmiş cihazlar -->
+      <Border x:Name="Ek" Style="{StaticResource Kart}" Visibility="Collapsed">
+        <StackPanel>
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE711;" FontSize="11" Width="26" Height="26" Click="EkKapat" ToolTip="Kapat"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE713;" FontSize="13" Width="26" Height="26" Click="EkAyar" ToolTip="Windows ayarlarında aç"/>
+            <TextBlock x:Name="EkBaslik" Style="{StaticResource Baslik}" VerticalAlignment="Center" Margin="0"/>
+          </DockPanel>
+          <TextBlock x:Name="EkDurum" FontSize="11" Opacity=".7" Margin="0,2,0,4"/>
+          <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Hidden">
+            <ItemsControl x:Name="EkListe">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource Dugme}" Click="EkTikla" Padding="8,6" HorizontalContentAlignment="Stretch">
+                    <DockPanel>
+                      <TextBlock Text="{Binding Simge}" FontFamily="{StaticResource Simge}" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Alt}" FontSize="10" Opacity=".7" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                      <TextBlock Text="{Binding Ad}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+      </Border>
       <UniformGrid Rows="1" Margin="0,12,0,0">
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE72E;" Tag="rundll32.exe|user32.dll,LockWorkStation" Click="Calistir" ToolTip="Kilitle"/>
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE722;" Tag="explorer.exe|ms-screenclip:" Click="Calistir" ToolTip="Ekran görüntüsü"/>

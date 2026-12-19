@@ -47,6 +47,17 @@ public partial class App : Application
             using (var f = System.IO.File.Create(System.IO.Path.Combine(AppContext.BaseDirectory, "simge-tani.png"))) k.Save(f);
             Environment.Exit(0);
         }
+        if (e.Args.Contains("--wifi"))
+        {
+            // Yalnızca tarar ve sayar; hiçbir ağa bağlanmaz.
+            var erisim = await global::Windows.Devices.WiFi.WiFiAdapter.RequestAccessAsync();
+            var ad = await global::Windows.Devices.WiFi.WiFiAdapter.FindAllAdaptersAsync();
+            int ag = -1;
+            if (ad.Count > 0) { await ad[0].ScanAsync(); ag = ad[0].NetworkReport.AvailableNetworks.Select(n => n.Ssid).Where(x => x != "").Distinct().Count(); }
+            var bt = await global::Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(global::Windows.Devices.Bluetooth.BluetoothDevice.GetDeviceSelectorFromPairingState(true));
+            Console.WriteLine($"wifiErisim={erisim} bagdastirici={ad.Count} ag={ag} btEslesmis={bt.Count}");
+            Environment.Exit(0);
+        }
         if (e.Args.Contains("--konum")) { Console.WriteLine(await HavaVeri.Cihazdan() ? "konum alındı: " + HavaVeri.Sehir : "konum alınamadı"); Environment.Exit(0); }
         tek = new Mutex(true, "Kabuk.TekOrnek", out bool ilk);
         if (!ilk) { Shutdown(); return; }
@@ -61,7 +72,14 @@ public partial class App : Application
         saat.Show(); hava.Show(); ada.Show(); rihtim.Show();
 
         var sn = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        sn.Tick += async (_, _) => { await Medya.Yenile(); Ciz(); };
+        sn.Tick += async (_, _) =>
+        {
+            // Explorer yeniden başlarsa masaüstüyle birlikte içine gömülü pencereler de yok olur; yeniden kur.
+            if (PresentationSource.FromVisual(saat) == null) { saat = new Saat(); saat.Show(); }
+            if (PresentationSource.FromVisual(hava) == null) { hava = new HavaKarti(); hava.Show(); }
+            await Medya.Yenile();
+            Ciz();
+        };
         sn.Start();
         var gor = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         gor.Tick += (_, _) => Gorunurluk();
@@ -70,8 +88,8 @@ public partial class App : Application
         hv.Tick += async (_, _) => { await HavaVeri.Yenile(); Ciz(); };
         hv.Start();
 
-        // Masaüstüne geçince saat ve hava kartı anında gelsin, bar anında gizlensin/çıksın.
-        Sistem.OnPencereDegisince(() => { Sistem.Alta(saat); Sistem.Alta(hava); Gorunurluk(); });
+        // Öndeki pencere değişince bar anında gizlensin/çıksın.
+        Sistem.OnPencereDegisince(Gorunurluk);
 
         Ciz();
         await HavaVeri.Yenile();

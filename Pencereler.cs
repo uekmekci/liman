@@ -7,7 +7,10 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
+using Windows.Devices.WiFi;
 using Path = System.Windows.Shapes.Path;
 
 namespace Kabuk;
@@ -77,14 +80,14 @@ public partial class Saat : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => Sistem.Arac(this, true);
-        Loaded += (_, _) => Sistem.Alta(this); // Show() öne getirir; gösterildikten sonra en alta it
+        Loaded += (_, _) => gomulu = Sistem.Gom(this);
         SizeChanged += (_, _) => { Left = (SystemParameters.PrimaryScreenWidth - ActualWidth) / 2; Top = 120; };
         Tema.Degisti += () => { eski = ""; if (IsLoaded) Guncelle(); }; // rakamları yeni renkle yeniden çiz
     }
 
     public void Guncelle()
     {
-        Sistem.Alta(this); // başka şeyler öne çıkarabiliyor; her saniye alta itmek ucuz ve sağlam
+        if (gomulu) Sistem.Alta(this); else gomulu = Sistem.Gom(this); // tıklanınca öne çıkarsa geri it
         Tarih.Text = DateTime.Now.ToString("dddd, d MMMM", Bicim.Tr);
         Tarih.Foreground = new SolidColorBrush(Tema.Acik(0xF0));
         var t = DateTime.Now.ToString("HH:mm");
@@ -95,6 +98,7 @@ public partial class Saat : Window
     }
 
     string eski = "";
+    bool gomulu;
 
     // İnce, yuvarlak uçlu cam rakamlar: 60x140 kutuda tek çizgi.
     static readonly string[] Cizgi =
@@ -142,12 +146,12 @@ public partial class HavaKarti : Window
         void Yer() => Left = SystemParameters.PrimaryScreenWidth - Width - (Tema.Konum == 3 ? 120 : 60); // solda masaüstü simgeleri var; bar sağdaysa ona yer aç
         Tema.Degisti += Yer;
         Yer();
-        Loaded += (_, _) => Sistem.Alta(this);
+        Loaded += (_, _) => gomulu = Sistem.Gom(this);
     }
 
     public void Guncelle()
     {
-        Sistem.Alta(this);
+        if (gomulu) Sistem.Alta(this); else gomulu = Sistem.Gom(this);
         int s = DateTime.Now.Hour;
         bool gece = s < 6 || s >= 19;
         Vakit.Text = s < 6 ? "Gece" : s < 11 ? "Sabah" : s < 17 ? "Öğle" : s < 22 ? "Akşam" : "Gece";
@@ -168,6 +172,7 @@ public partial class HavaKarti : Window
 public partial class HavaKarti
 {
     string sahne = "";
+    bool gomulu;
     readonly Tahmin tahmin = new();
 
     void Tikla(object s, MouseButtonEventArgs e)
@@ -603,6 +608,8 @@ public partial class Denetim : Window
     public async void Ac_(double sag, double alt, bool sagdan, bool alttan)
     {
         (this.sag, this.alt, this.sagdan, this.alttan) = (sag, alt, sagdan, alttan);
+        Ek.Visibility = Visibility.Collapsed;
+        ekTur = 0;
         yukleniyor = true; // kaydırıcıları doldururken sistemi geri yazma
         SesKaydir.Value = Sistem.Ses * 100;
         int p = Sistem.Parlaklik();
@@ -655,6 +662,93 @@ public partial class Denetim : Window
         var r = radyolar?.FirstOrDefault(x => x.Kind == (b == Wifi ? RadioKind.WiFi : RadioKind.Bluetooth));
         try { if (r != null) await r.SetStateAsync(b.IsChecked == true ? RadioState.On : RadioState.Off); } catch { }
         await RadyoOku();
+    }
+
+    // ---- Genişleyen liste: Wi-Fi ağları (1) ya da Bluetooth cihazları (2)
+    record EkOge(string Simge, string Ad, string Alt, object? Veri);
+    int ekTur;
+    WiFiAdapter? wifi;
+
+    void EkAc(int tur, string baslik)
+    {
+        ekTur = tur;
+        EkBaslik.Text = baslik;
+        EkDurum.Text = "Aranıyor\u2026";
+        EkListe.ItemsSource = null;
+        Ek.Visibility = Visibility.Visible;
+    }
+
+    void EkKapat(object s, RoutedEventArgs e) { Ek.Visibility = Visibility.Collapsed; ekTur = 0; }
+
+    void EkAyar(object s, RoutedEventArgs e)
+    {
+        System.Diagnostics.Process.Start("explorer.exe", ekTur == 1 ? "ms-settings:network-wifi" : "ms-settings:bluetooth");
+        Hide();
+    }
+
+    async void WifiUstunde(object s, MouseEventArgs e)
+    {
+        if (ekTur == 1) return;
+        EkAc(1, "Wi-Fi ağları");
+        try
+        {
+            if (await WiFiAdapter.RequestAccessAsync() != WiFiAccessStatus.Allowed) { EkDurum.Text = "Wi-Fi'ye erişim yok (Ayarlar > Gizlilik > Konum)"; return; }
+            wifi ??= (await WiFiAdapter.FindAllAdaptersAsync()).FirstOrDefault();
+            if (wifi == null) { EkDurum.Text = "Wi-Fi bağdaştırıcısı yok"; return; }
+            await AglariDoldur();   // önce bilinen liste
+            await wifi.ScanAsync(); // sonra taze tarama
+            await AglariDoldur();
+        }
+        catch { EkDurum.Text = "Ağlar okunamadı"; }
+    }
+
+    async Task AglariDoldur()
+    {
+        if (ekTur != 1 || wifi == null) return;
+        string? bagli = (await wifi.NetworkAdapter.GetConnectedProfileAsync())?.ProfileName;
+        var l = wifi.NetworkReport.AvailableNetworks.Where(n => n.Ssid != "")
+            .GroupBy(n => n.Ssid).Select(g => g.OrderByDescending(n => n.SignalBars).First()) // aynı ağın en güçlü erişim noktası
+            .OrderByDescending(n => n.Ssid == bagli).ThenByDescending(n => n.SignalBars)
+            .Select(n => new EkOge("\uE701", n.Ssid,
+                n.Ssid == bagli ? "Bağlı" : n.SecuritySettings.NetworkAuthenticationType == global::Windows.Networking.Connectivity.NetworkAuthenticationType.Open80211 ? "Açık ağ" : "Güvenli", n))
+            .ToList();
+        EkListe.ItemsSource = l;
+        EkDurum.Text = l.Count == 0 ? "Ağ bulunamadı" : "Bağlanmak için ağa tıkla";
+    }
+
+    async void BtUstunde(object s, MouseEventArgs e)
+    {
+        if (ekTur == 2) return;
+        EkAc(2, "Bluetooth cihazları");
+        try
+        {
+            // shortcut: yalnız klasik eşleşmiş cihazlar; BLE (düşük enerji) cihazları listede yok.
+            var l = new List<EkOge>();
+            foreach (var d in await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true)))
+            {
+                var c = await BluetoothDevice.FromIdAsync(d.Id);
+                l.Add(new EkOge("\uE702", d.Name, c?.ConnectionStatus == BluetoothConnectionStatus.Connected ? "Bağlı" : "Eşleşmiş", null));
+            }
+            if (ekTur != 2) return;
+            EkListe.ItemsSource = l;
+            EkDurum.Text = l.Count == 0 ? "Eşleşmiş cihaz yok" : "Bağlamak ya da yeni cihaz eklemek için tıkla";
+        }
+        catch { EkDurum.Text = "Cihazlar okunamadı"; }
+    }
+
+    async void EkTikla(object s, RoutedEventArgs e)
+    {
+        var o = (EkOge)((FrameworkElement)s).DataContext;
+        // Bluetooth'ta bağlanmayı Windows'un kendi sayfası yapar (uygulamalara açık bir "bağlan" yolu yok).
+        if (o.Veri is not WiFiAvailableNetwork ag || wifi == null) { EkAyar(s, e); return; }
+        if (o.Alt == "Bağlı") return;
+        EkDurum.Text = $"{o.Ad} ağına bağlanılıyor\u2026";
+        bool oldu = false;
+        try { oldu = (await wifi.ConnectAsync(ag, WiFiReconnectionKind.Automatic)).ConnectionStatus == WiFiConnectionStatus.Success; } catch { }
+        if (oldu) { await AglariDoldur(); return; }
+        // Kayıtlı parolası olmayan ağ: parolayı Windows'un kendi ağ penceresi sorar.
+        System.Diagnostics.Process.Start("explorer.exe", "ms-availablenetworks:");
+        Hide();
     }
 
     void SesDegis(object s, RoutedEventArgs e) { if (!yukleniyor) Sistem.Ses = SesKaydir.Value / 100; }

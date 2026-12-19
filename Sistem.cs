@@ -101,6 +101,18 @@ static class Sistem
         SetWindowPos(h, ust, 0, 0, 0, 0, 0x13); // ust'un altına; ust yoksa (0 = HWND_TOP) en üste
     }
 
+    /// Pencereyi masaüstü penceresine bağlar (sahibi yapar): Windows, sahipli pencereyi sahibiyle birlikte
+    /// taşır, yani Win+D masaüstünü öne aldığı anda saat ve kart da onunla gelir. Çocuk yapmak (SetParent)
+    /// denendi: saydam WPF penceresi masaüstünün çocuğu olunca hiç çizilmiyor.
+    public static bool Gom(Window w)
+    {
+        var m = Masaustu();
+        if (m == IntPtr.Zero) return false;
+        SetWindowLongPtr(new WindowInteropHelper(w).Handle, -8, m); // GWLP_HWNDPARENT = sahip
+        Alta(w);
+        return true;
+    }
+
     /// Pencerenin arkasını bulanıklaştırır / bulanıklığı kaldırır.
     /// Windows bulanıklığı yalnızca kendi yuvarlak köşesiyle (yaklaşık 8 birim) kırpar; daha yuvarlak şekillerde dışarı taşar.
     public static void Bulanik(Window w, bool ac)
