@@ -28,7 +28,7 @@ public record Grup(string Ad, List<Uyg> Uygulamalar)
 static class Gruplar
 {
     public static readonly List<Grup> Liste = new();
-    static string Dosya => Path.Combine(AppContext.BaseDirectory, "gruplar.txt");
+    static string Dosya => Path.Combine(Sistem.Klasor, "gruplar.txt");
 
     // İlk açılışta ada bakarak doldurulan başlangıç grupları; sonrası kullanıcının.
     static readonly (string Ad, string[] Anahtar)[] Tohum =
@@ -228,7 +228,7 @@ static class HavaVeri
         {
             if (konum == null)
             {
-                var dosya = Path.Combine(AppContext.BaseDirectory, "sehir.txt");
+                var dosya = Path.Combine(Sistem.Klasor, "sehir.txt");
                 if (File.Exists(dosya)) await AdIle(File.ReadAllText(dosya).Trim());
                 else if (!await Cihazdan()) await AdIle("Istanbul");
             }

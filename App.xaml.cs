@@ -32,7 +32,7 @@ public partial class App : Application
         {
             var l = Uygulamalar.Sabitler();
             // gruplar.txt'deki Başlat menüsü öğelerini de çiz (baş aşağı gelenler bunlardı)
-            var gt = System.IO.Path.Combine(AppContext.BaseDirectory, "gruplar.txt");
+            var gt = System.IO.Path.Combine(Sistem.Klasor, "gruplar.txt");
             if (System.IO.File.Exists(gt))
                 foreach (var y in System.IO.File.ReadAllLines(gt).SelectMany(x => x.Split('=', 2).Last().Split('|')).Distinct().Take(24))
                     l.Add(new Uyg(y, y, Sistem.Simge(y, 96)));
@@ -49,7 +49,7 @@ public partial class App : Application
             r.Render(g);
             var k = new System.Windows.Media.Imaging.PngBitmapEncoder();
             k.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(r));
-            using (var f = System.IO.File.Create(System.IO.Path.Combine(AppContext.BaseDirectory, "simge-tani.png"))) k.Save(f);
+            using (var f = System.IO.File.Create(System.IO.Path.Combine(Sistem.Klasor, "simge-tani.png"))) k.Save(f);
             Environment.Exit(0);
         }
         if (e.Args.Contains("--yakala"))
@@ -63,7 +63,7 @@ public partial class App : Application
                 Yakala.Sekil("Ok", new Point(380, 200), new Point(230, 130), Colors.Yellow),
             };
             var b = Yakala.Birlestir(ek, new Rect(300, 200, 400, 240), c, o);
-            Yakala.Yaz(b, System.IO.Path.Combine(AppContext.BaseDirectory, "yakala-tani.png"));
+            Yakala.Yaz(b, System.IO.Path.Combine(Sistem.Klasor, "yakala-tani.png"));
             bool tamam = ek.PixelWidth > 0 && b.PixelWidth == (int)(400 * o) && b.PixelHeight == (int)(240 * o) && c[1].StylusPoints.Count == 5;
             Console.WriteLine($"ekran={ek.PixelWidth}x{ek.PixelHeight} olcek={o} cikti={b.PixelWidth}x{b.PixelHeight} {(tamam ? "GEÇTİ" : "KALDI")}");
             Environment.Exit(tamam ? 0 : 1);

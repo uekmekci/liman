@@ -35,7 +35,7 @@ static class Tema
     public static int Konum; // barın yeri: 0 alt, 1 üst, 2 sol, 3 sağ
     public static int Gosterge; // bardaki halka: 0 pil, 1 RAM, 2 işlemci, 3 gizli
     public static event Action? Degisti;
-    static string Dosya => System.IO.Path.Combine(AppContext.BaseDirectory, "tema.txt");
+    static string Dosya => System.IO.Path.Combine(Sistem.Klasor, "tema.txt");
 
     public static void Yukle()
     {
