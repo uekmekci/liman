@@ -30,7 +30,7 @@ public partial class App : Application
         }
         if (e.Args.Contains("--simge"))
         {
-            var l = Uygulamalar.Sabitler();
+            var l = Uygulamalar.Sabit.ToList();
             // gruplar.txt'deki Başlat menüsü öğelerini de çiz (baş aşağı gelenler bunlardı)
             var gt = System.IO.Path.Combine(Sistem.Klasor, "gruplar.txt");
             if (System.IO.File.Exists(gt))

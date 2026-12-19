@@ -362,6 +362,23 @@ public partial class Rihtim : Window
     DateTime onGiris;
     public bool PanelAcik => baslatici.IsVisible || denetim.IsVisible || onizleme.IsVisible;
 
+    // Simgeye sağ tık: bara sabitle / sabitlemeyi kaldır, açıksa pencereyi kapat
+    void SimgeMenu(object s, ContextMenuEventArgs e)
+    {
+        var b = (Button)s;
+        var u = (Uyg)b.DataContext;
+        onizleme.Gizle();
+        b.ContextMenu!.Items.Clear();
+        void Ekle(string baslik, Action is_)
+        {
+            var m = new MenuItem { Header = baslik };
+            m.Click += (_, _) => is_();
+            b.ContextMenu.Items.Add(m);
+        }
+        Ekle(Uygulamalar.Sabitli(u) ? "Sabitlemeyi kaldır" : "Bara sabitle", () => Uygulamalar.SabitDegistir(u));
+        if (u.Acik) Ekle("Pencereyi kapat", () => Sistem.Kapat(u.Pencere));
+    }
+
     void OnizleGir(object s, MouseEventArgs e)
     {
         var b = (FrameworkElement)s;
@@ -397,7 +414,7 @@ public partial class Rihtim : Window
         onZaman.Stop();
     }
 
-    readonly List<Uyg> sabit = Uygulamalar.Sabitler();
+    List<Uyg> sabit => Uygulamalar.Sabit;
     string imza = "-";
 
     public Rihtim()
@@ -409,6 +426,7 @@ public partial class Rihtim : Window
         ContextMenuOpening += (_, _) => AcilisOge.Header = Sistem.Acilista ? "Açılışta başlat: açık" : "Açılışta başlat: kapalı";
         ContextMenuOpening += (_, _) => CubukOge.Header = ((App)Application.Current).CubukGizli ? "Windows görev çubuğunu göster" : "Windows görev çubuğunu gizle";
         onZaman.Tick += OnizleTik;
+        Uygulamalar.SabitDegisti += () => { imza = "-"; Uygulamalar_(); };
         Uygulamalar_();
     }
 
@@ -539,7 +557,7 @@ public partial class Rihtim : Window
 public partial class Baslatici : Window
 {
     List<Uyg> tumu = new();
-    readonly List<Uyg> sabit;
+    List<Uyg> sabit => Uygulamalar.Sabit;
     Grup? acik;     // Gruplar sekmesinde içine girilen grup
     Uyg? bekleyen;  // "Yeni grup" seçildi: arama kutusuna yazılacak adı bekliyor
 
@@ -549,7 +567,7 @@ public partial class Baslatici : Window
         SourceInitialized += (_, _) => { Sistem.Arac(this, false); };
         Kullanici.Text = Environment.UserName;
         BasHarf.Text = Environment.UserName[..1].ToUpper(Bicim.Tr);
-        sabit = Uygulamalar.Sabitler();
+        Uygulamalar.SabitDegisti += () => Suz(null, null);
         Uygulamalar.TumuYukle(l => { tumu = l; Gruplar.Yukle(l); Suz(null, null); });
     }
 
@@ -597,8 +615,9 @@ public partial class Baslatici : Window
         var u = (Uyg)b.DataContext;
         var m = b.ContextMenu!;
         m.Items.Clear();
-        // shortcut: sabitlenenler kısayol dosyasıdır, gruplar ise Başlat menüsü öğesi tutar; o sekmede menü yok.
-        if (SekmeSabit.IsChecked == true) { e.Handled = true; return; }
+        m.Items.Add(Oge(Uygulamalar.Sabitli(u) ? "Bardan kaldır" : "Bara sabitle", () => Uygulamalar.SabitDegistir(u)));
+        // shortcut: sabitlenenler kısayol dosyası olabilir, gruplar ise Başlat menüsü öğesi tutar; o sekmede grup menüsü yok.
+        if (SekmeSabit.IsChecked == true) return;
         foreach (var g in Gruplar.Liste.Where(g => !g.Uygulamalar.Contains(u)))
             m.Items.Add(Oge($"\u201C{g.Ad}\u201D grubuna ekle", () => { g.Uygulamalar.Add(u); Gruplar.Kaydet(); }));
         m.Items.Add(Oge("Yeni grup\u2026", () => { bekleyen = u; Ara.Text = ""; Ara.Focus(); Suz(null, null); }));

@@ -76,21 +76,64 @@ static class Gruplar
 
 static class Uygulamalar
 {
-    /// Görev çubuğuna sabitlenmiş kısayollar.
-    public static List<Uyg> Sabitler()
+    /// Rıhtıma sabitlenmiş uygulamalar. Exe yanındaki sabit.txt'de durur (satır: "Ad|yol");
+    /// dosya yoksa bir kez Windows görev çubuğunun sabitlediklerinden doldurulur.
+    public static readonly List<Uyg> Sabit = Oku();
+    public static event Action? SabitDegisti;
+    static string SabitDosya => Path.Combine(Sistem.Klasor, "sabit.txt");
+    const string Baslat = @"shell:AppsFolder\";
+
+    static List<Uyg> Oku()
     {
+        try
+        {
+            if (File.Exists(SabitDosya))
+                return File.ReadAllLines(SabitDosya).Select(x => x.Split('|', 2)).Where(p => p.Length == 2).Select(p => Ogeden(p[0], p[1])).ToList();
+        }
+        catch { }
         var kl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
-        if (!Directory.Exists(kl)) return new();
-        dynamic ws = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
-        return Directory.GetFiles(kl, "*.lnk").Select(f =>
+        var l = Directory.Exists(kl) ? Directory.GetFiles(kl, "*.lnk").Select(f => Ogeden(Path.GetFileNameWithoutExtension(f), f)).ToList() : new List<Uyg>();
+        Yaz(l);
+        return l;
+    }
+
+    static void Yaz(List<Uyg> l) { try { File.WriteAllLines(SabitDosya, l.Select(u => u.Ad + "|" + u.Yol)); } catch { } }
+
+    /// Yol: kısayol (.lnk), program dosyası ya da Başlat menüsü öğesi. Exe bulunursa açıkken barda eşleşir (nokta, önizleme).
+    static Uyg Ogeden(string ad, string yol)
+    {
+        string exe = yol;
+        try
         {
-            string hedef = "";
-            try { hedef = ws.CreateShortcut(f).TargetPath; } catch { }
-            // Hedefin simgesi: kısayolun kendisinde ok işareti çıkıyor.
-            bool var = File.Exists(hedef);
-            return new Uyg(Path.GetFileNameWithoutExtension(f), f, Sistem.Simge(var ? hedef : f, 96), var ? hedef : "");
-        }).ToList();
+            if (yol.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                dynamic ws = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+                exe = ws.CreateShortcut(yol).TargetPath;
+            }
+            else if (yol.StartsWith(Baslat, StringComparison.OrdinalIgnoreCase))
+            {
+                // Masaüstü programlarının Başlat kimliği çoğu kez "{klasör kimliği}\alt\yol.exe" biçimindedir.
+                // shortcut: mağaza uygulamaları ve kimliği yol olmayanlar (Chrome gibi) çözülmez; açıkken barda ayrı simge olur.
+                exe = yol[Baslat.Length..];
+                if (exe.StartsWith('{') && exe.IndexOf('}') is > 0 and var k && Guid.TryParse(exe[..(k + 1)], out var kimlik)
+                    && Sistem.BilinenKlasor(kimlik) is { } kok) exe = kok + exe[(k + 1)..];
+            }
+        }
+        catch { }
+        bool var = File.Exists(exe);
+        // Hedefin simgesi: kısayolun kendisinde ok işareti çıkıyor.
+        return new Uyg(ad, yol, Sistem.Simge(var ? exe : yol, 96), var ? exe : "");
+    }
+
+    public static bool Sabitli(Uyg u) => Sabit.Any(x => x.Yol == u.Yol || u.Exe != "" && string.Equals(x.Exe, u.Exe, StringComparison.OrdinalIgnoreCase));
+
+    public static void SabitDegistir(Uyg u)
+    {
+        if (Sabitli(u)) Sabit.RemoveAll(x => x.Yol == u.Yol || u.Exe != "" && string.Equals(x.Exe, u.Exe, StringComparison.OrdinalIgnoreCase));
+        else Sabit.Add(Ogeden(u.Ad, u.Yol));
+        Yaz(Sabit);
+        SabitDegisti?.Invoke();
     }
 
     static readonly Dictionary<string, Uyg> calisanlar = new(StringComparer.OrdinalIgnoreCase);

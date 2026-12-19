@@ -62,7 +62,8 @@
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="{Binding Orientation, RelativeSource={RelativeSource AncestorType=StackPanel}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Style="{StaticResource Dugme}" Width="54" Height="58" Click="Ac" ToolTip="{Binding Ad}" ToolTipService.IsEnabled="{Binding Kapali}" MouseEnter="OnizleGir">
+            <Button Style="{StaticResource Dugme}" Width="54" Height="58" Click="Ac" ToolTip="{Binding Ad}" ToolTipService.IsEnabled="{Binding Kapali}" MouseEnter="OnizleGir" ContextMenuOpening="SimgeMenu">
+              <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
               <Grid Height="54">
                 <Image Source="{Binding Simge}" Width="40" Height="40" VerticalAlignment="Top" Margin="0,3,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <Ellipse Width="4" Height="4" Fill="White" Opacity=".85" VerticalAlignment="Bottom" Visibility="{Binding Acik, Converter={StaticResource Gor}}"/>

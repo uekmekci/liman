@@ -365,6 +365,15 @@ static class Sistem
     /// Exe'nin durduğu klasör: ayar dosyaları burada. (Taşınabilir tek dosyada AppContext.BaseDirectory geçici klasörü gösterir.)
     public static string Klasor => System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;
 
+    [DllImport("shell32")] static extern int SHGetKnownFolderPath(in Guid kimlik, int bayrak, IntPtr belirtec, out IntPtr yol);
+    public static string? BilinenKlasor(Guid kimlik)
+    {
+        if (SHGetKnownFolderPath(kimlik, 0, IntPtr.Zero, out var p) != 0) return null;
+        var s = Marshal.PtrToStringUni(p);
+        Marshal.FreeCoTaskMem(p);
+        return s;
+    }
+
     public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
 
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.
