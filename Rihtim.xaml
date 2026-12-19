@@ -1,4 +1,4 @@
-<Window x:Class="Kabuk.Rihtim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" SizeToContent="WidthAndHeight">
+<Window x:Class="Liman.Rihtim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" SizeToContent="WidthAndHeight">
   <Window.Resources>
     <Style x:Key="Kart" TargetType="Border">
       <Setter Property="Background" Value="#22FFFFFF"/>
@@ -14,7 +14,7 @@
       <ContextMenu>
         <MenuItem x:Name="CubukOge" Click="CubukDegis"/>
         <MenuItem x:Name="AcilisOge" Click="AcilisDegis"/>
-        <MenuItem Header="Kabuk'tan çık" Click="Cikis"/>
+        <MenuItem Header="Liman'dan çık" Click="Cikis"/>
       </ContextMenu>
     </Border.ContextMenu>
     <StackPanel x:Name="Ana" Orientation="Horizontal">

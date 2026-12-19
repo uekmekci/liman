@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace Kabuk;
+namespace Liman;
 
 public partial class App : Application
 {
@@ -14,7 +14,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         if (e.Args.Contains("--test")) { Environment.Exit(Sinama()); }
-        // Kurtarma: Kabuk zorla kapatıldıysa görev çubuğunu geri getirir.
+        // Kurtarma: Liman zorla kapatıldıysa görev çubuğunu geri getirir.
         if (e.Args.Contains("--geri")) { Sistem.CubukAyarla(false, 0); Environment.Exit(0); }
         if (e.Args.Contains("--denetim"))
         {
@@ -68,6 +68,17 @@ public partial class App : Application
             Console.WriteLine($"ekran={ek.PixelWidth}x{ek.PixelHeight} olcek={o} cikti={b.PixelWidth}x{b.PixelHeight} {(tamam ? "GEÇTİ" : "KALDI")}");
             Environment.Exit(tamam ? 0 : 1);
         }
+        if (e.Args.Contains("--sekme"))
+        {
+            // Sekmeli programların her penceresi için sekme sayısı ve okuma süresi (adları yazmaz).
+            foreach (var (h, exe) in Sistem.Pencereler().Where(x => SekmeOku.Sekmeli(x.Exe)))
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                int n = SekmeOku.Oku(h).Count;
+                Console.WriteLine($"{System.IO.Path.GetFileName(exe)} sekme={n} {sw.ElapsedMilliseconds} ms");
+            }
+            Environment.Exit(0);
+        }
         if (e.Args.Contains("--wifi"))
         {
             // Yalnızca tarar ve sayar; hiçbir ağa bağlanmaz.
@@ -80,7 +91,7 @@ public partial class App : Application
             Environment.Exit(0);
         }
         if (e.Args.Contains("--konum")) { Console.WriteLine(await HavaVeri.Cihazdan() ? "konum alındı: " + HavaVeri.Sehir : "konum alınamadı"); Environment.Exit(0); }
-        tek = new Mutex(true, "Kabuk.TekOrnek", out bool ilk);
+        tek = new Mutex(true, "Liman.TekOrnek", out bool ilk);
         if (!ilk) { Shutdown(); return; }
 
         cubukAsil = Sistem.CubukDurumu();
@@ -153,7 +164,7 @@ public partial class App : Application
         else if (!goster && w.IsVisible) w.Hide();
     }
 
-    // Kabuk.exe --test : ağ ve ekran gerektirmeyen öz denetim, çıkış kodu 0 = geçti
+    // Liman.exe --test : ağ ve ekran gerektirmeyen öz denetim, çıkış kodu 0 = geçti
     static int Sinama()
     {
         const string j = """{"current":{"time":"2026-12-19T15:15","temperature_2m":12.4,"weather_code":61},"hourly":{"time":["2026-12-19T14:00","2026-12-19T15:00","2026-12-19T16:00","2026-12-19T17:00"],"temperature_2m":[13.0,12.0,11.0,10.0]},"daily":{"time":["2026-12-19","2026-12-20"],"weather_code":[61,3],"temperature_2m_max":[14.2,10.0],"temperature_2m_min":[8.1,4.5],"precipitation_probability_max":[80,null]}}""";

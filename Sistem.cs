@@ -5,7 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace Kabuk;
+namespace Liman;
 
 static class Sistem
 {
@@ -132,14 +132,14 @@ static class Sistem
 
     const string AcilisAnahtari = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    /// Windows açılışında (oturum açınca) Kabuk'u başlat.
+    /// Windows açılışında (oturum açınca) Liman'ı başlat.
     public static bool Acilista
     {
-        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari); return k?.GetValue("Kabuk") != null; }
+        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari); return k?.GetValue("Liman") != null; }
         set
         {
             using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AcilisAnahtari);
-            if (value) k.SetValue("Kabuk", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Kabuk", false);
+            if (value) k.SetValue("Liman", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Liman", false);
         }
     }
 
@@ -392,7 +392,7 @@ static class Sistem
                 int Alfa(int x, int y) => px[y * satir + x * 4 + 3];
                 if (boyut > 48 && b.W > 16 && Alfa(b.W / 2, 0) > 0 && Alfa(0, b.H / 2) > 0 && Alfa(b.W / 2, 4) == 0 && Alfa(4, b.H / 2) == 0)
                     return Simge(yol, 48);
-                // Kabuk simgeyi kimi zaman önceden çarpılmış, kimi zaman düz alfayla veriyor. Düz alfayı
+                // Windows kabuğu simgeyi kimi zaman önceden çarpılmış, kimi zaman düz alfayla veriyor. Düz alfayı
                 // "önceden çarpılmış" diye çizince kenarlarda parlak, tırtıklı bir saçak oluşuyor.
                 // Renk kanalı alfadan büyükse veri önceden çarpılmış olamaz.
                 bool duz = false;

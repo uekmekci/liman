@@ -1,0 +1,44 @@
+<p align="center"><img src="simge.png" width="96" alt="Liman"></p>
+
+# Liman
+
+[English](README.md) · **Türkçe**
+
+Liman, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğunun yerini alan bir rıhtım, bir başlatıcı, bir denetim merkezi ve masaüstü araçları; hepsi tek, küçük bir WPF programında.
+
+## Özellikler
+
+- **Rıhtım** – sabitlenmiş ve açık uygulamalar, çalan parça kartı, pil / RAM / işlemci halkası. Altta, üstte, solda ya da sağda; cam, tam şeffaf ya da bulanık.
+- **Pencere önizlemesi** – açık bir uygulamanın simgesine gelince pencerelerinin canlı görüntüleri yan yana dizilir; tarayıcılarda ve Dosya Gezgini'nde sekmeler de adlarıyla listelenir.
+- **Başlatıcı** – arama, tüm uygulamalar, sabitlenenler, uygulama grupları (klasörler), son dosyalar, güç menüsü.
+- **Denetim merkezi** – Wi-Fi ağları, Bluetooth cihazları, parlaklık, ses, medya düğmeleri, tema rengi ve saydamlık.
+- **Masaüstü araçları** – büyük bir saat (ince ya da kalın, üç boyut) ve havaya göre animasyonlu, saatlik değerli, 14 günlük tahminli bir hava kartı. Kart daraltılabilir.
+- **Çalan parça barı** – ekranın üstünde, yalnız bir şey çalarken görünen ince bir bar.
+- **Ekran görüntüsü aracı** – alan seç, üzerine çiz (kalem, fosforlu, kutu, ok), kopyala ya da kaydet. PrtSc ile ya da denetim merkezinden açılır.
+
+## Kurulum
+
+1. [Sürümler](../../releases/latest) sayfasından `Liman.exe` dosyasını indir. .NET kurmak gerekmez.
+2. Kalıcı bir klasöre koy (ayarlar exe'nin yanına yazılır) ve çalıştır.
+3. Windows ile birlikte açılması için rıhtıma sağ tıkla → **Açılışta başlat**.
+
+Liman çalışırken Windows görev çubuğu gizlenir; geri getirmek ya da çıkmak için rıhtıma sağ tıkla. Görev çubuğu gizli kalırsa `Liman.exe --geri` komutunu çalıştır.
+
+## Derleme
+
+Windows'ta .NET 11 SDK gerekir.
+
+```
+dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o yayin
+yayin\Liman.exe --test
+```
+
+Taşınabilir tek dosya (çalışma zamanı gerektirmez):
+
+```
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o tasinabilir
+```
+
+## Gizlilik
+
+Hava durumu [Open-Meteo](https://open-meteo.com)'dan, şehir adı BigDataCloud'un ters coğrafi kodlamasından gelir. Liman bu servislere yalnızca yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) gönderir. Sabit bir şehir kullanmak için exe'nin yanına içinde şehir adı yazan bir `sehir.txt` dosyası koy.

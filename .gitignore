@@ -1,11 +1,11 @@
 bin/
-obj/
-yayin/
-tema.txt
-sehir.txt
 ekran.png
-overrides.json
 gruplar.txt
+obj/
+overrides.json
+sehir.txt
 simge-tani.png
-yakala-tani.png
 tasinabilir/
+tema.txt
+yakala-tani.png
+yayin/

@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 using Windows.Devices.Geolocation;
 using Windows.Media.Control;
 
-namespace Kabuk;
+namespace Liman;
 
 /// Exe: çalışan pencereyle eşleştirmek için hedef program; Pencere: açıksa penceresi; Alt: ikinci satır.
 public record Uyg(string Ad, string Yol, ImageSource? Simge, string Exe = "", IntPtr Pencere = default, string Alt = "")

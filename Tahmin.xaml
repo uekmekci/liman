@@ -1,4 +1,4 @@
-<Window x:Class="Kabuk.Tahmin" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" Width="440" SizeToContent="Height" Deactivated="Kapat" PreviewKeyDown="Tus">
+<Window x:Class="Liman.Tahmin" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" Width="440" SizeToContent="Height" Deactivated="Kapat" PreviewKeyDown="Tus">
   <Border Background="{DynamicResource ZeminKoyu}" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="24" Padding="20,16">
     <StackPanel>
       <TextBlock x:Name="Baslik" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
