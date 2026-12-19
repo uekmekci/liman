@@ -103,6 +103,7 @@ static class Uygulamalar
     /// Yol: kısayol (.lnk), program dosyası ya da Başlat menüsü öğesi. Exe bulunursa açıkken barda eşleşir (nokta, önizleme).
     static Uyg Ogeden(string ad, string yol)
     {
+        if (yol == Hesap.Yol) return new Uyg(ad, yol, Hesap.Simge);
         string exe = yol;
         try
         {
@@ -188,6 +189,7 @@ static class Uygulamalar
 
     public static void Ac(string yol)
     {
+        if (yol == Hesap.Yol) { Hesap.Ac(); return; }
         try
         {
             if (yol.StartsWith("shell:")) Process.Start("explorer.exe", yol);
@@ -206,36 +208,56 @@ static class Medya
     public static ImageSource? Kapak;
     public static TimeSpan Konum, Sure;
 
+    static GlobalSystemMediaTransportControlsSession? oturum;
+    static volatile bool oturumDegisti = true, parcaDegisti;
+
+    /// Her saniye çağrılır. Parça bilgisi (ad, sanatçı, kapak) yalnız Windows "değişti" dediğinde istenir:
+    /// her istek kapak resmini bu işleme paylaşımlı bellek olarak eşliyor ve bu bellek çöp toplayıcı çalışana
+    /// kadar geri verilmiyor; saniyede bir istemek müzik çalarken yüzlerce MB biriktiriyordu.
     public static async Task Yenile()
     {
         try
         {
-            y ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-            var o = y.GetCurrentSession();
+            if (y == null)
+            {
+                y = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+                y.CurrentSessionChanged += (_, _) => oturumDegisti = true;
+            }
+            if (oturumDegisti)
+            {
+                oturumDegisti = false;
+                oturum = y.GetCurrentSession();
+                if (oturum != null) oturum.MediaPropertiesChanged += (_, _) => parcaDegisti = true;
+                parcaDegisti = true;
+            }
+            var o = oturum;
             if (o == null) { Var = false; Baslik = ""; return; }
-            var p = await o.TryGetMediaPropertiesAsync();
             Caliyor = o.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-            Var = !string.IsNullOrEmpty(p.Title);
             var z = o.GetTimelineProperties();
             Sure = z.EndTime - z.StartTime;
             // Uygulamalar konumu seyrek bildirir; çalıyorsa son bildirimden bu yana geçen süreyi ekle.
             Konum = z.Position + (Caliyor && Sure > TimeSpan.Zero ? DateTimeOffset.Now - z.LastUpdatedTime : TimeSpan.Zero);
             if (Konum > Sure) Konum = Sure;
-            Sanatci = p.Artist;
-            if (p.Title == Baslik) return;
-            Baslik = p.Title;
+            if (!parcaDegisti) return;
+            parcaDegisti = false;
+            var p = await o.TryGetMediaPropertiesAsync();
+            Var = !string.IsNullOrEmpty(p.Title);
+            (Baslik, Sanatci) = (p.Title, p.Artist);
             Kapak = null;
-            if (p.Thumbnail == null) return;
-            using var akis = (await p.Thumbnail.OpenReadAsync()).AsStreamForRead();
-            var ms = new MemoryStream();
-            await akis.CopyToAsync(ms);
-            ms.Position = 0;
-            var b = new BitmapImage();
-            b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 96; b.StreamSource = ms; b.EndInit();
-            b.Freeze();
-            Kapak = b;
+            if (p.Thumbnail != null)
+            {
+                using var akis = (await p.Thumbnail.OpenReadAsync()).AsStreamForRead();
+                var ms = new MemoryStream();
+                await akis.CopyToAsync(ms);
+                ms.Position = 0;
+                var b = new BitmapImage();
+                b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 96; b.StreamSource = ms; b.EndInit();
+                b.Freeze();
+                Kapak = b;
+            }
+            GC.Collect(); // parça başına bir kez: eşlenen kapak belleğini hemen geri ver
         }
-        catch { }
+        catch { oturumDegisti = true; } // oturum kapanmış olabilir; sonraki saniyede yeniden al
     }
 
     /// -1 önceki, 0 çal/duraklat, 1 sonraki

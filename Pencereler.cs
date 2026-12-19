@@ -96,14 +96,14 @@ public partial class Saat : Window
     {
         if (gomulu) Sistem.Alta(this); else gomulu = Sistem.Gom(this); // tıklanınca öne çıkarsa geri it
         Kok.Visibility = Tema.SaatStil == 2 ? Visibility.Hidden : Visibility.Visible;
+        var t = DateTime.Now.ToString("HH:mm");
+        if (t == eski) return; // geri kalanı yalnız dakika ya da tema değişince
+        eski = t;
         double k = new[] { 1.05, 1.6, 2.15 }[Tema.SaatBoyut];
         Rakamlar.LayoutTransform = new ScaleTransform(k, k);
         Tarih.FontSize = 15 * k;
         Tarih.Text = DateTime.Now.ToString("dddd, d MMMM", Bicim.Tr);
         Tarih.Foreground = new SolidColorBrush(Tema.Acik(0xF0));
-        var t = DateTime.Now.ToString("HH:mm");
-        if (t == eski) return;
-        eski = t;
         Rakamlar.Children.Clear();
         foreach (char c in t) Rakamlar.Children.Add(c == ':' ? Nokta() : Rakam(c - '0'));
     }
@@ -173,6 +173,9 @@ public partial class HavaKarti : Window
         Vakit.Text = s < 6 ? "Gece" : s < 11 ? "Sabah" : s < 17 ? "Öğle" : s < 22 ? "Akşam" : "Gece";
         Sehir.Text = HavaVeri.Sehir;
         if (!HavaVeri.Hazir) { Durum.Text = "Hava durumu alınıyor…"; return; }
+        string iz = $"{HavaVeri.Kod}|{HavaVeri.Sicaklik}|{HavaVeri.Min}|{HavaVeri.Max}|{s}|{HavaVeri.Saatlik.FirstOrDefault().Saat}";
+        if (iz == cizilen) return; // her saniye çağrılıyor; veri aynıysa dokunma
+        cizilen = iz;
         Durum.Text = HavaVeri.Metin(HavaVeri.Kod);
         Derece.Text = Bicim.Derece(HavaVeri.Sicaklik);
         Aralik.Text = $"{Bicim.Derece(HavaVeri.Min)}–{Bicim.Derece(HavaVeri.Max)}";
@@ -187,7 +190,7 @@ public partial class HavaKarti : Window
 
 public partial class HavaKarti
 {
-    string sahne = "";
+    string sahne = "", cizilen = "";
     bool gomulu;
     readonly Tahmin tahmin = new();
 
@@ -568,7 +571,7 @@ public partial class Baslatici : Window
         Kullanici.Text = Environment.UserName;
         BasHarf.Text = Environment.UserName[..1].ToUpper(Bicim.Tr);
         Uygulamalar.SabitDegisti += () => Suz(null, null);
-        Uygulamalar.TumuYukle(l => { tumu = l; Gruplar.Yukle(l); Suz(null, null); });
+        Uygulamalar.TumuYukle(l => { l.Insert(0, new Uyg("Hesap Makinesi (Liman)", Hesap.Yol, Hesap.Simge)); tumu = l; Gruplar.Yukle(l); Suz(null, null); });
     }
 
     public void Ac_()
@@ -896,6 +899,8 @@ public partial class Denetim : Window
 
     void RenkSec(object s, RoutedEventArgs e) { Tema.Renk = (string)((FrameworkElement)s).DataContext; Tema.Uygula(); }
     void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
+
+    void HesapAc(object s, RoutedEventArgs e) { Hide(); Hesap.Ac(); }
 
     async void EkranGoruntusu(object s, RoutedEventArgs e)
     {

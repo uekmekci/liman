@@ -52,6 +52,14 @@ public partial class App : Application
             using (var f = System.IO.File.Create(System.IO.Path.Combine(Sistem.Klasor, "simge-tani.png"))) k.Save(f);
             Environment.Exit(0);
         }
+        if (e.Args.Contains("--hesap"))
+        {
+            // Yalnız hesap makinesi: Liman çalışmasa da (ya da ikinci kez) açılır; pencere kapanınca çıkar.
+            Tema.Yukle();
+            Hesap.Ac();
+            Windows[0].Closed += (_, _) => Shutdown();
+            return;
+        }
         if (e.Args.Contains("--yakala"))
         {
             // Ekranı yakalar, bir bölgeyi kırpıp üstüne kutu ve ok çizer, yakala-tani.png'ye yazar. Pencere açmaz.
@@ -126,6 +134,17 @@ public partial class App : Application
                 if (m.message == 0x312) { Yakala.Baslat(); islendi = true; } // WM_HOTKEY
             };
 
+        // Yazılımsal çizim: pencereler küçük ve saydam (zaten bellekte birleştiriliyor); ölçümde özel bellek ~20 MB az,
+        // işlemci yükü aynı. Ekran kartıyla çizmek için: Liman.exe --gpu
+        if (!e.Args.Contains("--gpu")) System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        if (e.Args.Contains("--bellek"))
+        {
+            // Tanı: 30 saniyede bir exe yanındaki bellek.txt'ye bir satır yazar.
+            var bz = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            bz.Tick += (_, _) => { try { System.IO.File.AppendAllText(System.IO.Path.Combine(Sistem.Klasor, "bellek.txt"), Sistem.BellekSatiri() + "\n"); } catch { } };
+            bz.Start();
+        }
+
         // Öndeki pencere değişince bar anında gizlensin/çıksın.
         Sistem.OnPencereDegisince(Gorunurluk);
 
@@ -173,6 +192,9 @@ public partial class App : Application
             && HavaVeri.Saatlik.Length == 3 && HavaVeri.Saatlik[0] == (15, 12.0) && HavaVeri.Saatlik[2] == (17, 10.0)
             && HavaVeri.Gunler.Count == 2 && HavaVeri.Gunler[1] == (new DateTime(2026, 12, 20), 3, 4.5, 10.0, 0) && HavaVeri.Gunler[0].Yagis == 80
             && Sistem.Ram(out double kul, out double top) is > 0 and <= 100 && kul > 0 && kul < top && Sistem.Islemci() is >= 0 and <= 100
+            && Hesap.Hesapla("2+3×4") == 14 && Hesap.Hesapla("(1+2)^2") == 9 && Hesap.Hesapla("0,1+0,2") == 0.3m && Hesap.Hesapla("50%") == 0.5m
+            && Hesap.Hesapla("200+10%") == 220 && Hesap.Hesapla("10/4") == 2.5m && Hesap.Hesapla("√16") == 4 && Hesap.Hesapla("-3+5") == 2
+            && Hesap.Hesapla("2+") == null && Hesap.Hesapla("1÷0") == null && Hesap.Hesapla("") == null && Hesap.Bicimle(1234567.5m) == "1.234.567,5"
             && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
         Console.WriteLine(tamam ? "GEÇTİ" : "KALDI");
         return tamam ? 0 : 1;

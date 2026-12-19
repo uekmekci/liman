@@ -18,6 +18,7 @@ Liman ("harbor" in Turkish) is a desktop shell layer for Windows 10/11: a dock t
 - **Control center** – Wi-Fi networks, Bluetooth devices, brightness, volume, media controls, theme color and transparency.
 - **Desktop widgets** – a large clock (thin or bold, three sizes) and a weather card with animated conditions, hourly values and a 14-day forecast. The card can be collapsed.
 - **Now-playing bar** – a thin bar at the top of the screen, only while something is playing.
+- **Calculator** – a clean, keyboard-friendly calculator with live results and history.
 - **Screenshot tool** – select an area, draw on it (pen, highlighter, box, arrow), copy or save. Opens with PrtSc or from the control center.
 
 ## Install
@@ -52,3 +53,7 @@ Made by [uekmekci](https://uekmekci.github.io) — more apps and games on the si
 ## Privacy
 
 Weather comes from [Open-Meteo](https://open-meteo.com); the city name from BigDataCloud's reverse geocoding. Liman sends them your approximate location (rounded to about 1 km) and nothing else. To use a fixed city instead, put its name in a `sehir.txt` file next to the exe.
+
+## License
+
+[MIT](LICENSE)

@@ -18,6 +18,7 @@ Liman, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğun
 - **Denetim merkezi** – Wi-Fi ağları, Bluetooth cihazları, parlaklık, ses, medya düğmeleri, tema rengi ve saydamlık.
 - **Masaüstü araçları** – büyük bir saat (ince ya da kalın, üç boyut) ve havaya göre animasyonlu, saatlik değerli, 14 günlük tahminli bir hava kartı. Kart daraltılabilir.
 - **Çalan parça barı** – ekranın üstünde, yalnız bir şey çalarken görünen ince bir bar.
+- **Hesap makinesi** – yazarken sonucu gösteren, klavyeyle kullanılan, geçmişli sade bir hesap makinesi.
 - **Ekran görüntüsü aracı** – alan seç, üzerine çiz (kalem, fosforlu, kutu, ok), kopyala ya da kaydet. PrtSc ile ya da denetim merkezinden açılır.
 
 ## Kurulum
@@ -50,3 +51,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 ## Gizlilik
 
 Hava durumu [Open-Meteo](https://open-meteo.com)'dan, şehir adı BigDataCloud'un ters coğrafi kodlamasından gelir. Liman bu servislere yalnızca yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) gönderir. Sabit bir şehir kullanmak için exe'nin yanına içinde şehir adı yazan bir `sehir.txt` dosyası koy.
+
+## Lisans
+
+[MIT](LICENSE)

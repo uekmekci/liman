@@ -374,6 +374,18 @@ static class Sistem
         return s;
     }
 
+    [DllImport("user32")] static extern int GetGuiResources(IntPtr islem, int tur);
+
+    /// Bellek tanısı (--bellek): yönetilen yığın, çalışma zamanının ayırdığı, işlemin özel belleği, çöp toplama sayıları, tanıtıcılar.
+    public static string BellekSatiri()
+    {
+        using var p = System.Diagnostics.Process.GetCurrentProcess();
+        var g = GC.GetGCMemoryInfo();
+        double mb = 1048576.0;
+        return string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{DateTime.Now:HH:mm:ss} ozel={p.PrivateMemorySize64 / mb:0} calisma={p.WorkingSet64 / mb:0} yonetilen={GC.GetTotalMemory(false) / mb:0.0} ayrilan={g.TotalCommittedBytes / mb:0} gc={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)} tanitici={p.HandleCount} gdi={GetGuiResources(p.Handle, 0)} user={GetGuiResources(p.Handle, 1)}");
+    }
+
     public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
 
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.

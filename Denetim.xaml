@@ -170,6 +170,7 @@
       <UniformGrid Rows="1" Margin="0,12,0,0">
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE72E;" Tag="rundll32.exe|user32.dll,LockWorkStation" Click="Calistir" ToolTip="Kilitle"/>
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE722;" Click="EkranGoruntusu" ToolTip="Ekran görüntüsü (PrtSc)"/>
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE8EF;" Click="HesapAc" ToolTip="Hesap makinesi"/>
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE7F4;" Tag="DisplaySwitch.exe|" Click="Calistir" ToolTip="Yansıt"/>
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE708;" Tag="explorer.exe|ms-settings:nightlight" Click="Calistir" ToolTip="Gece ışığı"/>
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE713;" Tag="explorer.exe|ms-settings:" Click="Calistir" ToolTip="Ayarlar"/>
