@@ -111,7 +111,7 @@ public partial class Saat : Window
         "M20,135 C40,110 55,80 55,45 C55,-8 5,-8 5,45 C5,90 52,88 54,50",
     };
     // Cam rakamlar tema renginin açık tonuyla boyanır.
-    static Brush Cam => new LinearGradientBrush(Tema.Acik(0xD8), Tema.Acik(0x70), 90);
+    static Brush Cam => new LinearGradientBrush(Tema.Acik(0xF4), Tema.Acik(0xB0), 90);
 
     static Path Rakam(int i) => new()
     {
@@ -160,7 +160,111 @@ public partial class HavaKarti : Window
         var (r1, r2) = HavaVeri.Kod >= 51 || gece ? ("#5AA2FF", "#1747B8") : HavaVeri.Kod >= 3 ? ("#D5DBE3", "#8F9BAA") : ("#FFE27A", "#FF9A1F");
         Kure.Fill = new RadialGradientBrush((Color)ColorConverter.ConvertFromString(r1), (Color)ColorConverter.ConvertFromString(r2))
             { GradientOrigin = new Point(.35, .3) };
+        SahneKur(gece);
         Saatler.ItemsSource = HavaVeri.Saatlik.Select((x, i) => new { Ust = i == 0 ? "Şimdi" : x.Saat.ToString("00"), Alt = Bicim.Derece(x.Derece) });
+    }
+}
+
+public partial class HavaKarti
+{
+    string sahne = "";
+
+    public void Canli(bool ac) => Sahne.Visibility = ac ? Visibility.Visible : Visibility.Collapsed;
+
+    // Sürekli dönen animasyon; 24 kare/sn yeter, işlemciyi yormaz.
+    static void Dongu(UIElement e, DependencyProperty p, double a, double b, double sn, double gecikme = 0, bool gidipGel = false)
+    {
+        var an = new DoubleAnimation(a, b, TimeSpan.FromSeconds(sn))
+            { RepeatBehavior = RepeatBehavior.Forever, AutoReverse = gidipGel, BeginTime = TimeSpan.FromSeconds(gecikme) };
+        Timeline.SetDesiredFrameRate(an, 24);
+        e.BeginAnimation(p, an);
+    }
+
+    T Ekle<T>(T e, double x, double y) where T : UIElement
+    {
+        Canvas.SetLeft(e, x); Canvas.SetTop(e, y);
+        Sahne.Children.Add(e);
+        return e;
+    }
+
+    Path Bulut(double x, double y, double olcek, byte alfa) => Ekle(new Path
+    {
+        Data = Geometry.Parse("M12,34 A12,12 0 0 1 16,11 A17,17 0 0 1 48,8 A13,13 0 0 1 64,34 Z"),
+        Fill = new SolidColorBrush(Color.FromArgb(alfa, 255, 255, 255)),
+        LayoutTransform = new ScaleTransform(olcek, olcek),
+    }, x, y);
+
+    /// Havaya göre sahne: güneş ışınları, yıldız, bulut, yağmur, kar, şimşek. Tür değişmedikçe yeniden kurmaz.
+    void SahneKur(bool gece)
+    {
+        int k = HavaVeri.Kod;
+        string tur = k >= 95 ? "firtina" : k is >= 71 and <= 77 or 85 or 86 ? "kar" : k >= 51 ? "yagmur" : k >= 2 ? "bulut" : gece ? "yildiz" : "gunes";
+        if (tur == sahne) return;
+        sahne = tur;
+        Sahne.Children.Clear();
+        Kure.RenderTransform = null;
+        var r = new Random(7);
+        switch (tur)
+        {
+            case "gunes":
+                // Kürenin çevresinde dönen kesik ışın halkası + hafif nabız (küre merkezi 178,134)
+                var halka = Ekle(new Ellipse
+                {
+                    Width = 116, Height = 116, Stroke = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xD8, 0x6A)), StrokeThickness = 6,
+                    StrokeDashArray = new DoubleCollection { .5, 2.6 }, StrokeDashCap = PenLineCap.Round,
+                    RenderTransformOrigin = new Point(.5, .5), RenderTransform = new RotateTransform(),
+                }, 120, 76);
+                Dongu(halka, UIElement.OpacityProperty, .5, 1, 2.5, 0, true);
+                var don = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(40)) { RepeatBehavior = RepeatBehavior.Forever };
+                Timeline.SetDesiredFrameRate(don, 24);
+                halka.RenderTransform.BeginAnimation(RotateTransform.AngleProperty, don);
+                break;
+            case "yildiz":
+                for (int i = 0; i < 14; i++)
+                {
+                    double b = 2 + r.NextDouble() * 2;
+                    var y = Ekle(new Ellipse { Width = b, Height = b, Fill = Brushes.White }, 16 + r.NextDouble() * 215, 58 + r.NextDouble() * 80);
+                    Dongu(y, UIElement.OpacityProperty, .15, 1, 1.2 + r.NextDouble() * 2, r.NextDouble() * 2, true);
+                }
+                break;
+            case "bulut":
+                Dongu(Bulut(96, 70, 1.25, 0xD0), Canvas.LeftProperty, 96, 126, 9, 0, true);
+                Dongu(Bulut(30, 100, .8, 0x90), Canvas.LeftProperty, 30, 70, 13, 0, true);
+                Dongu(Bulut(150, 118, .65, 0x70), Canvas.LeftProperty, 150, 120, 11, 0, true);
+                break;
+            case "yagmur":
+            case "firtina":
+                for (int i = 0; i < 18; i++)
+                {
+                    var d = Ekle(new Line
+                    {
+                        X2 = -4, Y2 = 11, Stroke = new SolidColorBrush(Color.FromArgb(0xD0, 0xA8, 0xD0, 0xFF)), StrokeThickness = 2,
+                        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                    }, 112 + r.NextDouble() * 118, 96);
+                    Dongu(d, Canvas.TopProperty, 96, 182, .65 + r.NextDouble() * .5, r.NextDouble() * 1.2);
+                }
+                Dongu(Bulut(104, 62, 1.5, 0xE0), Canvas.LeftProperty, 104, 114, 7, 0, true);
+                if (tur == "firtina")
+                {
+                    // Şimşek: 5 saniyede bir çift çakma
+                    var cak = Ekle(new Rectangle { Width = 250, Height = 270, Fill = Brushes.White, Opacity = 0 }, 0, 0);
+                    var an = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(5), RepeatBehavior = RepeatBehavior.Forever };
+                    foreach (var (t, v) in new[] { (0.0, 0.0), (4.55, 0), (4.62, .55), (4.7, 0), (4.8, .35), (4.92, 0) })
+                        an.KeyFrames.Add(new LinearDoubleKeyFrame(v, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(t))));
+                    cak.BeginAnimation(UIElement.OpacityProperty, an);
+                }
+                break;
+            case "kar":
+                for (int i = 0; i < 16; i++)
+                {
+                    double b = 3 + r.NextDouble() * 3, x = 100 + r.NextDouble() * 130;
+                    var t = Ekle(new Ellipse { Width = b, Height = b, Fill = Brushes.White, Opacity = .9 }, x, 60);
+                    Dongu(t, Canvas.TopProperty, 60, 184, 3 + r.NextDouble() * 2.5, r.NextDouble() * 4);
+                    Dongu(t, Canvas.LeftProperty, x - 6, x + 6, 1.5 + r.NextDouble(), 0, true);
+                }
+                Dongu(Bulut(104, 58, 1.5, 0xE0), Canvas.LeftProperty, 104, 114, 8, 0, true);
+                break;
+        }
     }
 }
 
@@ -342,6 +446,8 @@ public partial class Baslatici : Window
 {
     List<Uyg> tumu = new();
     readonly List<Uyg> sabit;
+    Grup? acik;     // Gruplar sekmesinde içine girilen grup
+    Uyg? bekleyen;  // "Yeni grup" seçildi: arama kutusuna yazılacak adı bekliyor
 
     public Baslatici()
     {
@@ -350,25 +456,74 @@ public partial class Baslatici : Window
         Kullanici.Text = Environment.UserName;
         BasHarf.Text = Environment.UserName[..1].ToUpper(Bicim.Tr);
         sabit = Uygulamalar.Sabitler();
-        Uygulamalar.TumuYukle(l => { tumu = l; Suz(null, null); });
+        Uygulamalar.TumuYukle(l => { tumu = l; Gruplar.Yukle(l); Suz(null, null); });
     }
 
     public void Ac_()
     {
+        (acik, bekleyen) = (null, null);
         Ara.Text = "";
+        Suz(null, null);
         Son.ItemsSource = Uygulamalar.SonDosyalar();
         Show();
         Activate();
         Ara.Focus();
     }
 
-    IEnumerable<Uyg> Suzulmus => (SekmeSabit.IsChecked == true ? sabit : tumu).Where(u => Bicim.Tr.CompareInfo.IndexOf(u.Ad, Ara.Text, CompareOptions.IgnoreCase) >= 0);
+    IEnumerable<Uyg> Suzulmus => (SekmeSabit.IsChecked == true ? sabit : SekmeGrup.IsChecked == true && acik != null ? acik.Uygulamalar : tumu).Where(u => Bicim.Tr.CompareInfo.IndexOf(u.Ad, Ara.Text, CompareOptions.IgnoreCase) >= 0);
 
     void Suz(object? s, object? e)
     {
         if (Liste == null) return; // XAML yüklenirken sekme "Checked" olayı erken gelir
+        Ipucu.Text = bekleyen != null ? "Yeni grubun adını yaz, Enter'a bas" : "Uygulama ara";
         Ipucu.Visibility = Ara.Text == "" ? Visibility.Visible : Visibility.Collapsed;
-        Liste.ItemsSource = Suzulmus.ToList();
+        bool grupta = SekmeGrup.IsChecked == true;
+        Geri.Visibility = grupta && acik != null ? Visibility.Visible : Visibility.Collapsed;
+        Geri.Content = "\u2039  " + acik?.Ad;
+        if (bekleyen != null) return; // ad yazılırken liste süzülmesin
+        // Gruplar sekmesi: grup açık değil ve arama yoksa klasörler, yoksa uygulamalar
+        Liste.ItemsSource = grupta && acik == null && Ara.Text == "" ? Gruplar.Liste.ToList() : Suzulmus.ToList();
+    }
+
+    void SekmeDegis(object s, RoutedEventArgs e) { acik = null; Suz(null, null); }
+    void GeriDon(object s, RoutedEventArgs e) { acik = null; Suz(null, null); }
+    void GrupAc(object s, RoutedEventArgs e) { acik = (Grup)((FrameworkElement)s).DataContext; Suz(null, null); }
+
+    static MenuItem Oge(string baslik, Action tikla)
+    {
+        var m = new MenuItem { Header = baslik };
+        m.Click += (_, _) => tikla();
+        return m;
+    }
+
+    // Uygulamaya sağ tık: gruba ekle / yeni grup / gruptan çıkar
+    void UygMenu(object s, ContextMenuEventArgs e)
+    {
+        var b = (Button)s;
+        var u = (Uyg)b.DataContext;
+        var m = b.ContextMenu!;
+        m.Items.Clear();
+        // shortcut: sabitlenenler kısayol dosyasıdır, gruplar ise Başlat menüsü öğesi tutar; o sekmede menü yok.
+        if (SekmeSabit.IsChecked == true) { e.Handled = true; return; }
+        foreach (var g in Gruplar.Liste.Where(g => !g.Uygulamalar.Contains(u)))
+            m.Items.Add(Oge($"\u201C{g.Ad}\u201D grubuna ekle", () => { g.Uygulamalar.Add(u); Gruplar.Kaydet(); }));
+        m.Items.Add(Oge("Yeni grup\u2026", () => { bekleyen = u; Ara.Text = ""; Ara.Focus(); Suz(null, null); }));
+        if (acik is { } a)
+            m.Items.Add(Oge("Gruptan çıkar", () =>
+            {
+                a.Uygulamalar.Remove(u);
+                Gruplar.Kaydet();
+                if (a.Uygulamalar.Count == 0) acik = null;
+                Suz(null, null);
+            }));
+    }
+
+    void GrupMenu(object s, ContextMenuEventArgs e)
+    {
+        var b = (Button)s;
+        var g = (Grup)b.DataContext;
+        b.ContextMenu!.Items.Clear();
+        b.ContextMenu.Items.Add(Oge("Grubu sil", () => { Gruplar.Liste.Remove(g); Gruplar.Kaydet(); Suz(null, null); }));
     }
 
     void GucMenu(object s, RoutedEventArgs e)
@@ -393,6 +548,22 @@ public partial class Baslatici : Window
 
     void Tus(object s, KeyEventArgs e)
     {
+        if (bekleyen != null)
+        {
+            // grup adı yazılıyor: Enter oluşturur, Esc vazgeçer
+            if (e.Key != Key.Enter && e.Key != Key.Escape) return;
+            if (e.Key == Key.Enter && Ara.Text.Trim() != "")
+            {
+                Gruplar.Liste.Add(new Grup(Ara.Text.Trim().Replace("=", ""), new List<Uyg> { bekleyen }));
+                Gruplar.Kaydet();
+                SekmeGrup.IsChecked = true;
+            }
+            bekleyen = null;
+            Ara.Text = "";
+            Suz(null, null);
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape) Hide();
         else if (e.Key == Key.Enter && Suzulmus.FirstOrDefault() is { } ilk) { Uygulamalar.Ac(ilk.Yol); Hide(); }
     }

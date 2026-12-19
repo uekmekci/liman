@@ -17,6 +17,62 @@ public record Uyg(string Ad, string Yol, ImageSource? Simge, string Exe = "", In
     public bool Acik => Pencere != IntPtr.Zero;
 }
 
+/// Başlatıcıdaki uygulama grubu (klasör).
+public record Grup(string Ad, List<Uyg> Uygulamalar)
+{
+    public IEnumerable<Uyg> Ilk4 => Uygulamalar.Take(4);
+}
+
+/// Gruplar exe yanındaki gruplar.txt'de durur: her satır "Ad=yol1|yol2".
+static class Gruplar
+{
+    public static readonly List<Grup> Liste = new();
+    static string Dosya => Path.Combine(AppContext.BaseDirectory, "gruplar.txt");
+
+    // İlk açılışta ada bakarak doldurulan başlangıç grupları; sonrası kullanıcının.
+    static readonly (string Ad, string[] Anahtar)[] Tohum =
+    {
+        ("Yapay zekâ", new[] { "ChatGPT", "Claude", "Copilot", "Ollama", "Gemini" }),
+        ("Geliştirici", new[] { "Visual Studio", "Android Studio", "Unity", "Git ", "Docker", "PowerShell", "Terminal", "Python", "Node.js", "Blender" }),
+        ("İnternet", new[] { "Chrome", "Edge", "Firefox", "WhatsApp", "Telegram", "Zoom", "Teams", "Outlook", "Drive" }),
+        ("Ofis", new[] { "Word", "Excel", "PowerPoint", "OneNote", "PDF", "Not Defteri", "Notepad", "Yapışkan" }),
+        ("Medya", new[] { "Spotify", "VLC", "Medya", "Media", "Fotoğraflar", "Photos", "Paint", "Kamera", "Ses Kaydedici", "Ekran Alıntısı" }),
+        ("Oyun", new[] { "Steam", "Xbox", "Solitaire", "Play Games", "Epic" }),
+        ("Araçlar", new[] { "Ayarlar", "Hesap Makinesi", "Denetim Masası", "Dosya Gezgini", "Görev Yöneticisi", "Saat", "Büyüteç" }),
+    };
+
+    public static void Yukle(List<Uyg> tumu)
+    {
+        Liste.Clear();
+        try
+        {
+            if (File.Exists(Dosya))
+            {
+                var yoldan = tumu.GroupBy(u => u.Yol).ToDictionary(g => g.Key, g => g.First());
+                foreach (var satir in File.ReadAllLines(Dosya))
+                {
+                    var p = satir.Split('=', 2);
+                    if (p.Length == 2) Liste.Add(new Grup(p[0], p[1].Split('|').Where(yoldan.ContainsKey).Select(y => yoldan[y]).ToList()));
+                }
+                return;
+            }
+        }
+        catch { }
+        foreach (var (ad, anahtar) in Tohum)
+        {
+            var u = tumu.Where(x => anahtar.Any(k => x.Ad.Contains(k, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (u.Count > 0) Liste.Add(new Grup(ad, u));
+        }
+        Kaydet();
+    }
+
+    public static void Kaydet()
+    {
+        Liste.RemoveAll(g => g.Uygulamalar.Count == 0);
+        try { File.WriteAllLines(Dosya, Liste.Select(g => g.Ad + "=" + string.Join("|", g.Uygulamalar.Select(u => u.Yol)))); } catch { }
+    }
+}
+
 static class Uygulamalar
 {
     /// Görev çubuğuna sabitlenmiş kısayollar.
@@ -216,6 +272,8 @@ static class HavaVeri
         var c = k.GetProperty("current");
         Sicaklik = c.GetProperty("temperature_2m").GetDouble();
         Kod = c.GetProperty("weather_code").GetInt32();
+        // Sınama kancası: KABUK_HAVA=63 gibi bir WMO koduyla animasyonu zorla.
+        if (int.TryParse(Environment.GetEnvironmentVariable("KABUK_HAVA"), out int zorla)) Kod = zorla;
         var simdi = c.GetProperty("time").GetString()![..13]; // yyyy-MM-ddTHH
         var z = k.GetProperty("hourly").GetProperty("time").EnumerateArray().Select(e => e.GetString()!).ToList();
         var t = k.GetProperty("hourly").GetProperty("temperature_2m").EnumerateArray().Select(e => e.GetDouble()).ToList();

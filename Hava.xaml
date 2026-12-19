@@ -2,6 +2,7 @@
   <Border Background="{DynamicResource Zemin}" BorderBrush="#70FFFFFF" BorderThickness="1" CornerRadius="26">
     <Grid>
       <Ellipse x:Name="Kure" Width="84" Height="84" Margin="0,0,28,0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+      <Canvas x:Name="Sahne" IsHitTestVisible="False" ClipToBounds="True"/>
       <!-- dalganın alt köşeleri kartın yuvarlak köşesiyle aynı yayda: Border içeriği yuvarlak kırpmıyor -->
       <Path Data="M0,150 C70,105 150,175 248,120 L248,243 A25,25 0 0 1 223,268 L25,268 A25,25 0 0 1 0,243 Z" Fill="#20FFFFFF"/>
       <DockPanel Margin="20,18">

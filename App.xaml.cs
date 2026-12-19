@@ -70,6 +70,7 @@ public partial class App : Application
     {
         if (CubukGizli) Sistem.CubukGizliTut();
         int d = Sistem.OnPencere();
+        hava.Canli(d == 0); // kart büyütülmüş pencerenin altındayken animasyon çizme
         double s = VisualTreeHelper.GetDpi(saat).DpiScaleX;
         Sistem.GetCursorPos(out var p);
         double x = p.X / s, y = p.Y / s;
