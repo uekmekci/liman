@@ -29,6 +29,7 @@ static class Tema
     public static string Renk = Renkler[0];
     public static double Saydamlik = .6; // 0 = opak
     public static int Bar; // 0 cam, 1 tam şeffaf, 2 bulanık cam
+    public static int Konum; // barın yeri: 0 alt, 1 üst, 2 sol, 3 sağ
     public static event Action? Degisti;
     static string Dosya => System.IO.Path.Combine(AppContext.BaseDirectory, "tema.txt");
 
@@ -41,6 +42,7 @@ static class Tema
             double s = double.Parse(p[1], CultureInfo.InvariantCulture);
             (Renk, Saydamlik) = (p[0], Math.Clamp(s, .1, .9));
             if (p.Length > 2) Bar = Math.Clamp(int.Parse(p[2]), 0, 2);
+            if (p.Length > 3) Konum = Math.Clamp(int.Parse(p[3]), 0, 3);
         }
         catch { }
         Uygula(false);
@@ -65,7 +67,7 @@ static class Tema
         Application.Current.Resources["BarZemin"] = Bar == 1 ? Brushes.Transparent : Application.Current.Resources["Zemin"];
         Application.Current.Resources["BarKenar"] = Bar == 1 ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x70, 255, 255, 255));
         Degisti?.Invoke();
-        if (kaydet) try { File.WriteAllText(Dosya, string.Create(CultureInfo.InvariantCulture, $"{Renk};{Saydamlik:0.00};{Bar}")); } catch { }
+        if (kaydet) try { File.WriteAllText(Dosya, string.Create(CultureInfo.InvariantCulture, $"{Renk};{Saydamlik:0.00};{Bar};{Konum}")); } catch { }
     }
 }
 
@@ -137,7 +139,9 @@ public partial class HavaKarti : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => { Sistem.Arac(this, true); };
-        Left = SystemParameters.PrimaryScreenWidth - Width - 60; // solda masaüstü simgeleri var
+        void Yer() => Left = SystemParameters.PrimaryScreenWidth - Width - (Tema.Konum == 3 ? 120 : 60); // solda masaüstü simgeleri var; bar sağdaysa ona yer aç
+        Tema.Degisti += Yer;
+        Yer();
         Loaded += (_, _) => Sistem.Alta(this);
     }
 
@@ -216,6 +220,7 @@ public partial class Rihtim : Window
         SourceInitialized += (_, _) => { Sistem.Arac(this, true); BarUygula(); };
         Tema.Degisti += BarUygula;
         SizeChanged += (_, _) => Yerles();
+        ContextMenuOpening += (_, _) => AcilisOge.Header = Sistem.Acilista ? "Açılışta başlat: açık" : "Açılışta başlat: kapalı";
         ContextMenuOpening += (_, _) => CubukOge.Header = ((App)Application.Current).CubukGizli ? "Windows görev çubuğunu göster" : "Windows görev çubuğunu gizle";
         Uygulamalar_();
     }
@@ -226,13 +231,32 @@ public partial class Rihtim : Window
         if (!IsInitialized || new System.Windows.Interop.WindowInteropHelper(this).Handle == IntPtr.Zero) return;
         Sistem.Bulanik(this, Tema.Bar == 2);
         Govde.CornerRadius = new CornerRadius(Tema.Bar == 2 ? 8 : 24);
+        Ana.Orientation = Dikey ? Orientation.Vertical : Orientation.Horizontal;
+        foreach (var k in Ana.Children.OfType<Border>()) k.Margin = Dikey ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 8, 0);
+        Guncelle();
     }
+
+    bool Dikey => Tema.Konum >= 2;
 
     void Yerles()
     {
         var a = SystemParameters.WorkArea; // görev çubuğu gizlenince tüm ekran olur
-        Left = a.Left + (a.Width - ActualWidth) / 2;
-        Top = a.Bottom - ActualHeight - 10;
+        double x = a.Left + (a.Width - ActualWidth) / 2, y = a.Top + (a.Height - ActualHeight) / 2;
+        (Left, Top) = Tema.Konum switch
+        {
+            1 => (x, a.Top + 48), // üstte hapın altında
+            2 => (a.Left + 10, y),
+            3 => (a.Right - ActualWidth - 10, y),
+            _ => (x, a.Bottom - ActualHeight - 10),
+        };
+    }
+
+    /// Fare barın durduğu ekran kenarında ya da (bar görünürken) üstünde mi: büyütülmüş pencerede barı bununla gösteririz.
+    public bool FareYakin(double x, double y)
+    {
+        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight;
+        bool kenar = Tema.Konum switch { 1 => y <= 1, 2 => x <= 1, 3 => x >= w - 2, _ => y >= h - 2 };
+        return kenar || IsVisible && x >= Left - 12 && x <= Left + ActualWidth + 12 && y >= Top - 48 && y <= Top + ActualHeight + 12;
     }
 
     /// Sabitlenenler + açık olan diğer programlar; açık olanın altında nokta.
@@ -252,16 +276,31 @@ public partial class Rihtim : Window
     void DenetimAc(object s, RoutedEventArgs e)
     {
         if (denetim.IsVisible) { denetim.Hide(); return; }
-        denetim.Ac_(Left + ActualWidth, Top - 10);
+        // panel bardan ekranın içine doğru açılır
+        switch (Tema.Konum)
+        {
+            case 1: denetim.Ac_(Left + ActualWidth, Top + ActualHeight + 10, true, false); break;
+            case 2: denetim.Ac_(Left + ActualWidth + 10, Top, false, false); break;
+            case 3: denetim.Ac_(Left - 10, Top, true, false); break;
+            default: denetim.Ac_(Left + ActualWidth, Top - 10, true, true); break;
+        }
     }
+
+    void AcilisDegis(object s, RoutedEventArgs e) { try { Sistem.Acilista = !Sistem.Acilista; } catch { } }
 
     void CubukDegis(object s, RoutedEventArgs e) => ((App)Application.Current).CubukDegis();
 
     void Baslat(object s, RoutedEventArgs e)
     {
         if (baslatici.IsVisible) { baslatici.Hide(); return; }
-        baslatici.Left = Left;
-        baslatici.Top = Top - baslatici.Height - 10;
+        (baslatici.Left, baslatici.Top) = Tema.Konum switch
+        {
+            1 => (Left, Top + ActualHeight + 10),
+            2 => (Left + ActualWidth + 10, Top),
+            3 => (Left - baslatici.Width - 10, Top),
+            _ => (Left, Top - baslatici.Height - 10),
+        };
+        baslatici.Top = Math.Clamp(baslatici.Top, 10, SystemParameters.PrimaryScreenHeight - baslatici.Height - 10);
         baslatici.Ac_();
     }
 
@@ -276,7 +315,8 @@ public partial class Rihtim : Window
 
     public void Guncelle()
     {
-        MedyaKutu.Visibility = Medya.Var ? Visibility.Visible : Visibility.Collapsed;
+        // shortcut: dikey barda parça kartı sığmıyor, gizli; gerekirse yalnız kapak + düğmeli dar bir kart yap.
+        MedyaKutu.Visibility = Medya.Var && !Dikey ? Visibility.Visible : Visibility.Collapsed;
         Baslik.Text = Medya.Baslik;
         Sanatci.Text = Medya.Sanatci;
         Kapak.ImageSource = Medya.Kapak;
@@ -373,12 +413,19 @@ public partial class Denetim : Window
         Renkler.ItemsSource = Tema.Renkler;
     }
 
-    void Yerles() { Left = Math.Min(sag, SystemParameters.PrimaryScreenWidth - 10) - Width; Top = alt - ActualHeight; }
+    bool sagdan, alttan;
 
-    /// sag/alt: panelin sağ alt köşesinin duracağı nokta.
-    public async void Ac_(double sag, double alt)
+    void Yerles()
     {
-        (this.sag, this.alt) = (sag, alt);
+        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight;
+        Left = Math.Clamp(sagdan ? sag - Width : sag, 10, w - Width - 10);
+        Top = Math.Clamp(alttan ? alt - ActualHeight : alt, 10, Math.Max(10, h - ActualHeight - 10));
+    }
+
+    /// x/y: panelin tutunacağı nokta; sagdan/alttan: o nokta panelin sağ / alt kenarı mı.
+    public async void Ac_(double sag, double alt, bool sagdan, bool alttan)
+    {
+        (this.sag, this.alt, this.sagdan, this.alttan) = (sag, alt, sagdan, alttan);
         yukleniyor = true; // kaydırıcıları doldururken sistemi geri yazma
         SesKaydir.Value = Sistem.Ses * 100;
         int p = Sistem.Parlaklik();
@@ -386,6 +433,7 @@ public partial class Denetim : Window
         if (p >= 0) Parlak.Value = p;
         Saydam.Value = Tema.Saydamlik * 100;
         (Tema.Bar == 0 ? Bar0 : Tema.Bar == 1 ? Bar1 : Bar2).IsChecked = true;
+        new[] { Konum0, Konum1, Konum2, Konum3 }[Tema.Konum].IsChecked = true;
         yukleniyor = false;
         Guncelle();
         Show();
@@ -445,6 +493,13 @@ public partial class Denetim : Window
     }
 
     void BarSec(object s, RoutedEventArgs e) { Tema.Bar = int.Parse((string)((FrameworkElement)s).Tag); Tema.Uygula(); }
+    void KonumSec(object s, RoutedEventArgs e)
+    {
+        Tema.Konum = int.Parse((string)((FrameworkElement)s).Tag);
+        Tema.Uygula();
+        Hide(); // bar yer değiştirdi; panel eski yerde asılı kalmasın
+    }
+
     void RenkSec(object s, RoutedEventArgs e) { Tema.Renk = (string)((FrameworkElement)s).DataContext; Tema.Uygula(); }
     void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
 

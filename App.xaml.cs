@@ -73,9 +73,8 @@ public partial class App : Application
         double s = VisualTreeHelper.GetDpi(saat).DpiScaleX;
         Sistem.GetCursorPos(out var p);
         double x = p.X / s, y = p.Y / s;
-        bool rUst = x >= rihtim.Left && x <= rihtim.Left + rihtim.ActualWidth && y >= rihtim.Top - 12;
         bool aUst = x >= ada.Left && x <= ada.Left + ada.ActualWidth && y <= ada.Top + ada.GovdeYukseklik + 10;
-        Ayarla(rihtim, d == 0 || rihtim.PanelAcik || d == 1 && (y >= SystemParameters.PrimaryScreenHeight - 2 || rihtim.IsVisible && rUst));
+        Ayarla(rihtim, d == 0 || rihtim.PanelAcik || d == 1 && rihtim.FareYakin(x, y));
         Ayarla(ada, d == 0 || d == 1 && (y <= 1 || ada.IsVisible && aUst));
     }
 

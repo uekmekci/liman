@@ -187,6 +187,17 @@
       </Border>
       <Border Style="{StaticResource Kart}">
         <DockPanel>
+          <TextBlock Style="{StaticResource Baslik}" Text="Konum" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <UniformGrid Rows="1">
+            <RadioButton x:Name="Konum0" Style="{StaticResource Secenek}" Content="Alt" Tag="0" Click="KonumSec"/>
+            <RadioButton x:Name="Konum1" Style="{StaticResource Secenek}" Content="Üst" Tag="1" Click="KonumSec"/>
+            <RadioButton x:Name="Konum2" Style="{StaticResource Secenek}" Content="Sol" Tag="2" Click="KonumSec"/>
+            <RadioButton x:Name="Konum3" Style="{StaticResource Secenek}" Content="Sağ" Tag="3" Click="KonumSec"/>
+          </UniformGrid>
+        </DockPanel>
+      </Border>
+      <Border Style="{StaticResource Kart}">
+        <DockPanel>
           <TextBlock Style="{StaticResource Baslik}" Text="Renk" VerticalAlignment="Center" Margin="0,0,12,0"/>
           <ItemsControl x:Name="Renkler">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>

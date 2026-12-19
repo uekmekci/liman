@@ -104,6 +104,19 @@ static class Sistem
         DwmSetWindowAttribute(h, 33, ref kose, 4);
     }
 
+    const string AcilisAnahtari = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    /// Windows açılışında (oturum açınca) Kabuk'u başlat.
+    public static bool Acilista
+    {
+        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari); return k?.GetValue("Kabuk") != null; }
+        set
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AcilisAnahtari);
+            if (value) k.SetValue("Kabuk", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Kabuk", false);
+        }
+    }
+
     /// Pil yüzdesi; pil yoksa (masaüstü) -1.
     public static int Pil(out bool sarjda)
     {
