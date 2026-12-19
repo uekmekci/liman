@@ -64,6 +64,17 @@ static class Sistem
         SetWindowLongPtr(h, -20, new IntPtr(s));
     }
 
+    delegate void OlayIsleyici(IntPtr kanca, uint olay, IntPtr h, int nesne, int cocuk, uint is_, uint zaman);
+    [DllImport("user32")] static extern IntPtr SetWinEventHook(uint ilk, uint son, IntPtr mod, OlayIsleyici i, uint pid, uint is_, uint bayrak);
+    static OlayIsleyici? onKanca; // çöp toplayıcı temsilciyi almasın
+
+    /// Öndeki pencere her değiştiğinde (Win+D, pencere geçişi) hemen çağrılır; saniyelik zamanlayıcıyı beklemeden.
+    public static void OnPencereDegisince(Action a)
+    {
+        onKanca = (_, _, _, _, _, _, _) => a();
+        SetWinEventHook(3, 3, IntPtr.Zero, onKanca, 0, 0, 0); // EVENT_SYSTEM_FOREGROUND, işlem dışı
+    }
+
     static IntPtr Masaustu()
     {
         IntPtr m = IntPtr.Zero; // simgeleri taşıyan pencere: Progman ya da bir WorkerW
@@ -261,6 +272,8 @@ static class Sistem
         catch { }
     }
 
+    public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
+
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.
     public static ImageSource? Simge(string yol, int boyut)
     {
@@ -277,7 +290,15 @@ static class Sistem
                 if (boyut > 48 && b.W > 16 && Alfa(b.W / 2, 0) > 0 && Alfa(0, b.H / 2) > 0 && Alfa(b.W / 2, 4) == 0 && Alfa(4, b.H / 2) == 0)
                     return Simge(yol, 48);
                 // CreateBitmapSourceFromHBitmap saydamlığı atıyor; bitleri doğrudan oku.
-                var kaynak = BitmapSource.Create(b.W, b.H, 96, 96, PixelFormats.Pbgra32, null, b.Bitler, b.SatirBayt * b.H, b.SatirBayt);
+                var px = new byte[b.SatirBayt * b.H];
+                Marshal.Copy(b.Bitler, px, 0, px.Length);
+                // Kabuk simgeyi kimi zaman önceden çarpılmış, kimi zaman düz alfayla veriyor. Düz alfayı
+                // "önceden çarpılmış" diye çizince kenarlarda parlak, tırtıklı bir saçak oluşuyor.
+                // Renk kanalı alfadan büyükse veri önceden çarpılmış olamaz.
+                bool duz = false;
+                for (int n = 0; n < px.Length && !duz; n += 4) duz = px[n] > px[n + 3] || px[n + 1] > px[n + 3] || px[n + 2] > px[n + 3];
+                if (duz) DuzSayisi++; else CarpilmisSayisi++;
+                var kaynak = BitmapSource.Create(b.W, b.H, 96, 96, duz ? PixelFormats.Bgra32 : PixelFormats.Pbgra32, null, px, b.SatirBayt);
                 kaynak.Freeze();
                 return kaynak;
             }

@@ -28,6 +28,25 @@ public partial class App : Application
             Console.WriteLine($"ses={s:0.00} sessiz={m} sonra={Sistem.Ses:0.00} parlaklik={p} ara={ara} sonra={Sistem.Parlaklik()} radyo={string.Join(",", r.Select(x => x.Kind + ":" + x.State))}");
             Environment.Exit(0);
         }
+        if (e.Args.Contains("--simge"))
+        {
+            var l = Uygulamalar.Sabitler();
+            Console.WriteLine($"sabit={l.Count} duzAlfa={Sistem.DuzSayisi} oncedenCarpilmis={Sistem.CarpilmisSayisi}");
+            // Simgeleri bardaki boyutta (60 piksel) gri zemine çizip simge-tani.png'ye yazar: kenarlara gözle bakmak için.
+            var g = new System.Windows.Media.DrawingVisual();
+            using (var c = g.RenderOpen())
+            {
+                c.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x66, 0x7A, 0x70)), null, new Rect(0, 0, 80 * l.Count, 80));
+                for (int n = 0; n < l.Count; n++) c.DrawImage(l[n].Simge, new Rect(n * 80 + 10, 10, 60, 60));
+            }
+            System.Windows.Media.RenderOptions.SetBitmapScalingMode(g, BitmapScalingMode.HighQuality);
+            var r = new System.Windows.Media.Imaging.RenderTargetBitmap(80 * l.Count, 80, 96, 96, PixelFormats.Pbgra32);
+            r.Render(g);
+            var k = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            k.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(r));
+            using (var f = System.IO.File.Create(System.IO.Path.Combine(AppContext.BaseDirectory, "simge-tani.png"))) k.Save(f);
+            Environment.Exit(0);
+        }
         if (e.Args.Contains("--konum")) { Console.WriteLine(await HavaVeri.Cihazdan() ? "konum alındı: " + HavaVeri.Sehir : "konum alınamadı"); Environment.Exit(0); }
         tek = new Mutex(true, "Kabuk.TekOrnek", out bool ilk);
         if (!ilk) { Shutdown(); return; }
@@ -50,6 +69,9 @@ public partial class App : Application
         var hv = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
         hv.Tick += async (_, _) => { await HavaVeri.Yenile(); Ciz(); };
         hv.Start();
+
+        // Masaüstüne geçince saat ve hava kartı anında gelsin, bar anında gizlensin/çıksın.
+        Sistem.OnPencereDegisince(() => { Sistem.Alta(saat); Sistem.Alta(hava); Gorunurluk(); });
 
         Ciz();
         await HavaVeri.Yenile();
