@@ -193,6 +193,57 @@ static class Sistem
         return l;
     }
 
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] struct KD { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct KUCUKOZ { public int Bayrak; public KD Hedef, Kaynak; public byte Opaklik; public bool Gorunur, YalnizIstemci; }
+    [DllImport("dwmapi")] static extern int DwmRegisterThumbnail(IntPtr hedef, IntPtr kaynak, out IntPtr kucuk);
+    [DllImport("dwmapi")] static extern int DwmUnregisterThumbnail(IntPtr kucuk);
+    [DllImport("dwmapi")] static extern int DwmQueryThumbnailSourceSize(IntPtr kucuk, out KD boyut); // SIZE: ilk iki alan
+    [DllImport("dwmapi")] static extern int DwmUpdateThumbnailProperties(IntPtr kucuk, ref KUCUKOZ o);
+
+    public static string Baslik(IntPtr h) { var sb = new StringBuilder(260); GetWindowText(h, sb, 260); return sb.ToString(); }
+    public static void One(IntPtr h) { if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); }
+    public static void Kapat(IntPtr h) => PostMessage(h, 0x10 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero);
+    public static void Kose(Window w) { int k = 2; DwmSetWindowAttribute(new WindowInteropHelper(w).Handle, 33, ref k, 4); }
+
+    /// Kaynak pencerenin canlı küçük görüntüsünü hedef pencerenin verilen dikdörtgenine (piksel) oranı koruyarak çizer.
+    public static IntPtr KucukResim(Window hedef, IntPtr kaynak, int x, int y, int w, int h)
+    {
+        if (DwmRegisterThumbnail(new WindowInteropHelper(hedef).Handle, kaynak, out var k) != 0) return IntPtr.Zero;
+        DwmQueryThumbnailSourceSize(k, out var b); // L = en, T = boy
+        double o = Math.Min(1, Math.Min((double)w / Math.Max(1, b.L), (double)h / Math.Max(1, b.T)));
+        int gw = (int)(b.L * o), gh = (int)(b.T * o), gx = x + (w - gw) / 2, gy = y + (h - gh) / 2;
+        var oz = new KUCUKOZ { Bayrak = 1 | 8, Hedef = new KD { L = gx, T = gy, R = gx + gw, B = gy + gh }, Gorunur = true };
+        DwmUpdateThumbnailProperties(k, ref oz);
+        return k;
+    }
+    public static void KucukBirak(IntPtr k) => DwmUnregisterThumbnail(k);
+
+    [StructLayout(LayoutKind.Sequential)] struct BELLEK { public uint Boyut, Yuk; public ulong Toplam, Bos, a, b, c, d, e; }
+    [DllImport("kernel32")] static extern bool GlobalMemoryStatusEx(ref BELLEK b);
+    [DllImport("kernel32")] static extern bool GetSystemTimes(out long bos, out long cekirdek, out long kullanici);
+
+    /// Bellek kullanımı yüzdesi.
+    public static int Ram(out double kullanilanGb, out double toplamGb)
+    {
+        var b = new BELLEK { Boyut = 64 };
+        GlobalMemoryStatusEx(ref b);
+        (toplamGb, kullanilanGb) = (b.Toplam / 1073741824.0, (b.Toplam - b.Bos) / 1073741824.0);
+        return (int)b.Yuk;
+    }
+
+    static long oncekiBos, oncekiToplam;
+    /// İşlemci kullanımı yüzdesi: önceki çağrıdan bu yana (ilk çağrıda açılıştan beri).
+    public static int Islemci()
+    {
+        GetSystemTimes(out long bos, out long cekirdek, out long kullanici);
+        long toplam = cekirdek + kullanici; // çekirdek süresi boşta süreyi de içerir
+        int y = toplam == oncekiToplam ? 0 : (int)Math.Round(100 - 100.0 * (bos - oncekiBos) / (toplam - oncekiToplam));
+        (oncekiBos, oncekiToplam) = (bos, toplam);
+        return Math.Clamp(y, 0, 100);
+    }
+
     /// Görev çubuğu düğmesi gibi: öne getir; zaten öndeyse simge durumuna küçült.
     public static void Etkinlestir(IntPtr h)
     {

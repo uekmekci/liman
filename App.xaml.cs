@@ -143,7 +143,8 @@ public partial class App : Application
         double x = p.X / s, y = p.Y / s;
         bool aUst = x >= ada.Left && x <= ada.Left + ada.ActualWidth && y <= ada.Top + ada.GovdeYukseklik + 10;
         Ayarla(rihtim, d == 0 || rihtim.PanelAcik || d == 1 && rihtim.FareYakin(x, y));
-        Ayarla(ada, d == 0 || d == 1 && (y <= 1 || ada.IsVisible && aUst));
+        // üst bar yalnız bir şey çalarken var
+        Ayarla(ada, Medya.Var && (d == 0 || d == 1 && (y <= 1 || ada.IsVisible && aUst)));
     }
 
     static void Ayarla(Window w, bool goster)
@@ -160,6 +161,7 @@ public partial class App : Application
         bool tamam = HavaVeri.Hazir && HavaVeri.Sicaklik == 12.4 && HavaVeri.Max == 14.2 && HavaVeri.Min == 8.1
             && HavaVeri.Saatlik.Length == 3 && HavaVeri.Saatlik[0] == (15, 12.0) && HavaVeri.Saatlik[2] == (17, 10.0)
             && HavaVeri.Gunler.Count == 2 && HavaVeri.Gunler[1] == (new DateTime(2026, 12, 20), 3, 4.5, 10.0, 0) && HavaVeri.Gunler[0].Yagis == 80
+            && Sistem.Ram(out double kul, out double top) is > 0 and <= 100 && kul > 0 && kul < top && Sistem.Islemci() is >= 0 and <= 100
             && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
         Console.WriteLine(tamam ? "GEÇTİ" : "KALDI");
         return tamam ? 0 : 1;

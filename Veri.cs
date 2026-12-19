@@ -15,6 +15,7 @@ namespace Kabuk;
 public record Uyg(string Ad, string Yol, ImageSource? Simge, string Exe = "", IntPtr Pencere = default, string Alt = "")
 {
     public bool Acik => Pencere != IntPtr.Zero;
+    public bool Kapali => !Acik; // ipucu yalnız kapalı uygulamada; açıkta önizleme çıkar
 }
 
 /// Başlatıcıdaki uygulama grubu (klasör).

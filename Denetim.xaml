@@ -213,6 +213,17 @@
       </Border>
       <Border Style="{StaticResource Kart}">
         <DockPanel>
+          <TextBlock Style="{StaticResource Baslik}" Text="Gösterge" VerticalAlignment="Center" Margin="0,0,6,0"/>
+          <UniformGrid Rows="1">
+            <RadioButton x:Name="Gos0" Style="{StaticResource Secenek}" Content="Pil" Tag="0" Click="GostergeSec"/>
+            <RadioButton x:Name="Gos1" Style="{StaticResource Secenek}" Content="RAM" Tag="1" Click="GostergeSec"/>
+            <RadioButton x:Name="Gos2" Style="{StaticResource Secenek}" Content="İşlemci" Tag="2" Click="GostergeSec"/>
+            <RadioButton x:Name="Gos3" Style="{StaticResource Secenek}" Content="Gizli" Tag="3" Click="GostergeSec"/>
+          </UniformGrid>
+        </DockPanel>
+      </Border>
+      <Border Style="{StaticResource Kart}">
+        <DockPanel>
           <TextBlock Style="{StaticResource Baslik}" Text="Konum" VerticalAlignment="Center" Margin="0,0,6,0"/>
           <UniformGrid Rows="1">
             <RadioButton x:Name="Konum0" Style="{StaticResource Secenek}" Content="Alt" Tag="0" Click="KonumSec"/>

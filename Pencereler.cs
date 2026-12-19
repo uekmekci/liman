@@ -33,11 +33,13 @@ static class Tema
     public static double Saydamlik = .6; // 0 = opak
     public static int Bar; // 0 cam, 1 tam şeffaf, 2 bulanık cam
     public static int Konum; // barın yeri: 0 alt, 1 üst, 2 sol, 3 sağ
+    public static int Gosterge; // bardaki halka: 0 pil, 1 RAM, 2 işlemci, 3 gizli
     public static event Action? Degisti;
     static string Dosya => System.IO.Path.Combine(AppContext.BaseDirectory, "tema.txt");
 
     public static void Yukle()
     {
+        Gosterge = Sistem.Pil(out _) < 0 ? 1 : 0; // pili olmayan bilgisayarda varsayılan RAM
         try
         {
             var p = File.ReadAllText(Dosya).Split(';');
@@ -46,6 +48,7 @@ static class Tema
             (Renk, Saydamlik) = (p[0], Math.Clamp(s, .1, .9));
             if (p.Length > 2) Bar = Math.Clamp(int.Parse(p[2]), 0, 2);
             if (p.Length > 3) Konum = Math.Clamp(int.Parse(p[3]), 0, 3);
+            if (p.Length > 4) Gosterge = Math.Clamp(int.Parse(p[4]), 0, 3);
         }
         catch { }
         Uygula(false);
@@ -70,7 +73,7 @@ static class Tema
         Application.Current.Resources["BarZemin"] = Bar == 1 ? Brushes.Transparent : Application.Current.Resources["Zemin"];
         Application.Current.Resources["BarKenar"] = Bar == 1 ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x70, 255, 255, 255));
         Degisti?.Invoke();
-        if (kaydet) try { File.WriteAllText(Dosya, string.Create(CultureInfo.InvariantCulture, $"{Renk};{Saydamlik:0.00};{Bar};{Konum}")); } catch { }
+        if (kaydet) try { File.WriteAllText(Dosya, string.Create(CultureInfo.InvariantCulture, $"{Renk};{Saydamlik:0.00};{Bar};{Konum};{Gosterge}")); } catch { }
     }
 }
 
@@ -297,9 +300,9 @@ public partial class Ada : Window
     {
         var sure = TimeSpan.FromMilliseconds(260);
         DoubleAnimation A(double hedef) => new(hedef, sure) { EasingFunction = new CubicEase() };
-        Govde.CornerRadius = new CornerRadius(b ? 26 : 16);
-        Govde.BeginAnimation(WidthProperty, A(b ? 430 : 150));
-        Govde.BeginAnimation(HeightProperty, A(b ? 150 : 32));
+        Govde.CornerRadius = new CornerRadius(b ? 26 : 13);
+        Govde.BeginAnimation(WidthProperty, A(b ? 430 : 260));
+        Govde.BeginAnimation(HeightProperty, A(b ? 150 : 26));
         Genis.BeginAnimation(OpacityProperty, A(b ? 1 : 0));
         Kisa.BeginAnimation(OpacityProperty, A(b ? 0 : 1));
         Genis.IsHitTestVisible = b;
@@ -309,10 +312,10 @@ public partial class Ada : Window
 
     public void Guncelle()
     {
-        int p = Sistem.Pil(out bool sarjda);
-        Pil.Text = p < 0 ? "" : (sarjda ? "⚡ " : "") + p + "%";
-        Pil.Visibility = p < 0 ? Visibility.Collapsed : Visibility.Visible;
-        Zaman.Text = Zaman2.Text = DateTime.Now.ToString("HH:mm");
+        // Pil ve saat burada yok: saat masaüstünde, pil barda. İnce bar yalnız bir şey çalarken görünür (App.Gorunurluk).
+        KisaParca.Text = Medya.Sanatci == "" ? Medya.Baslik : $"{Medya.Baslik} \u2014 {Medya.Sanatci}";
+        KisaIlerleme.Width = Medya.Sure > TimeSpan.Zero ? 260 * Math.Clamp(Medya.Konum.TotalSeconds / Medya.Sure.TotalSeconds, 0, 1) : 0;
+        Zaman2.Text = DateTime.Now.ToString("HH:mm");
         Tarih.Text = DateTime.Now.ToString("ddd d MMM yyyy", Bicim.Tr);
         Hava.Text = HavaVeri.Hazir ? $"{HavaVeri.Sehir} · {Bicim.Derece(HavaVeri.Sicaklik)} {HavaVeri.Metin(HavaVeri.Kod)}" : "";
         Parca.Text = Medya.Var ? $"{Medya.Baslik} — {Medya.Sanatci}" : "Çalan bir şey yok";
@@ -324,7 +327,46 @@ public partial class Rihtim : Window
 {
     readonly Baslatici baslatici = new();
     readonly Denetim denetim = new();
-    public bool PanelAcik => baslatici.IsVisible || denetim.IsVisible;
+    readonly Onizleme onizleme = new();
+    readonly System.Windows.Threading.DispatcherTimer onZaman = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    FrameworkElement? onDugme; // fare hangi açık uygulamanın simgesinde
+    DateTime onGiris;
+    public bool PanelAcik => baslatici.IsVisible || denetim.IsVisible || onizleme.IsVisible;
+
+    void OnizleGir(object s, MouseEventArgs e)
+    {
+        var b = (FrameworkElement)s;
+        if (!((Uyg)b.DataContext).Acik) return;
+        if (b != onDugme) (onDugme, onGiris) = (b, DateTime.Now);
+        onZaman.Start();
+    }
+
+    // Fare simgede 350 ms durunca önizleme açılır; simgeden ve önizlemeden çıkınca kapanır.
+    void OnizleTik(object? s, EventArgs e)
+    {
+        try
+        {
+            if (onDugme == null || !IsVisible) throw new InvalidOperationException();
+            double o = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            Sistem.GetCursorPos(out var p);
+            var fare = new Point(p.X / o, p.Y / o);
+            var k = onDugme.PointToScreen(new Point()); // simge listeden çıktıysa fırlatır
+            var dugme = new Rect(k.X / o, k.Y / o, onDugme.ActualWidth, onDugme.ActualHeight);
+            if (dugme.Contains(fare))
+            {
+                if (onizleme.Kimin == onDugme || (DateTime.Now - onGiris).TotalMilliseconds < 350) return;
+                var u = (Uyg)onDugme.DataContext;
+                onizleme.Goster(Sistem.Pencereler().Where(x => string.Equals(x.Exe, u.Exe, StringComparison.OrdinalIgnoreCase)).Select(x => x.H).ToList(), dugme, onDugme);
+                return;
+            }
+            // simge ile önizleme arasındaki boşlukta da açık kalsın
+            if (onizleme.IsVisible && Rect.Inflate(Rect.Union(onizleme.Alan, dugme), 10, 10).Contains(fare)) return;
+        }
+        catch { }
+        onizleme.Gizle();
+        onDugme = null;
+        onZaman.Stop();
+    }
 
     readonly List<Uyg> sabit = Uygulamalar.Sabitler();
     string imza = "-";
@@ -337,6 +379,7 @@ public partial class Rihtim : Window
         SizeChanged += (_, _) => Yerles();
         ContextMenuOpening += (_, _) => AcilisOge.Header = Sistem.Acilista ? "Açılışta başlat: açık" : "Açılışta başlat: kapalı";
         ContextMenuOpening += (_, _) => CubukOge.Header = ((App)Application.Current).CubukGizli ? "Windows görev çubuğunu göster" : "Windows görev çubuğunu gizle";
+        onZaman.Tick += OnizleTik;
         Uygulamalar_();
     }
 
@@ -447,9 +490,20 @@ public partial class Rihtim : Window
         Yerles();
         Uygulamalar_();
         if (denetim.IsVisible) denetim.Guncelle();
-        int p = Sistem.Pil(out _);
-        PilKutu.Visibility = p < 0 ? Visibility.Collapsed : Visibility.Visible;
-        Pil.Text = p.ToString();
+        // Halka: pil, RAM ya da işlemci (denetim merkezinden seçilir); pil yoksa ya da "Gizli" ise kart kalkar.
+        var (yuzde, etiket, renk, ipucu) = Tema.Gosterge switch
+        {
+            1 => (Sistem.Ram(out double kul, out double top), "RAM", "#6FB6FF", $"Bellek: {kul:0.0} / {top:0.0} GB"),
+            2 => (Sistem.Islemci(), "CPU", "#FFB454", "İşlemci kullanımı"),
+            3 => (-1, "", "#FFFFFF", ""),
+            _ => (Sistem.Pil(out bool sarjda), "PİL", "#5EE07A", sarjda ? "Pil: şarj oluyor" : "Pil"),
+        };
+        PilKutu.Visibility = yuzde < 0 ? Visibility.Collapsed : Visibility.Visible;
+        (Pil.Text, PilEtiket.Text, PilKutu.ToolTip) = (yuzde.ToString(), etiket, ipucu);
+        Halka.Stroke = (Brush)new BrushConverter().ConvertFromString(renk)!;
+        // çevre, çizgi kalınlığı biriminde: yüzde kadarı dolu
+        double cevre = (Math.Max(20, Halka.ActualWidth) - 3.5) * Math.PI / 3.5;
+        Halka.StrokeDashArray = new DoubleCollection { Math.Max(0, yuzde) / 100.0 * cevre, 1000 };
     }
 }
 
@@ -618,6 +672,7 @@ public partial class Denetim : Window
         Saydam.Value = Tema.Saydamlik * 100;
         (Tema.Bar == 0 ? Bar0 : Tema.Bar == 1 ? Bar1 : Bar2).IsChecked = true;
         new[] { Konum0, Konum1, Konum2, Konum3 }[Tema.Konum].IsChecked = true;
+        new[] { Gos0, Gos1, Gos2, Gos3 }[Tema.Gosterge].IsChecked = true;
         yukleniyor = false;
         Guncelle();
         Show();
@@ -764,6 +819,12 @@ public partial class Denetim : Window
     }
 
     void BarSec(object s, RoutedEventArgs e) { Tema.Bar = int.Parse((string)((FrameworkElement)s).Tag); Tema.Uygula(); }
+    void GostergeSec(object s, RoutedEventArgs e)
+    {
+        Tema.Gosterge = int.Parse((string)((FrameworkElement)s).Tag);
+        Tema.Uygula();
+    }
+
     void KonumSec(object s, RoutedEventArgs e)
     {
         Tema.Konum = int.Parse((string)((FrameworkElement)s).Tag);
@@ -833,4 +894,66 @@ public partial class Tahmin : Window
 
     void Kapat(object? s, EventArgs e) => Hide();
     void Tus(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Hide(); }
+}
+
+/// Bardaki açık uygulamanın pencereleri: yan yana canlı önizleme, tıklayınca o pencere öne gelir.
+public partial class Onizleme : Window
+{
+    public record Oge(IntPtr H, string Ad, double En, double Boy);
+    readonly List<IntPtr> kucukler = new();
+    public object? Kimin; // hangi simge için açık
+    public Rect Alan => new(Left, Top, ActualWidth, ActualHeight);
+
+    public Onizleme()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => { Sistem.Arac(this, true); Sistem.Kose(this); };
+    }
+
+    public void Goster(List<IntPtr> pencereler, Rect dugme, object kimin)
+    {
+        Gizle();
+        if (pencereler.Count == 0) return;
+        Kimin = kimin;
+        double w = SystemParameters.PrimaryScreenWidth, h = SystemParameters.PrimaryScreenHeight;
+        double en = Math.Min(230, (w - 60) / pencereler.Count - 18); // çok pencere varsa küçült, ekrana sığsın
+        Liste.ItemsSource = pencereler.Select(p => new Oge(p, Sistem.Baslik(p), en, en * .6)).ToList();
+        Show();
+        UpdateLayout();
+        // barın durduğu kenara göre simgenin ekran içi tarafında
+        (Left, Top) = Tema.Konum switch
+        {
+            1 => (dugme.X + dugme.Width / 2 - ActualWidth / 2, dugme.Bottom + 14),
+            2 => (dugme.Right + 14, dugme.Y + dugme.Height / 2 - ActualHeight / 2),
+            3 => (dugme.X - 14 - ActualWidth, dugme.Y + dugme.Height / 2 - ActualHeight / 2),
+            _ => (dugme.X + dugme.Width / 2 - ActualWidth / 2, dugme.Y - 14 - ActualHeight),
+        };
+        Left = Math.Clamp(Left, 8, Math.Max(8, w - ActualWidth - 8));
+        Top = Math.Clamp(Top, 8, Math.Max(8, h - ActualHeight - 8));
+        double o = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        foreach (Oge oge in Liste.Items)
+        {
+            var kap = (ContentPresenter)Liste.ItemContainerGenerator.ContainerFromItem(oge);
+            var yuva = (FrameworkElement)kap.ContentTemplate.FindName("Yuva", kap);
+            var n = yuva.TranslatePoint(new Point(), this);
+            kucukler.Add(Sistem.KucukResim(this, oge.H, (int)(n.X * o), (int)(n.Y * o), (int)(yuva.ActualWidth * o), (int)(yuva.ActualHeight * o)));
+        }
+    }
+
+    public void Gizle()
+    {
+        foreach (var k in kucukler) if (k != IntPtr.Zero) Sistem.KucukBirak(k);
+        kucukler.Clear();
+        Kimin = null;
+        Hide();
+    }
+
+    void Sec(object s, RoutedEventArgs e) { Sistem.One(((Oge)((FrameworkElement)s).DataContext).H); Gizle(); }
+
+    void KapatTikla(object s, RoutedEventArgs e)
+    {
+        Sistem.Kapat(((Oge)((FrameworkElement)s).DataContext).H);
+        e.Handled = true;
+        Gizle();
+    }
 }

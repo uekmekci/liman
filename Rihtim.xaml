@@ -45,8 +45,14 @@
       </Border>
       <Border x:Name="PilKutu" Style="{StaticResource Kart}" Width="58">
         <Grid>
-          <Ellipse Stroke="#5EE07A" StrokeThickness="3.5" Margin="8"/>
-          <TextBlock x:Name="Pil" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          <Ellipse Stroke="#30FFFFFF" StrokeThickness="3.5" Margin="8"/>
+          <Ellipse x:Name="Halka" StrokeThickness="3.5" Margin="8" RenderTransformOrigin=".5,.5">
+            <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
+          </Ellipse>
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock x:Name="Pil" FontSize="13" FontWeight="Bold" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="PilEtiket" FontSize="7" FontWeight="SemiBold" Opacity=".7" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
+          </StackPanel>
         </Grid>
       </Border>
       <Border Style="{StaticResource Kart}">
@@ -56,7 +62,7 @@
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="{Binding Orientation, RelativeSource={RelativeSource AncestorType=StackPanel}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Style="{StaticResource Dugme}" Width="54" Height="58" Click="Ac" ToolTip="{Binding Ad}">
+            <Button Style="{StaticResource Dugme}" Width="54" Height="58" Click="Ac" ToolTip="{Binding Ad}" ToolTipService.IsEnabled="{Binding Kapali}" MouseEnter="OnizleGir">
               <Grid Height="54">
                 <Image Source="{Binding Simge}" Width="40" Height="40" VerticalAlignment="Top" Margin="0,3,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <Ellipse Width="4" Height="4" Fill="White" Opacity=".85" VerticalAlignment="Bottom" Visibility="{Binding Acik, Converter={StaticResource Gor}}"/>
