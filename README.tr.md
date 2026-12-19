@@ -39,6 +39,10 @@ Taşınabilir tek dosya (çalışma zamanı gerektirmez):
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o tasinabilir
 ```
 
+## Geliştirici
+
+[uekmekci](https://uekmekci.github.io) — diğer uygulama ve oyunlar sitede.
+
 ## Gizlilik
 
 Hava durumu [Open-Meteo](https://open-meteo.com)'dan, şehir adı BigDataCloud'un ters coğrafi kodlamasından gelir. Liman bu servislere yalnızca yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) gönderir. Sabit bir şehir kullanmak için exe'nin yanına içinde şehir adı yazan bir `sehir.txt` dosyası koy.

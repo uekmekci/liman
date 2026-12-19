@@ -41,6 +41,10 @@ Portable single file (no runtime needed):
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o tasinabilir
 ```
 
+## Author
+
+Made by [uekmekci](https://uekmekci.github.io) — more apps and games on the site.
+
 ## Privacy
 
 Weather comes from [Open-Meteo](https://open-meteo.com); the city name from BigDataCloud's reverse geocoding. Liman sends them your approximate location (rounded to about 1 km) and nothing else. To use a fixed city instead, put its name in a `sehir.txt` file next to the exe.
