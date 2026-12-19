@@ -31,7 +31,12 @@ public partial class App : Application
         if (e.Args.Contains("--simge"))
         {
             var l = Uygulamalar.Sabitler();
-            Console.WriteLine($"sabit={l.Count} duzAlfa={Sistem.DuzSayisi} oncedenCarpilmis={Sistem.CarpilmisSayisi}");
+            // gruplar.txt'deki Başlat menüsü öğelerini de çiz (baş aşağı gelenler bunlardı)
+            var gt = System.IO.Path.Combine(AppContext.BaseDirectory, "gruplar.txt");
+            if (System.IO.File.Exists(gt))
+                foreach (var y in System.IO.File.ReadAllLines(gt).SelectMany(x => x.Split('=', 2).Last().Split('|')).Distinct().Take(24))
+                    l.Add(new Uyg(y, y, Sistem.Simge(y, 96)));
+            Console.WriteLine($"simge={l.Count} duzAlfa={Sistem.DuzSayisi} oncedenCarpilmis={Sistem.CarpilmisSayisi}");
             // Simgeleri bardaki boyutta (60 piksel) gri zemine çizip simge-tani.png'ye yazar: kenarlara gözle bakmak için.
             var g = new System.Windows.Media.DrawingVisual();
             using (var c = g.RenderOpen())

@@ -14,6 +14,9 @@ static class Sistem
     [StructLayout(LayoutKind.Sequential)] struct EKRAN { public int cb; public DIK M, W; public int f; }
     [StructLayout(LayoutKind.Sequential)] struct GUC { public byte Ac, Bayrak, Yuzde, Tasarruf; public int Kalan, Tam; }
     [StructLayout(LayoutKind.Sequential)] struct BOYUT { public int W, H; }
+    [DllImport("gdi32")] static extern int GetDIBits(IntPtr dc, IntPtr hbm, int ilk, int satir, byte[] bit, int[] bilgi, int kullanim);
+    [DllImport("user32")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
     [StructLayout(LayoutKind.Sequential)] struct BITMAP { public int Tur, W, H, SatirBayt; public short Duzlem, Bit; public IntPtr Bitler; }
 
     [DllImport("user32")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
@@ -296,21 +299,28 @@ static class Sistem
             try
             {
                 GetObject(hbm, Marshal.SizeOf<BITMAP>(), out var b);
+                // Bitleri GetDIBits ile, üstten-alta isteyerek oku: kabuk kimi simgeyi alttan-üste, kimini üstten-alta
+                // veriyor ve ham belleği okuyunca bazıları baş aşağı çıkıyordu. (CreateBitmapSourceFromHBitmap alfayı atıyor.)
+                int satir = b.W * 4;
+                var px = new byte[satir * b.H];
+                var bi = new int[10]; // BITMAPINFOHEADER: boyut, en, -boy (üstten-alta), düzlem|bit, sıkıştırma yok
+                (bi[0], bi[1], bi[2], bi[3]) = (40, b.W, -b.H, 1 | 32 << 16);
+                var dc = GetDC(IntPtr.Zero);
+                int okunan = GetDIBits(dc, hbm, 0, b.H, px, bi, 0);
+                ReleaseDC(IntPtr.Zero, dc);
+                if (okunan != b.H) return null;
                 // Yalnız küçük boyutu olan simgeyi kabuk, ince bir kare çerçevenin ortasına koyar:
                 // kenar ortaları dolu, hemen içi boşsa çerçevedir; küçük boyutu iste.
-                int Alfa(int x, int y) => (Marshal.ReadInt32(b.Bitler, y * b.SatirBayt + x * 4) >> 24) & 0xFF;
+                int Alfa(int x, int y) => px[y * satir + x * 4 + 3];
                 if (boyut > 48 && b.W > 16 && Alfa(b.W / 2, 0) > 0 && Alfa(0, b.H / 2) > 0 && Alfa(b.W / 2, 4) == 0 && Alfa(4, b.H / 2) == 0)
                     return Simge(yol, 48);
-                // CreateBitmapSourceFromHBitmap saydamlığı atıyor; bitleri doğrudan oku.
-                var px = new byte[b.SatirBayt * b.H];
-                Marshal.Copy(b.Bitler, px, 0, px.Length);
                 // Kabuk simgeyi kimi zaman önceden çarpılmış, kimi zaman düz alfayla veriyor. Düz alfayı
                 // "önceden çarpılmış" diye çizince kenarlarda parlak, tırtıklı bir saçak oluşuyor.
                 // Renk kanalı alfadan büyükse veri önceden çarpılmış olamaz.
                 bool duz = false;
                 for (int n = 0; n < px.Length && !duz; n += 4) duz = px[n] > px[n + 3] || px[n + 1] > px[n + 3] || px[n + 2] > px[n + 3];
                 if (duz) DuzSayisi++; else CarpilmisSayisi++;
-                var kaynak = BitmapSource.Create(b.W, b.H, 96, 96, duz ? PixelFormats.Bgra32 : PixelFormats.Pbgra32, null, px, b.SatirBayt);
+                var kaynak = BitmapSource.Create(b.W, b.H, 96, 96, duz ? PixelFormats.Bgra32 : PixelFormats.Pbgra32, null, px, satir);
                 kaynak.Freeze();
                 return kaynak;
             }
