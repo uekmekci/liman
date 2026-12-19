@@ -774,6 +774,13 @@ public partial class Denetim : Window
     void RenkSec(object s, RoutedEventArgs e) { Tema.Renk = (string)((FrameworkElement)s).DataContext; Tema.Uygula(); }
     void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
 
+    async void EkranGoruntusu(object s, RoutedEventArgs e)
+    {
+        Hide();
+        await Task.Delay(200); // panel ekrandan kalksın, görüntüye girmesin
+        Yakala.Baslat();
+    }
+
     void Calistir(object s, RoutedEventArgs e)
     {
         var k = ((string)((FrameworkElement)s).Tag).Split('|');

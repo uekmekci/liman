@@ -52,6 +52,22 @@ public partial class App : Application
             using (var f = System.IO.File.Create(System.IO.Path.Combine(AppContext.BaseDirectory, "simge-tani.png"))) k.Save(f);
             Environment.Exit(0);
         }
+        if (e.Args.Contains("--yakala"))
+        {
+            // Ekranı yakalar, bir bölgeyi kırpıp üstüne kutu ve ok çizer, yakala-tani.png'ye yazar. Pencere açmaz.
+            var ek = Sistem.EkranYakala();
+            double o = ek.PixelWidth / SystemParameters.PrimaryScreenWidth;
+            var c = new System.Windows.Ink.StrokeCollection
+            {
+                Yakala.Sekil("Kutu", new Point(20, 20), new Point(200, 120), Colors.Red),
+                Yakala.Sekil("Ok", new Point(380, 200), new Point(230, 130), Colors.Yellow),
+            };
+            var b = Yakala.Birlestir(ek, new Rect(300, 200, 400, 240), c, o);
+            Yakala.Yaz(b, System.IO.Path.Combine(AppContext.BaseDirectory, "yakala-tani.png"));
+            bool tamam = ek.PixelWidth > 0 && b.PixelWidth == (int)(400 * o) && b.PixelHeight == (int)(240 * o) && c[1].StylusPoints.Count == 5;
+            Console.WriteLine($"ekran={ek.PixelWidth}x{ek.PixelHeight} olcek={o} cikti={b.PixelWidth}x{b.PixelHeight} {(tamam ? "GEÇTİ" : "KALDI")}");
+            Environment.Exit(tamam ? 0 : 1);
+        }
         if (e.Args.Contains("--wifi"))
         {
             // Yalnızca tarar ve sayar; hiçbir ağa bağlanmaz.
@@ -92,6 +108,12 @@ public partial class App : Application
         var hv = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
         hv.Tick += async (_, _) => { await HavaVeri.Yenile(); Ciz(); };
         hv.Start();
+
+        if (Sistem.PrtScKaydet())
+            System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += (ref System.Windows.Interop.MSG m, ref bool islendi) =>
+            {
+                if (m.message == 0x312) { Yakala.Baslat(); islendi = true; } // WM_HOTKEY
+            };
 
         // Öndeki pencere değişince bar anında gizlensin/çıksın.
         Sistem.OnPencereDegisince(Gorunurluk);

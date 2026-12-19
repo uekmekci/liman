@@ -287,6 +287,30 @@ static class Sistem
         catch { }
     }
 
+    [DllImport("gdi32")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+    [DllImport("gdi32")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+    [DllImport("gdi32")] static extern bool BitBlt(IntPtr hedef, int x, int y, int w, int h, IntPtr kaynak, int kx, int ky, uint islem);
+    [DllImport("gdi32")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("user32")] static extern int GetSystemMetrics(int i);
+    [DllImport("user32")] static extern bool RegisterHotKey(IntPtr h, int id, uint degistirici, uint tus);
+
+    /// Birincil ekranın o anki görüntüsü (gerçek piksel çözünürlüğünde).
+    public static BitmapSource EkranYakala()
+    {
+        int w = GetSystemMetrics(0), h = GetSystemMetrics(1);
+        IntPtr ekr = GetDC(IntPtr.Zero), dc = CreateCompatibleDC(ekr), bm = CreateCompatibleBitmap(ekr, w, h), eski = SelectObject(dc, bm);
+        BitBlt(dc, 0, 0, w, h, ekr, 0, 0, 0x40CC0020); // SRCCOPY | CAPTUREBLT (saydam pencereler de)
+        SelectObject(dc, eski);
+        var k = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bm, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+        k.Freeze();
+        DeleteObject(bm); DeleteDC(dc); ReleaseDC(IntPtr.Zero, ekr);
+        return k;
+    }
+
+    /// PrtSc tuşunu bu iş parçacığına bağlar (WM_HOTKEY). Windows tuşu kendi aracına ayırmışsa false.
+    public static bool PrtScKaydet() => RegisterHotKey(IntPtr.Zero, 1, 0x4000 /* tekrar etme */, 0x2C);
+
     public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
 
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.
