@@ -4,6 +4,10 @@
 
 **English** · [Türkçe](README.tr.md)
 
+### [⬇ Download Liman.exe](https://github.com/uekmekci/liman/releases/latest/download/Liman.exe)
+
+Windows 10/11, 64-bit · single file, about 71 MB · no install, no .NET needed
+
 Liman ("harbor" in Turkish) is a desktop shell layer for Windows 10/11: a dock that replaces the taskbar, a launcher, a control center and desktop widgets, in one small WPF program.
 
 ## Features
@@ -18,7 +22,7 @@ Liman ("harbor" in Turkish) is a desktop shell layer for Windows 10/11: a dock t
 
 ## Install
 
-1. Download `Liman.exe` from [Releases](../../releases/latest). No .NET install is needed.
+1. [Download Liman.exe](https://github.com/uekmekci/liman/releases/latest/download/Liman.exe) (older versions are under [Releases](../../releases)). No .NET install is needed.
 2. Put it in a permanent folder (settings are stored next to the exe) and run it.
 3. Right-click the dock → **Açılışta başlat** to start it with Windows.
 

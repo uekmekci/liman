@@ -4,6 +4,10 @@
 
 [English](README.md) · **Türkçe**
 
+### [⬇ Liman.exe dosyasını indir](https://github.com/uekmekci/liman/releases/latest/download/Liman.exe)
+
+Windows 10/11, 64 bit · tek dosya, yaklaşık 71 MB · kurulum ve .NET gerekmez
+
 Liman, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğunun yerini alan bir rıhtım, bir başlatıcı, bir denetim merkezi ve masaüstü araçları; hepsi tek, küçük bir WPF programında.
 
 ## Özellikler
@@ -18,7 +22,7 @@ Liman, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğun
 
 ## Kurulum
 
-1. [Sürümler](../../releases/latest) sayfasından `Liman.exe` dosyasını indir. .NET kurmak gerekmez.
+1. [Liman.exe dosyasını indir](https://github.com/uekmekci/liman/releases/latest/download/Liman.exe) (eski sürümler [Sürümler](../../releases) sayfasında). .NET kurmak gerekmez.
 2. Kalıcı bir klasöre koy (ayarlar exe'nin yanına yazılır) ve çalıştır.
 3. Windows ile birlikte açılması için rıhtıma sağ tıkla → **Açılışta başlat**.
 
