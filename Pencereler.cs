@@ -1,0 +1,449 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using Windows.Devices.Radios;
+using Path = System.Windows.Shapes.Path;
+
+namespace Kabuk;
+
+static class Bicim
+{
+    public static readonly CultureInfo Tr = new("tr-TR");
+    public static string Derece(double d) => Math.Round(d) + 0.0 + "°"; // +0.0: "-0°" yazmasın
+    public static string Sure(TimeSpan t) => $"{(int)t.TotalMinutes}:{t.Seconds:00}";
+    public static string Oynat => Medya.Caliyor ? "\uE769" : "\uE768";
+}
+
+// Arka plan bulanıklığı yok: Windows 11 bulanıklığı pencere bölgesiyle kırpmıyor, büyük yuvarlak köşelerin dışına taşıyor.
+// Düz saydam cam, köşeleri pürüzsüz çizdiriyor.
+/// Panellerin zemin rengi ve saydamlığı; exe yanındaki tema.txt'de saklanır.
+static class Tema
+{
+    public static readonly string[] Renkler = { "#241F1F", "#3A3A3F", "#14233F", "#4A2A12", "#2E1A47", "#143A2A", "#4A1A33" };
+    public static string Renk = Renkler[0];
+    public static double Saydamlik = .6; // 0 = opak
+    public static int Bar; // 0 cam, 1 tam şeffaf, 2 bulanık cam
+    public static event Action? Degisti;
+    static string Dosya => System.IO.Path.Combine(AppContext.BaseDirectory, "tema.txt");
+
+    public static void Yukle()
+    {
+        try
+        {
+            var p = File.ReadAllText(Dosya).Split(';');
+            ColorConverter.ConvertFromString(p[0]); // bozuksa at, varsayılan kalsın
+            double s = double.Parse(p[1], CultureInfo.InvariantCulture);
+            (Renk, Saydamlik) = (p[0], Math.Clamp(s, .1, .9));
+            if (p.Length > 2) Bar = Math.Clamp(int.Parse(p[2]), 0, 2);
+        }
+        catch { }
+        Uygula(false);
+    }
+
+    public static void Uygula(bool kaydet = true)
+    {
+        var c = (Color)ColorConverter.ConvertFromString(Renk);
+        int a = (int)(255 * (1 - Saydamlik));
+        // Kaynağa konan fırça donuyor; rengini değiştirmek yerine yenisini koy (DynamicResource izler).
+        Application.Current.Resources["Zemin"] = new SolidColorBrush(Color.FromArgb((byte)a, c.R, c.G, c.B));
+        // başlatıcı ve denetim: üstünde yazı var; bulanıklık olmadığı için arkadaki yazı karışmasın diye neredeyse opak
+        Application.Current.Resources["ZeminKoyu"] = new SolidColorBrush(Color.FromArgb((byte)Math.Min(255, 205 + a / 3), c.R, c.G, c.B));
+        Application.Current.Resources["BarZemin"] = Bar == 1 ? Brushes.Transparent : Application.Current.Resources["Zemin"];
+        Application.Current.Resources["BarKenar"] = Bar == 1 ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x70, 255, 255, 255));
+        Degisti?.Invoke();
+        if (kaydet) try { File.WriteAllText(Dosya, string.Create(CultureInfo.InvariantCulture, $"{Renk};{Saydamlik:0.00};{Bar}")); } catch { }
+    }
+}
+
+public partial class Saat : Window
+{
+    public Saat()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => Sistem.Arac(this, true);
+        Loaded += (_, _) => Sistem.Alta(this); // Show() öne getirir; gösterildikten sonra en alta it
+        SizeChanged += (_, _) => { Left = (SystemParameters.PrimaryScreenWidth - ActualWidth) / 2; Top = 120; };
+    }
+
+    public void Guncelle()
+    {
+        Sistem.Alta(this); // başka şeyler öne çıkarabiliyor; her saniye alta itmek ucuz ve sağlam
+        Tarih.Text = DateTime.Now.ToString("dddd, d MMMM", Bicim.Tr);
+        var t = DateTime.Now.ToString("HH:mm");
+        if (t == eski) return;
+        eski = t;
+        Rakamlar.Children.Clear();
+        foreach (char c in t) Rakamlar.Children.Add(c == ':' ? Nokta() : Rakam(c - '0'));
+    }
+
+    string eski = "";
+
+    // İnce, yuvarlak uçlu cam rakamlar: 60x140 kutuda tek çizgi.
+    static readonly string[] Cizgi =
+    {
+        "M30,5 C8,5 5,30 5,70 C5,110 8,135 30,135 C52,135 55,110 55,70 C55,30 52,5 30,5 Z",
+        "M14,24 L34,5 L34,135",
+        "M6,36 C6,-5 56,-5 54,36 C53,60 6,108 6,135 L55,135",
+        "M7,5 L53,5 L27,58 C60,58 60,135 28,135 C16,135 8,128 5,118",
+        "M42,135 L42,5 L5,100 L56,100",
+        "M52,5 L13,5 L8,62 C20,50 56,52 55,92 C55,140 12,142 5,118",
+        "M40,5 C20,30 5,60 5,95 C5,148 55,148 55,95 C55,50 8,52 6,90",
+        "M5,5 L55,5 L22,135",
+        "M30,62 C0,62 2,5 30,5 C58,5 60,62 30,62 C-2,62 -2,135 30,135 C62,135 62,62 30,62 Z",
+        "M20,135 C40,110 55,80 55,45 C55,-8 5,-8 5,45 C5,90 52,88 54,50",
+    };
+    static readonly Brush Cam = new LinearGradientBrush(Color.FromArgb(0xD0, 255, 255, 255), Color.FromArgb(0x60, 255, 255, 255), 90);
+
+    static Path Rakam(int i) => new()
+    {
+        Data = Geometry.Parse(Cizgi[i]), Width = 60, Height = 140, Margin = new Thickness(9, 0, 9, 0),
+        Stroke = Cam, StrokeThickness = 7, StrokeLineJoin = PenLineJoin.Round,
+        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+    };
+
+    static Canvas Nokta()
+    {
+        var c = new Canvas { Width = 30, Height = 140 };
+        foreach (double y in new[] { 44.0, 92.0 })
+        {
+            var e = new Ellipse { Width = 11, Height = 11, Fill = Cam };
+            Canvas.SetLeft(e, 9.5); Canvas.SetTop(e, y);
+            c.Children.Add(e);
+        }
+        return c;
+    }
+}
+
+public partial class HavaKarti : Window
+{
+    public HavaKarti()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => { Sistem.Arac(this, true); };
+        Left = SystemParameters.PrimaryScreenWidth - Width - 60; // solda masaüstü simgeleri var
+        Loaded += (_, _) => Sistem.Alta(this);
+    }
+
+    public void Guncelle()
+    {
+        Sistem.Alta(this);
+        int s = DateTime.Now.Hour;
+        bool gece = s < 6 || s >= 19;
+        Vakit.Text = s < 6 ? "Gece" : s < 11 ? "Sabah" : s < 17 ? "Öğle" : s < 22 ? "Akşam" : "Gece";
+        Sehir.Text = HavaVeri.Sehir;
+        if (!HavaVeri.Hazir) { Durum.Text = "Hava durumu alınıyor…"; return; }
+        Durum.Text = HavaVeri.Metin(HavaVeri.Kod);
+        Derece.Text = Bicim.Derece(HavaVeri.Sicaklik);
+        Aralik.Text = $"{Bicim.Derece(HavaVeri.Min)}–{Bicim.Derece(HavaVeri.Max)}";
+        // açık gündüz: güneş; gece ya da yağış: mavi; bulut/sis: gri
+        var (r1, r2) = HavaVeri.Kod >= 51 || gece ? ("#5AA2FF", "#1747B8") : HavaVeri.Kod >= 3 ? ("#D5DBE3", "#8F9BAA") : ("#FFE27A", "#FF9A1F");
+        Kure.Fill = new RadialGradientBrush((Color)ColorConverter.ConvertFromString(r1), (Color)ColorConverter.ConvertFromString(r2))
+            { GradientOrigin = new Point(.35, .3) };
+        Saatler.ItemsSource = HavaVeri.Saatlik.Select((x, i) => new { Ust = i == 0 ? "Şimdi" : x.Saat.ToString("00"), Alt = Bicim.Derece(x.Derece) });
+    }
+}
+
+public partial class Ada : Window
+{
+    public double GovdeYukseklik => Govde.ActualHeight;
+
+    public Ada()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => Sistem.Arac(this, true);
+        Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
+    }
+
+    void Gir(object s, MouseEventArgs e) => Buyut(true);
+    void Cik(object s, MouseEventArgs e) => Buyut(false);
+
+    void Buyut(bool b)
+    {
+        var sure = TimeSpan.FromMilliseconds(260);
+        DoubleAnimation A(double hedef) => new(hedef, sure) { EasingFunction = new CubicEase() };
+        Govde.CornerRadius = new CornerRadius(b ? 26 : 16);
+        Govde.BeginAnimation(WidthProperty, A(b ? 430 : 150));
+        Govde.BeginAnimation(HeightProperty, A(b ? 150 : 32));
+        Genis.BeginAnimation(OpacityProperty, A(b ? 1 : 0));
+        Kisa.BeginAnimation(OpacityProperty, A(b ? 0 : 1));
+        Genis.IsHitTestVisible = b;
+    }
+
+    void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
+
+    public void Guncelle()
+    {
+        int p = Sistem.Pil(out bool sarjda);
+        Pil.Text = p < 0 ? "" : (sarjda ? "⚡ " : "") + p + "%";
+        Pil.Visibility = p < 0 ? Visibility.Collapsed : Visibility.Visible;
+        Zaman.Text = Zaman2.Text = DateTime.Now.ToString("HH:mm");
+        Tarih.Text = DateTime.Now.ToString("ddd d MMM yyyy", Bicim.Tr);
+        Hava.Text = HavaVeri.Hazir ? $"{HavaVeri.Sehir} · {Bicim.Derece(HavaVeri.Sicaklik)} {HavaVeri.Metin(HavaVeri.Kod)}" : "";
+        Parca.Text = Medya.Var ? $"{Medya.Baslik} — {Medya.Sanatci}" : "Çalan bir şey yok";
+        Oynat.Content = Bicim.Oynat;
+    }
+}
+
+public partial class Rihtim : Window
+{
+    readonly Baslatici baslatici = new();
+    readonly Denetim denetim = new();
+    public bool PanelAcik => baslatici.IsVisible || denetim.IsVisible;
+
+    readonly List<Uyg> sabit = Uygulamalar.Sabitler();
+    string imza = "-";
+
+    public Rihtim()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => { Sistem.Arac(this, true); BarUygula(); };
+        Tema.Degisti += BarUygula;
+        SizeChanged += (_, _) => Yerles();
+        ContextMenuOpening += (_, _) => CubukOge.Header = ((App)Application.Current).CubukGizli ? "Windows görev çubuğunu göster" : "Windows görev çubuğunu gizle";
+        Uygulamalar_();
+    }
+
+    // Bulanık kipte köşe Windows'un kendi yuvarlağı kadar olur; daha yuvarlağında bulanıklık dışarı taşıyor.
+    void BarUygula()
+    {
+        if (!IsInitialized || new System.Windows.Interop.WindowInteropHelper(this).Handle == IntPtr.Zero) return;
+        Sistem.Bulanik(this, Tema.Bar == 2);
+        Govde.CornerRadius = new CornerRadius(Tema.Bar == 2 ? 8 : 24);
+    }
+
+    void Yerles()
+    {
+        var a = SystemParameters.WorkArea; // görev çubuğu gizlenince tüm ekran olur
+        Left = a.Left + (a.Width - ActualWidth) / 2;
+        Top = a.Bottom - ActualHeight - 10;
+    }
+
+    /// Sabitlenenler + açık olan diğer programlar; açık olanın altında nokta.
+    void Uygulamalar_()
+    {
+        var ilk = new Dictionary<string, IntPtr>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (h, exe) in Sistem.Pencereler()) ilk.TryAdd(exe, h);
+        var yeni = string.Join("|", ilk.Select(k => k.Key + k.Value));
+        if (yeni == imza) return;
+        imza = yeni;
+        var l = sabit.Select(u => u with { Pencere = ilk.GetValueOrDefault(u.Exe) }).ToList();
+        foreach (var (exe, h) in ilk)
+            if (!sabit.Any(u => string.Equals(u.Exe, exe, StringComparison.OrdinalIgnoreCase))) l.Add(Uygulamalar.Calisan(exe, h));
+        Sabit.ItemsSource = l;
+    }
+
+    void DenetimAc(object s, RoutedEventArgs e)
+    {
+        if (denetim.IsVisible) { denetim.Hide(); return; }
+        denetim.Ac_(Left + ActualWidth, Top - 10);
+    }
+
+    void CubukDegis(object s, RoutedEventArgs e) => ((App)Application.Current).CubukDegis();
+
+    void Baslat(object s, RoutedEventArgs e)
+    {
+        if (baslatici.IsVisible) { baslatici.Hide(); return; }
+        baslatici.Left = Left;
+        baslatici.Top = Top - baslatici.Height - 10;
+        baslatici.Ac_();
+    }
+
+    void Ac(object s, RoutedEventArgs e)
+    {
+        var u = (Uyg)((FrameworkElement)s).DataContext;
+        if (u.Acik) Sistem.Etkinlestir(u.Pencere); else Uygulamalar.Ac(u.Yol);
+    }
+
+    void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
+    void Cikis(object s, RoutedEventArgs e) => Application.Current.Shutdown();
+
+    public void Guncelle()
+    {
+        MedyaKutu.Visibility = Medya.Var ? Visibility.Visible : Visibility.Collapsed;
+        Baslik.Text = Medya.Baslik;
+        Sanatci.Text = Medya.Sanatci;
+        Kapak.ImageSource = Medya.Kapak;
+        Oynat.Content = Bicim.Oynat;
+        bool sure = Medya.Sure > TimeSpan.Zero;
+        SureKutu.Visibility = sure ? Visibility.Visible : Visibility.Collapsed;
+        if (sure)
+        {
+            Gecen.Text = Bicim.Sure(Medya.Konum);
+            Toplam.Text = Bicim.Sure(Medya.Sure);
+            Ilerleme.Width = Ray.ActualWidth * Medya.Konum.TotalSeconds / Medya.Sure.TotalSeconds;
+        }
+        Yerles();
+        Uygulamalar_();
+        if (denetim.IsVisible) denetim.Guncelle();
+        int p = Sistem.Pil(out _);
+        PilKutu.Visibility = p < 0 ? Visibility.Collapsed : Visibility.Visible;
+        Pil.Text = p.ToString();
+    }
+}
+
+public partial class Baslatici : Window
+{
+    List<Uyg> tumu = new();
+    readonly List<Uyg> sabit;
+
+    public Baslatici()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => { Sistem.Arac(this, false); };
+        Kullanici.Text = Environment.UserName;
+        BasHarf.Text = Environment.UserName[..1].ToUpper(Bicim.Tr);
+        sabit = Uygulamalar.Sabitler();
+        Uygulamalar.TumuYukle(l => { tumu = l; Suz(null, null); });
+    }
+
+    public void Ac_()
+    {
+        Ara.Text = "";
+        Son.ItemsSource = Uygulamalar.SonDosyalar();
+        Show();
+        Activate();
+        Ara.Focus();
+    }
+
+    IEnumerable<Uyg> Suzulmus => (SekmeSabit.IsChecked == true ? sabit : tumu).Where(u => Bicim.Tr.CompareInfo.IndexOf(u.Ad, Ara.Text, CompareOptions.IgnoreCase) >= 0);
+
+    void Suz(object? s, object? e)
+    {
+        if (Liste == null) return; // XAML yüklenirken sekme "Checked" olayı erken gelir
+        Ipucu.Visibility = Ara.Text == "" ? Visibility.Visible : Visibility.Collapsed;
+        Liste.ItemsSource = Suzulmus.ToList();
+    }
+
+    void GucMenu(object s, RoutedEventArgs e)
+    {
+        var m = ((FrameworkElement)s).ContextMenu!;
+        m.PlacementTarget = (UIElement)s;
+        m.IsOpen = true;
+    }
+
+    void Guc(object s, RoutedEventArgs e)
+    {
+        var k = ((string)((FrameworkElement)s).Tag).Split('|');
+        System.Diagnostics.Process.Start(k[0], k[1]);
+    }
+    void Kapat(object? s, EventArgs e) => Hide();
+
+    void Ac(object s, RoutedEventArgs e)
+    {
+        Uygulamalar.Ac(((Uyg)((FrameworkElement)s).DataContext).Yol);
+        Hide();
+    }
+
+    void Tus(object s, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) Hide();
+        else if (e.Key == Key.Enter && Suzulmus.FirstOrDefault() is { } ilk) { Uygulamalar.Ac(ilk.Yol); Hide(); }
+    }
+}
+
+public partial class Denetim : Window
+{
+    // true başlar: XAML yüklenirken Minimum ataması ValueChanged tetikler; o an sisteme yazarsa parlaklığı en aza çeker.
+    bool yukleniyor = true;
+    double sag, alt;
+    IReadOnlyList<Radio>? radyolar;
+
+    public Denetim()
+    {
+        InitializeComponent();
+        SourceInitialized += (_, _) => { Sistem.Arac(this, false); };
+        SizeChanged += (_, _) => Yerles();
+        Renkler.ItemsSource = Tema.Renkler;
+    }
+
+    void Yerles() { Left = Math.Min(sag, SystemParameters.PrimaryScreenWidth - 10) - Width; Top = alt - ActualHeight; }
+
+    /// sag/alt: panelin sağ alt köşesinin duracağı nokta.
+    public async void Ac_(double sag, double alt)
+    {
+        (this.sag, this.alt) = (sag, alt);
+        yukleniyor = true; // kaydırıcıları doldururken sistemi geri yazma
+        SesKaydir.Value = Sistem.Ses * 100;
+        int p = Sistem.Parlaklik();
+        ParlaklikKutu.Visibility = p < 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (p >= 0) Parlak.Value = p;
+        Saydam.Value = Tema.Saydamlik * 100;
+        (Tema.Bar == 0 ? Bar0 : Tema.Bar == 1 ? Bar1 : Bar2).IsChecked = true;
+        yukleniyor = false;
+        Guncelle();
+        Show();
+        Yerles();
+        Activate();
+        await RadyoOku();
+    }
+
+    public void Guncelle()
+    {
+        Parca.Text = Medya.Var ? Medya.Baslik : "Çalan bir şey yok";
+        Sanatci.Text = Medya.Sanatci;
+        Kapak.ImageSource = Medya.Kapak;
+        Oynat.Content = Bicim.Oynat;
+        SessizDugme.Content = Sistem.Sessiz ? "\uE74F" : "\uE767";
+        SaydamYuzde.Text = $"%{Saydam.Value:0}";
+    }
+
+    async Task RadyoOku()
+    {
+        try
+        {
+            await Radio.RequestAccessAsync();
+            radyolar = await Radio.GetRadiosAsync();
+        }
+        catch { }
+        Doldur(Wifi, WifiDurum, RadioKind.WiFi);
+        Doldur(Bt, BtDurum, RadioKind.Bluetooth);
+    }
+
+    void Doldur(ToggleButton b, TextBlock d, RadioKind tur)
+    {
+        var r = radyolar?.FirstOrDefault(x => x.Kind == tur);
+        b.IsEnabled = r != null;
+        b.IsChecked = r?.State == RadioState.On;
+        d.Text = r == null ? "Yok" : b.IsChecked == true ? "Açık" : "Kapalı";
+    }
+
+    async void Radyo(object s, RoutedEventArgs e)
+    {
+        var b = (ToggleButton)s;
+        var r = radyolar?.FirstOrDefault(x => x.Kind == (b == Wifi ? RadioKind.WiFi : RadioKind.Bluetooth));
+        try { if (r != null) await r.SetStateAsync(b.IsChecked == true ? RadioState.On : RadioState.Off); } catch { }
+        await RadyoOku();
+    }
+
+    void SesDegis(object s, RoutedEventArgs e) { if (!yukleniyor) Sistem.Ses = SesKaydir.Value / 100; }
+    void ParlakDegis(object s, RoutedEventArgs e) { if (!yukleniyor) Sistem.ParlaklikAyarla((int)Parlak.Value); }
+    void SessizDegis(object s, RoutedEventArgs e) { Sistem.Sessiz = !Sistem.Sessiz; Guncelle(); }
+
+    void SaydamDegis(object s, RoutedEventArgs e)
+    {
+        if (yukleniyor) return;
+        Tema.Saydamlik = Saydam.Value / 100;
+        Tema.Uygula();
+        Guncelle();
+    }
+
+    void BarSec(object s, RoutedEventArgs e) { Tema.Bar = int.Parse((string)((FrameworkElement)s).Tag); Tema.Uygula(); }
+    void RenkSec(object s, RoutedEventArgs e) { Tema.Renk = (string)((FrameworkElement)s).DataContext; Tema.Uygula(); }
+    void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
+
+    void Calistir(object s, RoutedEventArgs e)
+    {
+        var k = ((string)((FrameworkElement)s).Tag).Split('|');
+        try { System.Diagnostics.Process.Start(k[0], k[1]); } catch { }
+        Hide();
+    }
+
+    void Kapat(object? s, EventArgs e) => Hide();
+    void Tus(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Hide(); }
+}

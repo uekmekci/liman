@@ -1,0 +1,243 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Windows.Devices.Geolocation;
+using Windows.Media.Control;
+
+namespace Kabuk;
+
+/// Exe: çalışan pencereyle eşleştirmek için hedef program; Pencere: açıksa penceresi; Alt: ikinci satır.
+public record Uyg(string Ad, string Yol, ImageSource? Simge, string Exe = "", IntPtr Pencere = default, string Alt = "")
+{
+    public bool Acik => Pencere != IntPtr.Zero;
+}
+
+static class Uygulamalar
+{
+    /// Görev çubuğuna sabitlenmiş kısayollar.
+    public static List<Uyg> Sabitler()
+    {
+        var kl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+        if (!Directory.Exists(kl)) return new();
+        dynamic ws = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        return Directory.GetFiles(kl, "*.lnk").Select(f =>
+        {
+            string hedef = "";
+            try { hedef = ws.CreateShortcut(f).TargetPath; } catch { }
+            // Hedefin simgesi: kısayolun kendisinde ok işareti çıkıyor.
+            bool var = File.Exists(hedef);
+            return new Uyg(Path.GetFileNameWithoutExtension(f), f, Sistem.Simge(var ? hedef : f, 96), var ? hedef : "");
+        }).ToList();
+    }
+
+    static readonly Dictionary<string, Uyg> calisanlar = new(StringComparer.OrdinalIgnoreCase);
+
+    /// Sabitlenmemiş ama açık bir program için rıhtım öğesi.
+    public static Uyg Calisan(string exe, IntPtr pencere)
+    {
+        if (!calisanlar.TryGetValue(exe, out var u))
+        {
+            string? ad = null;
+            try { ad = FileVersionInfo.GetVersionInfo(exe).FileDescription; } catch { }
+            calisanlar[exe] = u = new Uyg(string.IsNullOrWhiteSpace(ad) ? Path.GetFileNameWithoutExtension(exe) : ad, exe, Sistem.Simge(exe, 96), exe);
+        }
+        return u with { Pencere = pencere };
+    }
+
+    /// Başlat menüsündeki tüm uygulamalar (mağaza uygulamaları dahil); arka planda yükler.
+    public static void TumuYukle(Action<List<Uyg>> bitti)
+    {
+        var t = new Thread(() =>
+        {
+            var l = new List<Uyg>();
+            try
+            {
+                dynamic kabuk = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+                foreach (dynamic o in kabuk.NameSpace("shell:AppsFolder").Items())
+                {
+                    string ad = o.Name, yol = "shell:AppsFolder\\" + (string)o.Path;
+                    l.Add(new Uyg(ad, yol, Sistem.Simge(yol, 96)));
+                }
+            }
+            catch { }
+            l.Sort((a, b) => string.Compare(a.Ad, b.Ad, StringComparison.CurrentCultureIgnoreCase));
+            Application.Current.Dispatcher.Invoke(() => bitti(l));
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.IsBackground = true;
+        t.Start();
+    }
+
+    public static List<Uyg> SonDosyalar()
+    {
+        try
+        {
+            return new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.Recent)).GetFiles("*.lnk")
+                .Where(f => Path.HasExtension(Path.GetFileNameWithoutExtension(f.Name))) // klasör kısayollarını ele
+                .OrderByDescending(f => f.LastWriteTime).Take(4)
+                .Select(f => new Uyg(Path.GetFileNameWithoutExtension(f.Name), f.FullName, Sistem.Simge(f.FullName, 64), Alt: f.LastWriteTime.ToString("d MMM HH:mm", Bicim.Tr))).ToList();
+        }
+        catch { return new(); }
+    }
+
+    public static void Ac(string yol)
+    {
+        try
+        {
+            if (yol.StartsWith("shell:")) Process.Start("explorer.exe", yol);
+            else Process.Start(new ProcessStartInfo(yol) { UseShellExecute = true });
+        }
+        catch { }
+    }
+}
+
+/// Sistemde o an çalan parça (Spotify, tarayıcı, ...).
+static class Medya
+{
+    static GlobalSystemMediaTransportControlsSessionManager? y;
+    public static bool Var, Caliyor;
+    public static string Baslik = "", Sanatci = "";
+    public static ImageSource? Kapak;
+    public static TimeSpan Konum, Sure;
+
+    public static async Task Yenile()
+    {
+        try
+        {
+            y ??= await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var o = y.GetCurrentSession();
+            if (o == null) { Var = false; Baslik = ""; return; }
+            var p = await o.TryGetMediaPropertiesAsync();
+            Caliyor = o.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            Var = !string.IsNullOrEmpty(p.Title);
+            var z = o.GetTimelineProperties();
+            Sure = z.EndTime - z.StartTime;
+            // Uygulamalar konumu seyrek bildirir; çalıyorsa son bildirimden bu yana geçen süreyi ekle.
+            Konum = z.Position + (Caliyor && Sure > TimeSpan.Zero ? DateTimeOffset.Now - z.LastUpdatedTime : TimeSpan.Zero);
+            if (Konum > Sure) Konum = Sure;
+            Sanatci = p.Artist;
+            if (p.Title == Baslik) return;
+            Baslik = p.Title;
+            Kapak = null;
+            if (p.Thumbnail == null) return;
+            using var akis = (await p.Thumbnail.OpenReadAsync()).AsStreamForRead();
+            var ms = new MemoryStream();
+            await akis.CopyToAsync(ms);
+            ms.Position = 0;
+            var b = new BitmapImage();
+            b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 96; b.StreamSource = ms; b.EndInit();
+            b.Freeze();
+            Kapak = b;
+        }
+        catch { }
+    }
+
+    /// -1 önceki, 0 çal/duraklat, 1 sonraki
+    public static async void Komut(int k)
+    {
+        try
+        {
+            var o = y?.GetCurrentSession();
+            if (o == null) return;
+            if (k == 0) await o.TryTogglePlayPauseAsync();
+            else if (k > 0) await o.TrySkipNextAsync();
+            else await o.TrySkipPreviousAsync();
+        }
+        catch { }
+    }
+}
+
+/// Open-Meteo'dan hava durumu (anahtar gerektirmez). Konum sırası: exe yanındaki sehir.txt, Windows konum servisi, İstanbul.
+static class HavaVeri
+{
+    static readonly HttpClient ag = new() { Timeout = TimeSpan.FromSeconds(10) };
+    static string? konum; // "latitude=..&longitude=.."
+    public static bool Hazir;
+    public static string Sehir = "İstanbul";
+    public static double Sicaklik, Min, Max;
+    public static int Kod;
+    public static (int Saat, double Derece)[] Saatlik = [];
+
+    public static async Task Yenile()
+    {
+        try
+        {
+            if (konum == null)
+            {
+                var dosya = Path.Combine(AppContext.BaseDirectory, "sehir.txt");
+                if (File.Exists(dosya)) await AdIle(File.ReadAllText(dosya).Trim());
+                else if (!await Cihazdan()) await AdIle("Istanbul");
+            }
+            Coz(await ag.GetStringAsync("https://api.open-meteo.com/v1/forecast?" + konum +
+                "&current=temperature_2m,weather_code&hourly=temperature_2m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2"));
+        }
+        catch { }
+    }
+
+    static async Task AdIle(string ad)
+    {
+        var j = await ag.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name=" + Uri.EscapeDataString(ad));
+        var s = JsonDocument.Parse(j).RootElement.GetProperty("results")[0];
+        Sehir = s.GetProperty("name").GetString() ?? ad;
+        konum = string.Create(CultureInfo.InvariantCulture, $"latitude={s.GetProperty("latitude").GetDouble()}&longitude={s.GetProperty("longitude").GetDouble()}");
+    }
+
+    /// Windows konum servisinden (Ayarlar > Gizlilik > Konum açık olmalı). Kapalıysa false.
+    public static async Task<bool> Cihazdan()
+    {
+        try
+        {
+            if (await Geolocator.RequestAccessAsync() != GeolocationAccessStatus.Allowed) return false;
+            var p = (await new Geolocator().GetGeopositionAsync()).Coordinate.Point.Position;
+            // Hava için ~1 km yeter; tam konumu dışarı gönderme.
+            konum = string.Create(CultureInfo.InvariantCulture, $"latitude={p.Latitude:0.00}&longitude={p.Longitude:0.00}");
+            Sehir = "Konumum";
+            try
+            {
+                // Windows'un kendi adres servisi anahtar istiyor; koordinattan şehir adını BigDataCloud verir (anahtarsız).
+                var a = JsonDocument.Parse(await ag.GetStringAsync("https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=tr&" + konum)).RootElement;
+                Sehir = new[] { "city", "locality", "principalSubdivision" }.Select(k => a.GetProperty(k).GetString()).First(x => !string.IsNullOrEmpty(x))!;
+            }
+            catch { }
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public static void Coz(string json)
+    {
+        var k = JsonDocument.Parse(json).RootElement;
+        var c = k.GetProperty("current");
+        Sicaklik = c.GetProperty("temperature_2m").GetDouble();
+        Kod = c.GetProperty("weather_code").GetInt32();
+        var simdi = c.GetProperty("time").GetString()![..13]; // yyyy-MM-ddTHH
+        var z = k.GetProperty("hourly").GetProperty("time").EnumerateArray().Select(e => e.GetString()!).ToList();
+        var t = k.GetProperty("hourly").GetProperty("temperature_2m").EnumerateArray().Select(e => e.GetDouble()).ToList();
+        int i = Math.Max(0, z.FindIndex(s => s.StartsWith(simdi)));
+        Saatlik = Enumerable.Range(i, Math.Min(5, z.Count - i)).Select(n => (int.Parse(z[n].Substring(11, 2)), t[n])).ToArray();
+        Max = k.GetProperty("daily").GetProperty("temperature_2m_max")[0].GetDouble();
+        Min = k.GetProperty("daily").GetProperty("temperature_2m_min")[0].GetDouble();
+        Hazir = true;
+    }
+
+    public static string Metin(int kod) => kod switch
+    {
+        0 => "Açık",
+        1 or 2 => "Parçalı bulutlu",
+        3 => "Bulutlu",
+        45 or 48 => "Sisli",
+        >= 51 and <= 57 => "Çiseleme",
+        >= 61 and <= 67 => "Yağmurlu",
+        >= 71 and <= 77 => "Karlı",
+        >= 80 and <= 82 => "Sağanak",
+        85 or 86 => "Kar sağanağı",
+        >= 95 => "Fırtına",
+        _ => "",
+    };
+}

@@ -1,0 +1,69 @@
+<Window x:Class="Kabuk.Rihtim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" SizeToContent="WidthAndHeight">
+  <Window.Resources>
+    <Style x:Key="Kart" TargetType="Border">
+      <Setter Property="Background" Value="#22FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#28FFFFFF"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="Margin" Value="0,0,8,0"/>
+      <Setter Property="Height" Value="58"/>
+    </Style>
+  </Window.Resources>
+  <Border x:Name="Govde" Background="{DynamicResource BarZemin}" BorderBrush="{DynamicResource BarKenar}" BorderThickness="1" CornerRadius="24" Padding="8">
+    <Border.ContextMenu>
+      <ContextMenu>
+        <MenuItem x:Name="CubukOge" Click="CubukDegis"/>
+        <MenuItem Header="Kabuk'tan çık" Click="Cikis"/>
+      </ContextMenu>
+    </Border.ContextMenu>
+    <StackPanel Orientation="Horizontal">
+      <Border Style="{StaticResource Kart}">
+        <Button Style="{StaticResource Dugme}" Click="Baslat" Width="50" FontFamily="{StaticResource Simge}" FontSize="20" Content="&#xF0E2;" ToolTip="Uygulamalar"/>
+      </Border>
+      <Border x:Name="MedyaKutu" Style="{StaticResource Kart}" Padding="6,0" Visibility="Collapsed">
+        <StackPanel Orientation="Horizontal">
+          <Border Width="46" Height="46" CornerRadius="10" Background="#30FFFFFF">
+            <Border CornerRadius="10"><Border.Background><ImageBrush x:Name="Kapak" Stretch="UniformToFill"/></Border.Background></Border>
+          </Border>
+          <StackPanel Width="170" Margin="10,0,6,0" VerticalAlignment="Center">
+            <TextBlock x:Name="Baslik" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Sanatci" FontSize="11" Foreground="#9CC4FF" TextTrimming="CharacterEllipsis"/>
+            <DockPanel x:Name="SureKutu" Margin="0,2,0,0">
+              <TextBlock x:Name="Gecen" FontSize="10" FontWeight="SemiBold" Margin="0,0,6,0"/>
+              <TextBlock x:Name="Toplam" DockPanel.Dock="Right" FontSize="10" FontWeight="SemiBold" Margin="6,0,0,0"/>
+              <Grid x:Name="Ray" Height="3" VerticalAlignment="Center">
+                <Border Background="#40FFFFFF" CornerRadius="1.5"/>
+                <Border x:Name="Ilerleme" Background="White" CornerRadius="1.5" HorizontalAlignment="Left"/>
+              </Grid>
+            </DockPanel>
+          </StackPanel>
+          <Button Style="{StaticResource SimgeDugme}" Tag="-1" Click="Komut" Content="&#xE892;"/>
+          <Button x:Name="Oynat" Style="{StaticResource SimgeDugme}" Tag="0" Click="Komut"/>
+          <Button Style="{StaticResource SimgeDugme}" Tag="1" Click="Komut" Content="&#xE893;"/>
+        </StackPanel>
+      </Border>
+      <Border x:Name="PilKutu" Style="{StaticResource Kart}" Width="58">
+        <Grid>
+          <Ellipse Stroke="#5EE07A" StrokeThickness="3.5" Margin="8"/>
+          <TextBlock x:Name="Pil" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+      <Border Style="{StaticResource Kart}">
+        <Button Style="{StaticResource Dugme}" Click="DenetimAc" Width="50" FontFamily="{StaticResource Simge}" FontSize="19" Content="&#xE9E9;" ToolTip="Denetim merkezi"/>
+      </Border>
+      <ItemsControl x:Name="Sabit" VerticalAlignment="Center">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Button Style="{StaticResource Dugme}" Width="54" Height="58" Click="Ac" ToolTip="{Binding Ad}">
+              <Grid Height="54">
+                <Image Source="{Binding Simge}" Width="40" Height="40" VerticalAlignment="Top" Margin="0,3,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <Ellipse Width="4" Height="4" Fill="White" Opacity=".85" VerticalAlignment="Bottom" Visibility="{Binding Acik, Converter={StaticResource Gor}}"/>
+              </Grid>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </Border>
+</Window>

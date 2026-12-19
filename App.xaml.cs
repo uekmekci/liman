@@ -1,0 +1,99 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Kabuk;
+
+public partial class App : Application
+{
+    Saat saat = null!; HavaKarti hava = null!; Ada ada = null!; Rihtim rihtim = null!;
+    Mutex? tek;
+    int cubukAsil;
+    public bool CubukGizli { get; private set; }
+
+    protected override async void OnStartup(StartupEventArgs e)
+    {
+        if (e.Args.Contains("--test")) { Environment.Exit(Sinama()); }
+        // Kurtarma: Kabuk zorla kapatıldıysa görev çubuğunu geri getirir.
+        if (e.Args.Contains("--geri")) { Sistem.CubukAyarla(false, 0); Environment.Exit(0); }
+        if (e.Args.Contains("--denetim"))
+        {
+            // Salt okuma + aynı değeri geri yazma: hiçbir şeyi değiştirmeden yolların çalıştığını gösterir.
+            double s = Sistem.Ses; bool m = Sistem.Sessiz; int p = Sistem.Parlaklik();
+            Sistem.Ses = s; Sistem.Sessiz = m;
+            // Parlaklık: 1 puan oynatıp geri al (göze görünmez), yazmanın gerçekten işlediğini gör.
+            int ara = -1;
+            if (p >= 0) { Sistem.ParlaklikAyarla(p - 1); await Task.Delay(700); ara = Sistem.Parlaklik(); Sistem.ParlaklikAyarla(p); await Task.Delay(700); }
+            var r = await global::Windows.Devices.Radios.Radio.GetRadiosAsync();
+            Console.WriteLine($"ses={s:0.00} sessiz={m} sonra={Sistem.Ses:0.00} parlaklik={p} ara={ara} sonra={Sistem.Parlaklik()} radyo={string.Join(",", r.Select(x => x.Kind + ":" + x.State))}");
+            Environment.Exit(0);
+        }
+        if (e.Args.Contains("--konum")) { Console.WriteLine(await HavaVeri.Cihazdan() ? "konum alındı: " + HavaVeri.Sehir : "konum alınamadı"); Environment.Exit(0); }
+        tek = new Mutex(true, "Kabuk.TekOrnek", out bool ilk);
+        if (!ilk) { Shutdown(); return; }
+
+        cubukAsil = Sistem.CubukDurumu();
+        DispatcherUnhandledException += (_, _) => Sistem.CubukAyarla(false, cubukAsil);
+        Exit += (_, _) => { if (CubukGizli) Sistem.CubukAyarla(false, cubukAsil); };
+        CubukDegis();
+
+        Tema.Yukle();
+        saat = new Saat(); hava = new HavaKarti(); ada = new Ada(); rihtim = new Rihtim();
+        saat.Show(); hava.Show(); ada.Show(); rihtim.Show();
+
+        var sn = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        sn.Tick += async (_, _) => { await Medya.Yenile(); Ciz(); };
+        sn.Start();
+        var gor = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        gor.Tick += (_, _) => Gorunurluk();
+        gor.Start();
+        var hv = new DispatcherTimer { Interval = TimeSpan.FromMinutes(30) };
+        hv.Tick += async (_, _) => { await HavaVeri.Yenile(); Ciz(); };
+        hv.Start();
+
+        Ciz();
+        await HavaVeri.Yenile();
+        Ciz();
+    }
+
+    /// Windows görev çubuğunu sakla / geri getir (rıhtım onun yerine geçer).
+    public void CubukDegis()
+    {
+        CubukGizli = !CubukGizli;
+        Sistem.CubukAyarla(CubukGizli, cubukAsil);
+    }
+
+    void Ciz() { saat.Guncelle(); hava.Guncelle(); ada.Guncelle(); rihtim.Guncelle(); }
+
+    // Masaüstünde hep açık; büyütülmüş pencerede yalnızca fare kenara gelince; tam ekranda (film, oyun) hiç.
+    void Gorunurluk()
+    {
+        if (CubukGizli) Sistem.CubukGizliTut();
+        int d = Sistem.OnPencere();
+        double s = VisualTreeHelper.GetDpi(saat).DpiScaleX;
+        Sistem.GetCursorPos(out var p);
+        double x = p.X / s, y = p.Y / s;
+        bool rUst = x >= rihtim.Left && x <= rihtim.Left + rihtim.ActualWidth && y >= rihtim.Top - 12;
+        bool aUst = x >= ada.Left && x <= ada.Left + ada.ActualWidth && y <= ada.Top + ada.GovdeYukseklik + 10;
+        Ayarla(rihtim, d == 0 || rihtim.PanelAcik || d == 1 && (y >= SystemParameters.PrimaryScreenHeight - 2 || rihtim.IsVisible && rUst));
+        Ayarla(ada, d == 0 || d == 1 && (y <= 1 || ada.IsVisible && aUst));
+    }
+
+    static void Ayarla(Window w, bool goster)
+    {
+        if (goster && !w.IsVisible) w.Show();
+        else if (!goster && w.IsVisible) w.Hide();
+    }
+
+    // Kabuk.exe --test : ağ ve ekran gerektirmeyen öz denetim, çıkış kodu 0 = geçti
+    static int Sinama()
+    {
+        const string j = """{"current":{"time":"2026-12-19T15:15","temperature_2m":12.4,"weather_code":61},"hourly":{"time":["2026-12-19T14:00","2026-12-19T15:00","2026-12-19T16:00","2026-12-19T17:00"],"temperature_2m":[13.0,12.0,11.0,10.0]},"daily":{"temperature_2m_max":[14.2],"temperature_2m_min":[8.1]}}""";
+        HavaVeri.Coz(j);
+        bool tamam = HavaVeri.Hazir && HavaVeri.Sicaklik == 12.4 && HavaVeri.Max == 14.2 && HavaVeri.Min == 8.1
+            && HavaVeri.Saatlik.Length == 3 && HavaVeri.Saatlik[0] == (15, 12.0) && HavaVeri.Saatlik[2] == (17, 10.0)
+            && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
+        Console.WriteLine(tamam ? "GEÇTİ" : "KALDI");
+        return tamam ? 0 : 1;
+    }
+}

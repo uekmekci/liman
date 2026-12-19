@@ -1,0 +1,275 @@
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Kabuk;
+
+static class Sistem
+{
+    [StructLayout(LayoutKind.Sequential)] public struct NOKTA { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct DIK { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct EKRAN { public int cb; public DIK M, W; public int f; }
+    [StructLayout(LayoutKind.Sequential)] struct GUC { public byte Ac, Bayrak, Yuzde, Tasarruf; public int Kalan, Tam; }
+    [StructLayout(LayoutKind.Sequential)] struct BOYUT { public int W, H; }
+    [StructLayout(LayoutKind.Sequential)] struct BITMAP { public int Tur, W, H, SatirBayt; public short Duzlem, Bit; public IntPtr Bitler; }
+
+    [DllImport("user32")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [StructLayout(LayoutKind.Sequential)] struct VURGU { public int Durum, Bayrak, Renk, Anim; }
+    [StructLayout(LayoutKind.Sequential)] struct WCA { public int Oznitelik; public IntPtr Veri; public int Boyut; }
+    [DllImport("user32")] static extern int SetWindowCompositionAttribute(IntPtr h, ref WCA v);
+    [DllImport("dwmapi")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr sonra, int x, int y, int w, int yk, int bayrak);
+    [DllImport("gdi32")] static extern int GetObject(IntPtr h, int n, out BITMAP b);
+    [DllImport("gdi32")] static extern bool DeleteObject(IntPtr h);
+    [DllImport("kernel32")] static extern bool GetSystemPowerStatus(out GUC g);
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out DIK r);
+    [DllImport("user32")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32")] static extern IntPtr MonitorFromWindow(IntPtr h, int f);
+    [DllImport("user32")] static extern bool GetMonitorInfo(IntPtr m, ref EKRAN e);
+    [DllImport("user32")] public static extern bool GetCursorPos(out NOKTA p);
+    [StructLayout(LayoutKind.Sequential)] struct CUBUK { public int cb; public IntPtr h; public int ileti, kenar; public DIK rc; public IntPtr l; }
+    delegate bool PencereSay(IntPtr h, IntPtr l);
+    [DllImport("user32")] static extern bool EnumWindows(PencereSay p, IntPtr l);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32")] static extern IntPtr GetWindow(IntPtr h, int n);
+    [DllImport("user32")] static extern int GetWindowTextLength(IntPtr h);
+    [DllImport("user32")] static extern int GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int n);
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string sinif, string? ad);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr ust, IntPtr sonra, string sinif, string? ad);
+    [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+    [DllImport("kernel32")] static extern IntPtr OpenProcess(int erisim, bool devral, uint pid);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int f, StringBuilder s, ref int n);
+    [DllImport("shell32")] static extern IntPtr SHAppBarMessage(int ileti, ref CUBUK c);
+    [DllImport("shell32", CharSet = CharSet.Unicode)]
+    static extern int SHCreateItemFromParsingName(string yol, IntPtr bc, in Guid riid, out IResimFabrikasi? o);
+
+    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IResimFabrikasi { [PreserveSig] int GetImage(BOYUT b, int bayrak, out IntPtr hbm); }
+
+    /// Alt-Tab'da görünmeyen araç penceresi; etkinlesmesin = tıklayınca odağı çalmaz.
+    public static void Arac(Window w, bool etkinlesmesin)
+    {
+        var h = new WindowInteropHelper(w).Handle;
+        long s = GetWindowLongPtr(h, -20).ToInt64() | 0x80 | (etkinlesmesin ? 0x08000000L : 0);
+        SetWindowLongPtr(h, -20, new IntPtr(s));
+    }
+
+    static IntPtr Masaustu()
+    {
+        IntPtr m = IntPtr.Zero; // simgeleri taşıyan pencere: Progman ya da bir WorkerW
+        EnumWindows((h, _) => { if (FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero) return true; m = h; return false; }, IntPtr.Zero);
+        return m;
+    }
+
+    /// Pencereyi masaüstünün hemen üstüne koyar: diğer tüm pencerelerin altında kalır,
+    /// "masaüstünü göster" (Win+D) masaüstünü öne aldığında da onunla birlikte görünür.
+    public static void Alta(Window w)
+    {
+        var h = new WindowInteropHelper(w).Handle;
+        var m = Masaustu();
+        if (m == IntPtr.Zero) { SetWindowPos(h, new IntPtr(1), 0, 0, 0, 0, 0x13); return; }
+        uint biz = (uint)Environment.ProcessId;
+        var ust = GetWindow(m, 3); // masaüstünün bir üstündeki pencere
+        while (ust != IntPtr.Zero)
+        {
+            if (ust == h) return; // zaten yerinde
+            GetWindowThreadProcessId(ust, out uint pid);
+            if (pid != biz) break; // bizim diğer masaüstü pencerelerimizi atla
+            ust = GetWindow(ust, 3);
+        }
+        SetWindowPos(h, ust, 0, 0, 0, 0, 0x13); // ust'un altına; ust yoksa (0 = HWND_TOP) en üste
+    }
+
+    /// Pencerenin arkasını bulanıklaştırır / bulanıklığı kaldırır.
+    /// Windows bulanıklığı yalnızca kendi yuvarlak köşesiyle (yaklaşık 8 birim) kırpar; daha yuvarlak şekillerde dışarı taşar.
+    public static void Bulanik(Window w, bool ac)
+    {
+        var h = new WindowInteropHelper(w).Handle;
+        var p = Marshal.AllocHGlobal(Marshal.SizeOf<VURGU>());
+        Marshal.StructureToPtr(new VURGU { Durum = ac ? 3 : 0 }, p, false); // 3 = ACCENT_ENABLE_BLURBEHIND
+        var d = new WCA { Oznitelik = 19, Veri = p, Boyut = Marshal.SizeOf<VURGU>() };
+        SetWindowCompositionAttribute(h, ref d);
+        Marshal.FreeHGlobal(p);
+        int kose = ac ? 2 : 1; // DWMWA_WINDOW_CORNER_PREFERENCE: yuvarlak / yuvarlama
+        DwmSetWindowAttribute(h, 33, ref kose, 4);
+    }
+
+    /// Pil yüzdesi; pil yoksa (masaüstü) -1.
+    public static int Pil(out bool sarjda)
+    {
+        GetSystemPowerStatus(out var g);
+        sarjda = g.Ac == 1;
+        return g.Yuzde > 100 ? -1 : g.Yuzde;
+    }
+
+    /// Öndeki pencere: 0 = normal/masaüstü, 1 = büyütülmüş, 2 = tam ekran.
+    public static int OnPencere()
+    {
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero) return 0;
+        var sb = new StringBuilder(64);
+        GetClassName(h, sb, 64);
+        if (sb.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd") return 0;
+        if (IsZoomed(h)) return 1;
+        var e = new EKRAN { cb = Marshal.SizeOf<EKRAN>() };
+        GetWindowRect(h, out var r);
+        GetMonitorInfo(MonitorFromWindow(h, 2), ref e);
+        return r.L <= e.M.L && r.T <= e.M.T && r.R >= e.M.R && r.B >= e.M.B ? 2 : 0;
+    }
+
+    /// Görev çubuğunda görünecek türden açık pencereler, öndekinden arkaya.
+    public static List<(IntPtr H, string Exe)> Pencereler()
+    {
+        var l = new List<(IntPtr, string)>();
+        uint biz = (uint)Environment.ProcessId;
+        var sb = new StringBuilder(520);
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || GetWindow(h, 4) != IntPtr.Zero || GetWindowTextLength(h) == 0) return true;
+            if ((GetWindowLongPtr(h, -20).ToInt64() & 0x80) != 0) return true;       // araç penceresi
+            DwmGetWindowAttribute(h, 14, out int gizli, 4);                            // başka sanal masaüstü / askıdaki mağaza uygulaması
+            if (gizli != 0) return true;
+            GetClassName(h, sb, 64);
+            if (sb.ToString() == "Progman") return true;
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid == biz) return true;
+            var hp = OpenProcess(0x1000, false, pid);
+            if (hp == IntPtr.Zero) return true;
+            int n = 520;
+            // shortcut: mağaza uygulamaları ApplicationFrameHost.exe olarak görünür (genel simge); gerekirse pencerenin AUMID'sinden çöz.
+            if (QueryFullProcessImageName(hp, 0, sb, ref n)) l.Add((h, sb.ToString()));
+            CloseHandle(hp);
+            return true;
+        }, IntPtr.Zero);
+        return l;
+    }
+
+    /// Görev çubuğu düğmesi gibi: öne getir; zaten öndeyse simge durumuna küçült.
+    public static void Etkinlestir(IntPtr h)
+    {
+        if (GetForegroundWindow() == h) { ShowWindow(h, 6); return; }
+        if (IsIconic(h)) ShowWindow(h, 9);
+        SetForegroundWindow(h);
+    }
+
+    static IntPtr Cubuk => FindWindow("Shell_TrayWnd", null);
+
+    /// Windows görev çubuğunun "otomatik gizle" durumu (1 = gizli).
+    public static int CubukDurumu()
+    {
+        var c = new CUBUK { cb = Marshal.SizeOf<CUBUK>() };
+        return (int)SHAppBarMessage(4, ref c) & 1;
+    }
+
+    /// gizle: otomatik gizlemeyi açar (pencereler tüm ekranı kullanır) ve çubuğu tümden saklar.
+    // shortcut: yalnızca birincil ekranın çubuğu; ikinci ekran gelirse Shell_SecondaryTrayWnd de eklenmeli.
+    public static void CubukAyarla(bool gizle, int otomatikGizle)
+    {
+        var c = new CUBUK { cb = Marshal.SizeOf<CUBUK>(), h = Cubuk, l = new IntPtr(gizle ? 1 : otomatikGizle) };
+        SHAppBarMessage(10, ref c);
+        ShowWindow(Cubuk, gizle ? 0 : 5);
+    }
+
+    /// Explorer çubuğu ara sıra geri gösteriyor (Win tuşu vb.); yeniden sakla.
+    public static void CubukGizliTut() { if (IsWindowVisible(Cubuk)) ShowWindow(Cubuk, 0); }
+
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class SesAygitlari { }
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISesAygitlari { [PreserveSig] int _0(); [PreserveSig] int GetDefaultAudioEndpoint(int akis, int rol, out ISesAygiti a); }
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISesAygiti { [PreserveSig] int Activate(in Guid iid, int baglam, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
+    // IAudioEndpointVolume: sıra vtable sırasıdır, kullanılmayanlar yer tutucu.
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISesDuzeyi
+    {
+        [PreserveSig] int _0(); [PreserveSig] int _1(); [PreserveSig] int _2(); [PreserveSig] int _3();
+        [PreserveSig] int SetMasterVolumeLevelScalar(float duzey, in Guid baglam);
+        [PreserveSig] int _5();
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float duzey);
+        [PreserveSig] int _7(); [PreserveSig] int _8(); [PreserveSig] int _9(); [PreserveSig] int _10();
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool sessiz, in Guid baglam);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool sessiz);
+    }
+
+    static ISesDuzeyi? SesUcu()
+    {
+        try
+        {
+            ((ISesAygitlari)new SesAygitlari()).GetDefaultAudioEndpoint(0, 1, out var a); // çıkış, multimedya
+            a.Activate(typeof(ISesDuzeyi).GUID, 23, IntPtr.Zero, out var o);
+            return (ISesDuzeyi)o;
+        }
+        catch { return null; }
+    }
+
+    /// Ana ses düzeyi, 0..1.
+    public static double Ses
+    {
+        get { float v = 0; SesUcu()?.GetMasterVolumeLevelScalar(out v); return v; }
+        set => SesUcu()?.SetMasterVolumeLevelScalar((float)Math.Clamp(value, 0, 1), Guid.Empty);
+    }
+
+    public static bool Sessiz
+    {
+        get { bool m = false; SesUcu()?.GetMute(out m); return m; }
+        set => SesUcu()?.SetMute(value, Guid.Empty);
+    }
+
+    // System.Management: betik COM'u (SWbemLocator) ilk yazmadan sonra "belirtilmemiş hata" verdi, bu yol sorunsuz.
+    /// Dahili ekran parlaklığı 0..100; desteklenmiyorsa (harici monitör) -1.
+    public static int Parlaklik()
+    {
+        try
+        {
+            using var a = new System.Management.ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
+            foreach (var o in a.Get()) return (byte)o["CurrentBrightness"];
+        }
+        catch { }
+        return -1;
+    }
+
+    public static void ParlaklikAyarla(int yuzde)
+    {
+        try
+        {
+            using var a = new System.Management.ManagementObjectSearcher(@"root\WMI", "SELECT * FROM WmiMonitorBrightnessMethods");
+            foreach (System.Management.ManagementObject o in a.Get()) o.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)yuzde });
+        }
+        catch { }
+    }
+
+    /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.
+    public static ImageSource? Simge(string yol, int boyut)
+    {
+        try
+        {
+            if (SHCreateItemFromParsingName(yol, IntPtr.Zero, typeof(IResimFabrikasi).GUID, out var f) != 0 || f == null) return null;
+            if (f.GetImage(new BOYUT { W = boyut, H = boyut }, 4 /* yalnız simge */, out var hbm) != 0) return null;
+            try
+            {
+                GetObject(hbm, Marshal.SizeOf<BITMAP>(), out var b);
+                // Yalnız küçük boyutu olan simgeyi kabuk, ince bir kare çerçevenin ortasına koyar:
+                // kenar ortaları dolu, hemen içi boşsa çerçevedir; küçük boyutu iste.
+                int Alfa(int x, int y) => (Marshal.ReadInt32(b.Bitler, y * b.SatirBayt + x * 4) >> 24) & 0xFF;
+                if (boyut > 48 && b.W > 16 && Alfa(b.W / 2, 0) > 0 && Alfa(0, b.H / 2) > 0 && Alfa(b.W / 2, 4) == 0 && Alfa(4, b.H / 2) == 0)
+                    return Simge(yol, 48);
+                // CreateBitmapSourceFromHBitmap saydamlığı atıyor; bitleri doğrudan oku.
+                var kaynak = BitmapSource.Create(b.W, b.H, 96, 96, PixelFormats.Pbgra32, null, b.Bitler, b.SatirBayt * b.H, b.SatirBayt);
+                kaynak.Freeze();
+                return kaynak;
+            }
+            finally { DeleteObject(hbm); }
+        }
+        catch { return null; }
+    }
+}
