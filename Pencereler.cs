@@ -747,6 +747,7 @@ public partial class Denetim : Window
         InitializeComponent();
         SourceInitialized += (_, _) => { Sistem.Arac(this, false); };
         SizeChanged += (_, _) => Yerles();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) EkKapat(null, null); }; // yan liste panelle birlikte kapansın
         Renkler.ItemsSource = Tema.Renkler;
     }
 
@@ -763,7 +764,7 @@ public partial class Denetim : Window
     public async void Ac_(double sag, double alt, bool sagdan, bool alttan)
     {
         (this.sag, this.alt, this.sagdan, this.alttan) = (sag, alt, sagdan, alttan);
-        Ek.Visibility = Visibility.Collapsed;
+        Ek.IsOpen = false;
         ekTur = 0;
         yukleniyor = true; // kaydırıcıları doldururken sistemi geri yazma
         SesKaydir.Value = Sistem.Ses * 100;
@@ -833,10 +834,10 @@ public partial class Denetim : Window
         EkBaslik.Text = baslik;
         EkDurum.Text = "Aranıyor\u2026";
         EkListe.ItemsSource = null;
-        Ek.Visibility = Visibility.Visible;
+        Ek.IsOpen = true;
     }
 
-    void EkKapat(object s, RoutedEventArgs e) { Ek.Visibility = Visibility.Collapsed; ekTur = 0; }
+    void EkKapat(object? s, RoutedEventArgs? e) { Ek.IsOpen = false; ekTur = 0; }
 
     void EkAyar(object s, RoutedEventArgs e)
     {
@@ -844,9 +845,10 @@ public partial class Denetim : Window
         Hide();
     }
 
-    async void WifiUstunde(object s, MouseEventArgs e)
+    async void WifiListe(object s, RoutedEventArgs e)
     {
-        if (ekTur == 1) return;
+        e.Handled = true; // ok, Wi-Fi'yi açıp kapatmasın
+        if (ekTur == 1) { EkKapat(null, null); return; }
         EkAc(1, "Wi-Fi ağları");
         try
         {
@@ -874,9 +876,10 @@ public partial class Denetim : Window
         EkDurum.Text = l.Count == 0 ? "Ağ bulunamadı" : "Bağlanmak için ağa tıkla";
     }
 
-    async void BtUstunde(object s, MouseEventArgs e)
+    async void BtListe(object s, RoutedEventArgs e)
     {
-        if (ekTur == 2) return;
+        e.Handled = true;
+        if (ekTur == 2) { EkKapat(null, null); return; }
         EkAc(2, "Bluetooth cihazları");
         try
         {
