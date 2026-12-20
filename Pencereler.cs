@@ -375,6 +375,23 @@ public partial class Rihtim : Window
         if (n == 2) DenetimAc(this, null!);
     }
 
+    // Gösterge ipucu açıkken en çok tüketen beş uygulamayı listeler; kapanınca ölçüm durur.
+    async void IpucuAcildi(object s, RoutedEventArgs e)
+    {
+        IpucuListe.ItemsSource = null;
+        bool ilk = true;
+        while (GostergeIpucu.IsOpen && Tema.Gosterge is 1 or 2)
+        {
+            bool islemci = Tema.Gosterge == 2;
+            var l = await Task.Run(() => Sistem.EnCok(islemci));
+            if (!GostergeIpucu.IsOpen) break;
+            IpucuListe.ItemsSource = l.Count == 0 ? new[] { new { Ad = "Ölçülüyor\u2026", Deger = "" } }
+                : l.Select(x => new { x.Ad, Deger = islemci ? $"%{x.Deger:0.0}" : x.Deger >= 1024 ? $"{x.Deger / 1024:0.0} GB" : $"{x.Deger:0} MB" }).ToArray();
+            await Task.Delay(islemci && ilk ? 1000 : 2000); // işlemci yüzdesi iki ölçümün farkı: ilk sonuç bir saniye sonra
+            ilk = false;
+        }
+    }
+
     // Sürükle-bırak: simgeyi başka bir simgenin üstüne bırakınca oraya taşınır; denetim merkezi kısayolu bara bırakılınca sabitlenir.
     Point suruBas;
     void SimgeBas(object s, MouseButtonEventArgs e) => suruBas = e.GetPosition(this);
@@ -582,7 +599,7 @@ public partial class Rihtim : Window
             _ => (Sistem.Pil(out bool sarjda), "PİL", "#5EE07A", sarjda ? "Pil: şarj oluyor" : "Pil"),
         };
         PilKutu.Visibility = yuzde < 0 ? Visibility.Collapsed : Visibility.Visible;
-        (Pil.Text, PilEtiket.Text, PilKutu.ToolTip) = (yuzde.ToString(), etiket, ipucu);
+        (Pil.Text, PilEtiket.Text, IpucuBaslik.Text) = (yuzde.ToString(), etiket, ipucu);
         Halka.Stroke = (Brush)new BrushConverter().ConvertFromString(renk)!;
         // çevre, çizgi kalınlığı biriminde: yüzde kadarı dolu
         double cevre = (Math.Max(20, Halka.ActualWidth) - 3.5) * Math.PI / 3.5;

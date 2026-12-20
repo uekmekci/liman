@@ -390,6 +390,42 @@ static class Sistem
             $"{DateTime.Now:HH:mm:ss} ozel={p.PrivateMemorySize64 / mb:0} calisma={p.WorkingSet64 / mb:0} yonetilen={GC.GetTotalMemory(false) / mb:0.0} ayrilan={g.TotalCommittedBytes / mb:0} gc={GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)} tanitici={p.HandleCount} gdi={GetGuiResources(p.Handle, 0)} user={GetGuiResources(p.Handle, 1)}");
     }
 
+    static Dictionary<int, long> oncekiSureler = new();
+    static DateTime oncekiOlcum;
+
+    /// En çok tüketen uygulamalar, ada göre toplanmış (bir tarayıcının bütün işlemleri tek satır).
+    /// RAM: MB (özel bellek). İşlemci: bir önceki çağrıdan bu yana yüzde; ilk çağrıda boş döner.
+    /// Yaklaşık 80 ms sürer: yalnız ipucu açıkken ve arka planda çağır.
+    public static List<(string Ad, double Deger)> EnCok(bool islemci, int n = 5)
+    {
+        var simdi = DateTime.UtcNow;
+        var sureler = new Dictionary<int, long>();
+        var toplam = new Dictionary<string, double>();
+        foreach (var p in System.Diagnostics.Process.GetProcesses())
+            using (p)
+                try
+                {
+                    double d;
+                    if (islemci)
+                    {
+                        long t = p.TotalProcessorTime.Ticks; // yetkili sistem işlemlerinde fırlatır: onlar listede olmaz
+                        sureler[p.Id] = t;
+                        if (!oncekiSureler.TryGetValue(p.Id, out long once)) continue;
+                        d = t - once;
+                    }
+                    else d = p.PrivateMemorySize64 / 1048576.0;
+                    toplam[p.ProcessName] = toplam.GetValueOrDefault(p.ProcessName) + d;
+                }
+                catch { }
+        if (islemci)
+        {
+            double gecen = Math.Max(1, (simdi - oncekiOlcum).Ticks) * Environment.ProcessorCount;
+            foreach (var k in toplam.Keys.ToList()) toplam[k] = toplam[k] / gecen * 100;
+            (oncekiSureler, oncekiOlcum) = (sureler, simdi);
+        }
+        return toplam.Where(k => k.Value > 0).OrderByDescending(k => k.Value).Take(n).Select(k => (k.Key, k.Value)).ToList();
+    }
+
     public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
 
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.

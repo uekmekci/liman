@@ -245,6 +245,8 @@ public partial class App : Application
             && Hesap.Hesapla("2+3×4") == 14 && Hesap.Hesapla("(1+2)^2") == 9 && Hesap.Hesapla("0,1+0,2") == 0.3m && Hesap.Hesapla("50%") == 0.5m
             && Hesap.Hesapla("200+10%") == 220 && Hesap.Hesapla("10/4") == 2.5m && Hesap.Hesapla("√16") == 4 && Hesap.Hesapla("-3+5") == 2
             && Math.Round(Hesap.Hesapla("2×π") ?? 0, 4) == 6.2832m && SiraSinamasi()
+            && Sistem.EnCok(false) is { Count: 5 } ram && ram[0].Deger >= ram[4].Deger && ram[4].Deger > 0
+            && Sistem.EnCok(true).Count == 0 && Sistem.EnCok(true).All(x => x.Deger is >= 0 and <= 100)
             && Hesap.Hesapla("2+") == null && Hesap.Hesapla("1÷0") == null && Hesap.Hesapla("") == null && Hesap.Bicimle(1234567.5m) == "1.234.567,5"
             && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
         Console.WriteLine(tamam ? "GEÇTİ" : "KALDI");

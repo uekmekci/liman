@@ -43,7 +43,25 @@
           <Button Style="{StaticResource SimgeDugme}" Tag="1" Click="Komut" Content="&#xE893;"/>
         </StackPanel>
       </Border>
-      <Border x:Name="PilKutu" Style="{StaticResource Kart}" Width="58">
+      <Border x:Name="PilKutu" Style="{StaticResource Kart}" Width="58" ToolTipService.ShowDuration="60000">
+        <!-- RAM / işlemci seçiliyken en çok tüketen beş uygulama; yalnız açıkken ölçülür -->
+        <Border.ToolTip>
+          <ToolTip x:Name="GostergeIpucu" Opened="IpucuAcildi">
+            <StackPanel MinWidth="210">
+              <TextBlock x:Name="IpucuBaslik" FontWeight="SemiBold"/>
+              <ItemsControl x:Name="IpucuListe" Margin="0,6,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,2">
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Deger}" FontWeight="SemiBold" Margin="14,0,0,0"/>
+                      <TextBlock Text="{Binding Ad}" Opacity=".85" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ToolTip>
+        </Border.ToolTip>
         <Grid>
           <Ellipse Stroke="#30FFFFFF" StrokeThickness="3.5" Margin="8"/>
           <Ellipse x:Name="Halka" StrokeThickness="3.5" Margin="8" RenderTransformOrigin=".5,.5">
