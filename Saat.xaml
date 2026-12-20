@@ -1,4 +1,4 @@
-<Window x:Class="Liman.Saat" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" SizeToContent="WidthAndHeight" IsHitTestVisible="False">
+<Window x:Class="WinBarDesktop.Saat" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" SizeToContent="WidthAndHeight" IsHitTestVisible="False">
   <StackPanel x:Name="Kok">
     <TextBlock x:Name="Tarih" FontSize="24" HorizontalAlignment="Center" Opacity=".92" Margin="0,0,0,10"/>
     <StackPanel x:Name="Rakamlar" Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,8">

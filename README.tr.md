@@ -1,18 +1,28 @@
-<p align="center"><img src="simge.png" width="96" alt="Liman"></p>
+<p align="center"><img src="simge.png" width="96" alt="Win Bar Desktop"></p>
 
-# Liman
+# Win Bar Desktop
 
 [English](README.md) · **Türkçe**
 
-### [⬇ Liman.exe dosyasını indir](https://github.com/uekmekci/liman/releases/latest/download/Liman.exe)
+### [⬇ WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe)
 
 Windows 10/11, 64 bit · tek dosya, yaklaşık 71 MB · kurulum ve .NET gerekmez
 
-Liman, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğunun yerini alan bir rıhtım, bir başlatıcı, bir denetim merkezi ve masaüstü araçları; hepsi tek, küçük bir WPF programında.
+Win Bar Desktop, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğunun yerini alan bir rıhtım, bir başlatıcı, bir denetim merkezi ve masaüstü araçları; hepsi tek, küçük bir WPF programında.
+
+![Masaüstü: saat, hava kartı ve rıhtım](docs/desktop.png)
+
+| Başlatıcı | Denetim merkezi |
+|---|---|
+| ![Başlatıcı](docs/launcher.png) | ![Denetim merkezi](docs/control-center.png) |
+
+| Hesap makinesi | 14 günlük tahmin |
+|---|---|
+| ![Hesap makinesi](docs/calculator.png) | ![Tahmin](docs/forecast.png) |
 
 ## Özellikler
 
-- **Rıhtım** – sabitlenmiş ve açık uygulamalar, çalan parça kartı, pil / RAM / işlemci halkası. Altta, üstte, solda ya da sağda; cam, tam şeffaf ya da bulanık.
+- **Rıhtım** – sabitlenmiş ve açık uygulamalar (sürükleyerek sırala, sağ tıkla sabitle; denetim merkezi kısayolları da sabitlenir), çalan parça kartı, pil / RAM / işlemci halkası. Altta, üstte, solda ya da sağda; cam, tam şeffaf ya da bulanık.
 - **Pencere önizlemesi** – açık bir uygulamanın simgesine gelince pencerelerinin canlı görüntüleri yan yana dizilir; tarayıcılarda ve Dosya Gezgini'nde sekmeler de adlarıyla listelenir.
 - **Başlatıcı** – arama, tüm uygulamalar, sabitlenenler, uygulama grupları (klasörler), son dosyalar, güç menüsü.
 - **Denetim merkezi** – Wi-Fi ağları, Bluetooth cihazları, parlaklık, ses, medya düğmeleri, tema rengi ve saydamlık.
@@ -23,11 +33,11 @@ Liman, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğun
 
 ## Kurulum
 
-1. [Liman.exe dosyasını indir](https://github.com/uekmekci/liman/releases/latest/download/Liman.exe) (eski sürümler [Sürümler](../../releases) sayfasında). .NET kurmak gerekmez.
+1. [WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe) (eski sürümler [Sürümler](../../releases) sayfasında). .NET kurmak gerekmez.
 2. Kalıcı bir klasöre koy (ayarlar exe'nin yanına yazılır) ve çalıştır.
 3. Windows ile birlikte açılması için rıhtıma sağ tıkla → **Açılışta başlat**.
 
-Liman çalışırken Windows görev çubuğu gizlenir; geri getirmek ya da çıkmak için rıhtıma sağ tıkla. Görev çubuğu gizli kalırsa `Liman.exe --geri` komutunu çalıştır.
+Program çalışırken Windows görev çubuğu gizlenir; geri getirmek ya da çıkmak için rıhtıma sağ tıkla. Görev çubuğu gizli kalırsa `WinBarDesktop.exe --geri` komutunu çalıştır.
 
 ## Derleme
 
@@ -35,7 +45,7 @@ Windows'ta .NET 11 SDK gerekir.
 
 ```
 dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o yayin
-yayin\Liman.exe --test
+yayin\WinBarDesktop.exe --test
 ```
 
 Taşınabilir tek dosya (çalışma zamanı gerektirmez):
@@ -50,7 +60,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 
 ## Gizlilik
 
-Hava durumu [Open-Meteo](https://open-meteo.com)'dan, şehir adı BigDataCloud'un ters coğrafi kodlamasından gelir. Liman bu servislere yalnızca yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) gönderir. Sabit bir şehir kullanmak için exe'nin yanına içinde şehir adı yazan bir `sehir.txt` dosyası koy.
+Hava durumu [Open-Meteo](https://open-meteo.com)'dan, şehir adı BigDataCloud'un ters coğrafi kodlamasından gelir. Program bu servislere yalnızca yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) gönderir. Sabit bir şehir kullanmak için exe'nin yanına içinde şehir adı yazan bir `sehir.txt` dosyası koy.
 
 ## Lisans
 

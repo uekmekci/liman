@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace Liman;
+namespace WinBarDesktop;
 
 public partial class App : Application
 {
@@ -13,8 +13,9 @@ public partial class App : Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        Tanitim = e.Args.Contains("--tanitim");
         if (e.Args.Contains("--test")) { Environment.Exit(Sinama()); }
-        // Kurtarma: Liman zorla kapatıldıysa görev çubuğunu geri getirir.
+        // Kurtarma: WinBarDesktop zorla kapatıldıysa görev çubuğunu geri getirir.
         if (e.Args.Contains("--geri")) { Sistem.CubukAyarla(false, 0); Environment.Exit(0); }
         if (e.Args.Contains("--denetim"))
         {
@@ -54,7 +55,7 @@ public partial class App : Application
         }
         if (e.Args.Contains("--hesap"))
         {
-            // Yalnız hesap makinesi: Liman çalışmasa da (ya da ikinci kez) açılır; pencere kapanınca çıkar.
+            // Yalnız hesap makinesi: WinBarDesktop çalışmasa da (ya da ikinci kez) açılır; pencere kapanınca çıkar.
             Tema.Yukle();
             Hesap.Ac();
             Windows[0].Closed += (_, _) => Shutdown();
@@ -99,7 +100,7 @@ public partial class App : Application
             Environment.Exit(0);
         }
         if (e.Args.Contains("--konum")) { Console.WriteLine(await HavaVeri.Cihazdan() ? "konum alındı: " + HavaVeri.Sehir : "konum alınamadı"); Environment.Exit(0); }
-        tek = new Mutex(true, "Liman.TekOrnek", out bool ilk);
+        tek = new Mutex(true, "WinBarDesktop.TekOrnek", out bool ilk);
         if (!ilk) { Shutdown(); return; }
 
         cubukAsil = Sistem.CubukDurumu();
@@ -135,8 +136,9 @@ public partial class App : Application
             };
 
         // Yazılımsal çizim: pencereler küçük ve saydam (zaten bellekte birleştiriliyor); ölçümde özel bellek ~20 MB az,
-        // işlemci yükü aynı. Ekran kartıyla çizmek için: Liman.exe --gpu
+        // işlemci yükü aynı. Ekran kartıyla çizmek için: WinBarDesktop.exe --gpu
         if (!e.Args.Contains("--gpu")) System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        if (Tanitim) TanitimCek();
         if (e.Args.Contains("--bellek"))
         {
             // Tanı: 30 saniyede bir exe yanındaki bellek.txt'ye bir satır yazar.
@@ -183,7 +185,52 @@ public partial class App : Application
         else if (!goster && w.IsVisible) w.Hide();
     }
 
-    // Liman.exe --test : ağ ve ekran gerektirmeyen öz denetim, çıkış kodu 0 = geçti
+    /// --tanitim: README için ekran görüntüleri. Masaüstünü düz bir arka planla örter (kişisel simge ve duvar kâğıdı
+    /// görünmesin), panelleri sırayla açıp exe yanına tanitim-N.png yazar ve çıkar. Son dosyalar ve çalan parça gösterilmez.
+    public static bool Tanitim;
+    Window? arka;
+
+    void TanitimCek()
+    {
+        arka = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
+            Left = 0, Top = 0, Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight,
+            Background = new LinearGradientBrush(new GradientStopCollection { new(Color.FromRgb(0x1F, 0x3F, 0x8F), 0), new(Color.FromRgb(0x8A, 0x5A, 0x9A), .6), new(Color.FromRgb(0xF2, 0x8F, 0x5C), 1) }, 90),
+        };
+        arka.Show();
+        Sistem.TanitimZemin = new System.Windows.Interop.WindowInteropHelper(arka).Handle;
+        int adim = 0;
+        var z = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        void Cek(int n) => Yakala.Yaz(Sistem.EkranYakala(), System.IO.Path.Combine(Sistem.Klasor, $"tanitim-{n}.png"));
+        z.Tick += (_, _) =>
+        {
+            switch (++adim)
+            {
+                case 4: Cek(1); rihtim.TanitimAc(1); break;      // masaüstü → başlatıcı
+                case 5: Cek(2); rihtim.TanitimAc(2); break;      // → denetim merkezi
+                case 6: Cek(3); rihtim.TanitimAc(0); Hesap.TanitimAc(); break;
+                case 7: Cek(4); Windows.OfType<Hesap>().FirstOrDefault()?.Close(); hava.TanitimTahmin(); break;
+                case 8: Cek(5); Shutdown(); break;
+            }
+        };
+        z.Start();
+    }
+
+    // Sürükle-bırak sıralaması: a b c → c'yi a'nın yerine; a'yı c'nin yerine; yeni öğeyi b'nin yerine; hedefsiz sona
+    static bool SiraSinamasi()
+    {
+        Uyg a = new("a", "a", null), b = new("b", "b", null), c = new("c", "c", null), d = new("d", "d", null);
+        var l = new List<Uyg> { a, b, c };
+        string Dizi() => string.Concat(l.Select(x => x.Ad));
+        Uygulamalar.Tasi(l, c, a); bool t1 = Dizi() == "cab";
+        Uygulamalar.Tasi(l, c, b); bool t2 = Dizi() == "abc";
+        Uygulamalar.Tasi(l, d, c); bool t3 = Dizi() == "abdc";
+        Uygulamalar.Tasi(l, a, null); bool t4 = Dizi() == "bdca";
+        return t1 && t2 && t3 && t4;
+    }
+
+    // WinBarDesktop.exe --test : ağ ve ekran gerektirmeyen öz denetim, çıkış kodu 0 = geçti
     static int Sinama()
     {
         const string j = """{"current":{"time":"2026-12-19T15:15","temperature_2m":12.4,"weather_code":61},"hourly":{"time":["2026-12-19T14:00","2026-12-19T15:00","2026-12-19T16:00","2026-12-19T17:00"],"temperature_2m":[13.0,12.0,11.0,10.0]},"daily":{"time":["2026-12-19","2026-12-20"],"weather_code":[61,3],"temperature_2m_max":[14.2,10.0],"temperature_2m_min":[8.1,4.5],"precipitation_probability_max":[80,null]}}""";
@@ -194,6 +241,7 @@ public partial class App : Application
             && Sistem.Ram(out double kul, out double top) is > 0 and <= 100 && kul > 0 && kul < top && Sistem.Islemci() is >= 0 and <= 100
             && Hesap.Hesapla("2+3×4") == 14 && Hesap.Hesapla("(1+2)^2") == 9 && Hesap.Hesapla("0,1+0,2") == 0.3m && Hesap.Hesapla("50%") == 0.5m
             && Hesap.Hesapla("200+10%") == 220 && Hesap.Hesapla("10/4") == 2.5m && Hesap.Hesapla("√16") == 4 && Hesap.Hesapla("-3+5") == 2
+            && Math.Round(Hesap.Hesapla("2×π") ?? 0, 4) == 6.2832m && SiraSinamasi()
             && Hesap.Hesapla("2+") == null && Hesap.Hesapla("1÷0") == null && Hesap.Hesapla("") == null && Hesap.Bicimle(1234567.5m) == "1.234.567,5"
             && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
         Console.WriteLine(tamam ? "GEÇTİ" : "KALDI");

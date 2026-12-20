@@ -7,7 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
-namespace Liman;
+namespace WinBarDesktop;
 
 /// Ekran görüntüsü aracı: ekran dondurulur, alan seçilir, üzerine çizilir, kopyalanır ya da kaydedilir.
 public partial class Yakala : Window
@@ -195,7 +195,7 @@ public partial class Yakala : Window
     {
         var b = Birlestir(ekran, secim, Cizim.Strokes, olcek);
         string klasor = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Ekran Görüntüleri");
-        string yol = System.IO.Path.Combine(klasor, $"Liman {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+        string yol = System.IO.Path.Combine(klasor, $"Ekran {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
         try
         {
             Directory.CreateDirectory(klasor);
@@ -203,7 +203,7 @@ public partial class Yakala : Window
             Clipboard.SetImage(b);
             System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{yol}\"");
         }
-        catch (Exception h) { MessageBox.Show(this, "Kaydedilemedi: " + h.Message, "Liman"); return; }
+        catch (Exception h) { MessageBox.Show(this, "Kaydedilemedi: " + h.Message, "Win Bar Desktop"); return; }
         Close();
     }
 

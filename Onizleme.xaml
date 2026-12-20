@@ -1,4 +1,4 @@
-<Window x:Class="Liman.Onizleme" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window x:Class="WinBarDesktop.Onizleme" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" Topmost="True" SizeToContent="WidthAndHeight"
         Background="#FF101216" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI">
   <!-- Saydam pencere değil: Windows canlı pencere önizlemesini (DWM) yalnız saydam olmayan pencereye çizer. -->

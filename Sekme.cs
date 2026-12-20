@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace Liman;
+namespace WinBarDesktop;
 
 /// Tarayıcı ve Dosya Gezgini penceresindeki sekmeleri erişilebilirlik (UI Automation) üzerinden okur ve seçer.
 static class SekmeOku

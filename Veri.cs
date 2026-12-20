@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 using Windows.Devices.Geolocation;
 using Windows.Media.Control;
 
-namespace Liman;
+namespace WinBarDesktop;
 
 /// Exe: çalışan pencereyle eşleştirmek için hedef program; Pencere: açıksa penceresi; Alt: ikinci satır.
 public record Uyg(string Ad, string Yol, ImageSource? Simge, string Exe = "", IntPtr Pencere = default, string Alt = "")
@@ -74,6 +74,54 @@ static class Gruplar
     }
 }
 
+/// Denetim merkezindeki kısayollar (kilitle, ekran görüntüsü, hesap makinesi…). Bara da sabitlenebilir; yolu "wbd:<kimlik>".
+static class Kisayol
+{
+    public const string On = "wbd:";
+    static readonly (string K, string Ad, string Glif, string Renk, string Exe, string Arg)[] Liste =
+    {
+        ("kilit", "Kilitle", "\uE72E", "#5E6B7D", "rundll32.exe", "user32.dll,LockWorkStation"),
+        ("ekran", "Ekran görüntüsü", "\uE722", "#0A84FF", "", ""),
+        ("hesap", "Hesap Makinesi", "\uE8EF", "#F2700F", "", ""),
+        ("yansit", "Yansıt", "\uE7F4", "#2A9D8F", "DisplaySwitch.exe", ""),
+        ("gece", "Gece ışığı", "\uE708", "#7B5BD6", "explorer.exe", "ms-settings:nightlight"),
+        ("ayar", "Ayarlar", "\uE713", "#6C757D", "explorer.exe", "ms-settings:"),
+    };
+    static readonly Dictionary<string, Uyg> onbellek = new();
+
+    public static bool Mi(string yol) => yol.StartsWith(On);
+
+    public static Uyg Uyg(string yol)
+    {
+        if (onbellek.TryGetValue(yol, out var u)) return u;
+        var k = Liste.FirstOrDefault(x => On + x.K == yol);
+        return onbellek[yol] = k.K == null ? new Uyg(yol, yol, null) : new Uyg(k.Ad, yol, k.K == "hesap" ? Hesap.Simge : Simge(k.Glif, k.Renk));
+    }
+
+    public static async void Ac(string yol)
+    {
+        var k = Liste.FirstOrDefault(x => On + x.K == yol);
+        if (k.K == "hesap") Hesap.Ac();
+        else if (k.K == "ekran") { await Task.Delay(200); Yakala.Baslat(); } // açık panel ekrandan kalksın
+        else if (k.K != null) try { Process.Start(k.Exe, k.Arg); } catch { }
+    }
+
+    // Renkli yuvarlak kare üstünde beyaz simge (simge yazı tipinden).
+    static ImageSource Simge(string glif, string renk)
+    {
+        var g = new DrawingGroup();
+        g.Children.Add(new GeometryDrawing((Brush)new BrushConverter().ConvertFromString(renk)!, null, new RectangleGeometry(new Rect(4, 4, 88, 88), 22, 22)));
+        var yazi = new FormattedText(glif, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 46, Brushes.White, 1);
+        var sekil = yazi.BuildGeometry(new Point());
+        sekil.Transform = new TranslateTransform(48 - sekil.Bounds.X - sekil.Bounds.Width / 2, 48 - sekil.Bounds.Y - sekil.Bounds.Height / 2);
+        g.Children.Add(new GeometryDrawing(Brushes.White, null, sekil));
+        var d = new DrawingImage(g);
+        d.Freeze();
+        return d;
+    }
+}
+
 static class Uygulamalar
 {
     /// Rıhtıma sabitlenmiş uygulamalar. Exe yanındaki sabit.txt'de durur (satır: "Ad|yol");
@@ -88,7 +136,7 @@ static class Uygulamalar
         try
         {
             if (File.Exists(SabitDosya))
-                return File.ReadAllLines(SabitDosya).Select(x => x.Split('|', 2)).Where(p => p.Length == 2).Select(p => Ogeden(p[0], p[1])).ToList();
+                return File.ReadAllLines(SabitDosya).Select(x => x.Replace("liman:", Kisayol.On).Split('|', 2)).Where(p => p.Length == 2).Select(p => Ogeden(p[0], p[1])).ToList();
         }
         catch { }
         var kl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -103,7 +151,7 @@ static class Uygulamalar
     /// Yol: kısayol (.lnk), program dosyası ya da Başlat menüsü öğesi. Exe bulunursa açıkken barda eşleşir (nokta, önizleme).
     static Uyg Ogeden(string ad, string yol)
     {
-        if (yol == Hesap.Yol) return new Uyg(ad, yol, Hesap.Simge);
+        if (Kisayol.Mi(yol)) return Kisayol.Uyg(yol);
         string exe = yol;
         try
         {
@@ -127,11 +175,29 @@ static class Uygulamalar
         return new Uyg(ad, yol, Sistem.Simge(var ? exe : yol, 96), var ? exe : "");
     }
 
-    public static bool Sabitli(Uyg u) => Sabit.Any(x => x.Yol == u.Yol || u.Exe != "" && string.Equals(x.Exe, u.Exe, StringComparison.OrdinalIgnoreCase));
+    static bool Ayni(Uyg a, Uyg b) => a.Yol == b.Yol || a.Exe != "" && string.Equals(a.Exe, b.Exe, StringComparison.OrdinalIgnoreCase);
+    public static bool Sabitli(Uyg u) => Sabit.Any(x => Ayni(x, u));
+
+    /// Sürükle-bırak: k öğesini hedefin yerine koyar (sabitli değilse oraya sabitler); hedef sabitli değilse sona.
+    public static void Tasi(List<Uyg> l, Uyg k, Uyg? hedef)
+    {
+        int h = hedef == null ? -1 : l.FindIndex(x => Ayni(x, hedef)), i = l.FindIndex(x => Ayni(x, k));
+        if (i >= 0 && i == h) return;
+        var oge = i >= 0 ? l[i] : k;
+        if (i >= 0) l.RemoveAt(i);
+        if (h < 0) l.Add(oge); else l.Insert(Math.Min(h, l.Count), oge); // hedefin eski sırası: soldan gelen sağına, sağdan gelen soluna düşer
+    }
+
+    public static void Tasi(Uyg k, Uyg? hedef)
+    {
+        Tasi(Sabit, Sabit.Any(x => Ayni(x, k)) ? k : Ogeden(k.Ad, k.Yol), hedef);
+        Yaz(Sabit);
+        SabitDegisti?.Invoke();
+    }
 
     public static void SabitDegistir(Uyg u)
     {
-        if (Sabitli(u)) Sabit.RemoveAll(x => x.Yol == u.Yol || u.Exe != "" && string.Equals(x.Exe, u.Exe, StringComparison.OrdinalIgnoreCase));
+        if (Sabitli(u)) Sabit.RemoveAll(x => Ayni(x, u));
         else Sabit.Add(Ogeden(u.Ad, u.Yol));
         Yaz(Sabit);
         SabitDegisti?.Invoke();
@@ -189,7 +255,7 @@ static class Uygulamalar
 
     public static void Ac(string yol)
     {
-        if (yol == Hesap.Yol) { Hesap.Ac(); return; }
+        if (Kisayol.Mi(yol)) { Kisayol.Ac(yol); return; }
         try
         {
             if (yol.StartsWith("shell:")) Process.Start("explorer.exe", yol);
@@ -216,6 +282,7 @@ static class Medya
     /// kadar geri verilmiyor; saniyede bir istemek müzik çalarken yüzlerce MB biriktiriyordu.
     public static async Task Yenile()
     {
+        if (App.Tanitim) return;
         try
         {
             if (y == null)

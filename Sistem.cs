@@ -5,7 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace Liman;
+namespace WinBarDesktop;
 
 static class Sistem
 {
@@ -78,8 +78,10 @@ static class Sistem
         SetWinEventHook(3, 3, IntPtr.Zero, onKanca, 0, 0, 0); // EVENT_SYSTEM_FOREGROUND, işlem dışı
     }
 
+    public static IntPtr TanitimZemin;
     static IntPtr Masaustu()
     {
+        if (TanitimZemin != IntPtr.Zero) return TanitimZemin; // tanıtım çekiminde saat ve kart düz arka planın üstünde dursun
         IntPtr m = IntPtr.Zero; // simgeleri taşıyan pencere: Progman ya da bir WorkerW
         EnumWindows((h, _) => { if (FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero) return true; m = h; return false; }, IntPtr.Zero);
         return m;
@@ -132,14 +134,14 @@ static class Sistem
 
     const string AcilisAnahtari = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    /// Windows açılışında (oturum açınca) Liman'ı başlat.
+    /// Windows açılışında (oturum açınca) programı başlat.
     public static bool Acilista
     {
-        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari); return k?.GetValue("Liman") != null; }
+        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari); return k?.GetValue("WinBarDesktop") != null; }
         set
         {
             using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AcilisAnahtari);
-            if (value) k.SetValue("Liman", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("Liman", false);
+            if (value) k.SetValue("WinBarDesktop", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("WinBarDesktop", false);
         }
     }
 

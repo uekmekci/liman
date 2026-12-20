@@ -13,7 +13,7 @@ using Windows.Devices.Radios;
 using Windows.Devices.WiFi;
 using Path = System.Windows.Shapes.Path;
 
-namespace Liman;
+namespace WinBarDesktop;
 
 static class Bicim
 {
@@ -194,6 +194,8 @@ public partial class HavaKarti
     bool gomulu;
     readonly Tahmin tahmin = new();
 
+    public void TanitimTahmin() => Tikla(this, null!);
+
     void Tikla(object s, MouseButtonEventArgs e)
     {
         if (tahmin.IsVisible) tahmin.Hide(); else tahmin.Ac_(Left - 10, Top);
@@ -364,6 +366,37 @@ public partial class Rihtim : Window
     FrameworkElement? onDugme; // fare hangi açık uygulamanın simgesinde
     DateTime onGiris;
     public bool PanelAcik => baslatici.IsVisible || denetim.IsVisible || onizleme.IsVisible;
+
+    /// Tanıtım görüntüleri için panelleri açar: 0 hepsi kapalı, 1 başlatıcı (Gruplar), 2 denetim merkezi.
+    public void TanitimAc(int n)
+    {
+        baslatici.Hide(); denetim.Hide();
+        if (n == 1) { Baslat(this, null!); baslatici.SekmeGrup.IsChecked = true; }
+        if (n == 2) DenetimAc(this, null!);
+    }
+
+    // Sürükle-bırak: simgeyi başka bir simgenin üstüne bırakınca oraya taşınır; denetim merkezi kısayolu bara bırakılınca sabitlenir.
+    Point suruBas;
+    void SimgeBas(object s, MouseButtonEventArgs e) => suruBas = e.GetPosition(this);
+
+    void SimgeSuruk(object s, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(this) - suruBas).Length < 10) return;
+        var b = (Button)s;
+        onizleme.Gizle();
+        DragDrop.DoDragDrop(b, new DataObject("uyg", b.DataContext), DragDropEffects.Move);
+    }
+
+    void SimgeBirak(object s, DragEventArgs e)
+    {
+        if (e.Data.GetData("uyg") is Uyg k) Uygulamalar.Tasi(k, (Uyg)((FrameworkElement)s).DataContext);
+        e.Handled = true;
+    }
+
+    void BarBirak(object s, DragEventArgs e)
+    {
+        if (e.Data.GetData("uyg") is Uyg k && !Uygulamalar.Sabitli(k)) Uygulamalar.Tasi(k, null);
+    }
 
     // Simgeye sağ tık: bara sabitle / sabitlemeyi kaldır, açıksa pencereyi kapat
     void SimgeMenu(object s, ContextMenuEventArgs e)
@@ -571,7 +604,7 @@ public partial class Baslatici : Window
         Kullanici.Text = Environment.UserName;
         BasHarf.Text = Environment.UserName[..1].ToUpper(Bicim.Tr);
         Uygulamalar.SabitDegisti += () => Suz(null, null);
-        Uygulamalar.TumuYukle(l => { l.Insert(0, new Uyg("Hesap Makinesi (Liman)", Hesap.Yol, Hesap.Simge)); tumu = l; Gruplar.Yukle(l); Suz(null, null); });
+        Uygulamalar.TumuYukle(l => { l.Insert(0, Kisayol.Uyg(Hesap.Yol)); tumu = l; Gruplar.Yukle(l); Suz(null, null); });
     }
 
     public void Ac_()
@@ -579,7 +612,7 @@ public partial class Baslatici : Window
         (acik, bekleyen) = (null, null);
         Ara.Text = "";
         Suz(null, null);
-        Son.ItemsSource = Uygulamalar.SonDosyalar();
+        Son.ItemsSource = App.Tanitim ? null : Uygulamalar.SonDosyalar();
         Show();
         Activate();
         Ara.Focus();
@@ -900,20 +933,31 @@ public partial class Denetim : Window
     void RenkSec(object s, RoutedEventArgs e) { Tema.Renk = (string)((FrameworkElement)s).DataContext; Tema.Uygula(); }
     void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
 
-    void HesapAc(object s, RoutedEventArgs e) { Hide(); Hesap.Ac(); }
-
-    async void EkranGoruntusu(object s, RoutedEventArgs e)
+    // Kısayol düğmeleri: tıkla çalıştır, bara sürükle ya da sağ tıkla sabitle.
+    void KisayolTikla(object s, RoutedEventArgs e)
     {
+        if (e.OriginalSource is not Button { Tag: string yol }) return;
         Hide();
-        await Task.Delay(200); // panel ekrandan kalksın, görüntüye girmesin
-        Yakala.Baslat();
+        Uygulamalar.Ac(yol);
     }
 
-    void Calistir(object s, RoutedEventArgs e)
+    Point kisaBas;
+    void KisayolBas(object s, MouseButtonEventArgs e) => kisaBas = e.GetPosition(this);
+
+    void KisayolSuruk(object s, MouseEventArgs e)
     {
-        var k = ((string)((FrameworkElement)s).Tag).Split('|');
-        try { System.Diagnostics.Process.Start(k[0], k[1]); } catch { }
-        Hide();
+        if (e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(this) - kisaBas).Length < 10 || e.Source is not Button { Tag: string yol } b) return;
+        DragDrop.DoDragDrop(b, new DataObject("uyg", Kisayol.Uyg(yol)), DragDropEffects.Move);
+    }
+
+    void KisayolMenu(object s, MouseButtonEventArgs e)
+    {
+        if (e.Source is not Button { Tag: string yol } b) return;
+        var u = Kisayol.Uyg(yol);
+        var oge = new MenuItem { Header = Uygulamalar.Sabitli(u) ? "Bardan kaldır" : "Bara sabitle" };
+        oge.Click += (_, _) => Uygulamalar.SabitDegistir(u);
+        new ContextMenu { Items = { oge }, PlacementTarget = b, IsOpen = true };
+        e.Handled = true;
     }
 
     void Kapat(object? s, EventArgs e) => Hide();

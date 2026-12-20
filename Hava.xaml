@@ -1,4 +1,4 @@
-<Window x:Class="Liman.HavaKarti" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Width="250" Height="270" Top="110">
+<Window x:Class="WinBarDesktop.HavaKarti" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Width="250" Height="270" Top="110">
   <Border Background="{DynamicResource Zemin}" BorderBrush="#70FFFFFF" BorderThickness="1" CornerRadius="26" Cursor="Hand" MouseLeftButtonUp="Tikla" ToolTip="14 günlük tahmin">
     <Grid>
       <Ellipse x:Name="Kure" Width="84" Height="84" Margin="0,0,28,0" HorizontalAlignment="Right" VerticalAlignment="Center"/>

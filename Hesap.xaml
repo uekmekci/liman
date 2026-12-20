@@ -1,6 +1,6 @@
-<Window x:Class="Liman.Hesap" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window x:Class="WinBarDesktop.Hesap" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Hesap Makinesi" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ResizeMode="NoResize"
-        Width="340" SizeToContent="Height" WindowStartupLocation="CenterScreen" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI"
+        SizeToContent="WidthAndHeight" WindowStartupLocation="CenterScreen" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI"
         PreviewKeyDown="Tus" PreviewTextInput="Yazi">
   <Window.Resources>
     <!-- Tuş: yuvarlak köşeli, üzerine gelince aydınlanan, basınca hafif küçülen -->
@@ -36,53 +36,77 @@
   </Window.Resources>
   <Border Background="#FF121418" CornerRadius="26">
   <Border Background="{DynamicResource ZeminKoyu}" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="26" Padding="14,10,14,14">
-    <StackPanel>
-      <DockPanel Background="Transparent" MouseLeftButtonDown="Tasi">
-        <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE711;" FontSize="11" Width="28" Height="28" Click="KapatTikla" Focusable="False" ToolTip="Kapat"/>
-        <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE81C;" FontSize="13" Width="28" Height="28" Click="GecmisTikla" Focusable="False" ToolTip="Geçmiş"/>
-        <TextBlock Text="Hesap Makinesi" FontSize="13" FontWeight="SemiBold" Opacity=".8" VerticalAlignment="Center" Margin="4,0"/>
-      </DockPanel>
-      <!-- geçmiş: satıra tıklayınca sonucu ifadeye alır -->
-      <ItemsControl x:Name="Gecmis" Visibility="Collapsed" Margin="0,6,0,0">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate>
-            <Button Style="{StaticResource Dugme}" Click="GecmisSec" Padding="8,4" HorizontalContentAlignment="Right" Focusable="False">
-              <TextBlock FontSize="12"><Run Text="{Binding Ifade, Mode=OneWay}" Foreground="#99FFFFFF"/><Run Text="  =  " Foreground="#66FFFFFF"/><Run Text="{Binding Sonuc, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
-            </Button>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <TextBlock x:Name="Ifade" FontSize="16" Opacity=".65" TextAlignment="Right" TextTrimming="CharacterEllipsis" Margin="6,14,6,0" MinHeight="22"/>
-      <Viewbox Height="62" HorizontalAlignment="Right" StretchDirection="DownOnly" Margin="6,0,6,10">
-        <TextBlock x:Name="Sonuc" FontSize="48" FontWeight="Light" Text="0"/>
-      </Viewbox>
-      <UniformGrid x:Name="Tuslar" Columns="4" Button.Click="TusTikla">
-        <Button Style="{StaticResource I}" Content="√"/>
-        <Button Style="{StaticResource I}" Content="x²" Tag="^2"/>
-        <Button Style="{StaticResource I}" Content="%"/>
-        <Button Style="{StaticResource I}" Content="⌫" Tag="sil"/>
-        <Button Style="{StaticResource I}" Content="C" Tag="temizle" Foreground="#FF8A80"/>
-        <Button Style="{StaticResource I}" Content="("/>
-        <Button Style="{StaticResource I}" Content=")"/>
-        <Button Style="{StaticResource I}" Content="÷"/>
-        <Button Style="{StaticResource T}" Content="7"/>
-        <Button Style="{StaticResource T}" Content="8"/>
-        <Button Style="{StaticResource T}" Content="9"/>
-        <Button Style="{StaticResource I}" Content="×"/>
-        <Button Style="{StaticResource T}" Content="4"/>
-        <Button Style="{StaticResource T}" Content="5"/>
-        <Button Style="{StaticResource T}" Content="6"/>
-        <Button Style="{StaticResource I}" Content="−"/>
-        <Button Style="{StaticResource T}" Content="1"/>
-        <Button Style="{StaticResource T}" Content="2"/>
-        <Button Style="{StaticResource T}" Content="3"/>
-        <Button Style="{StaticResource I}" Content="+"/>
-        <Button Style="{StaticResource T}" Content="±" Tag="isaret"/>
-        <Button Style="{StaticResource T}" Content="0"/>
-        <Button Style="{StaticResource T}" Content=","/>
-        <Button Style="{StaticResource T}" Content="=" Tag="esit" Background="#0A84FF" FontWeight="SemiBold"/>
-      </UniformGrid>
-    </StackPanel>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="312"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel>
+        <DockPanel Background="Transparent" MouseLeftButtonDown="Tasi">
+          <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE711;" FontSize="11" Width="28" Height="28" Click="KapatTikla" Focusable="False" ToolTip="Kapat"/>
+          <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE81C;" FontSize="13" Width="28" Height="28" Click="GecmisTikla" Focusable="False" ToolTip="Geçmişi göster / gizle"/>
+          <TextBlock Text="Hesap Makinesi" FontSize="13" FontWeight="SemiBold" Opacity=".8" VerticalAlignment="Center" Margin="4,0"/>
+        </DockPanel>
+        <TextBlock x:Name="Ifade" FontSize="16" Opacity=".65" TextAlignment="Right" TextTrimming="CharacterEllipsis" Margin="6,14,6,0" MinHeight="22"/>
+        <Viewbox Height="62" HorizontalAlignment="Right" StretchDirection="DownOnly" Margin="6,0,6,10">
+          <TextBlock x:Name="Sonuc" FontSize="48" FontWeight="Light" Text="0"/>
+        </Viewbox>
+        <StackPanel Button.Click="TusTikla">
+          <UniformGrid Columns="4">
+            <Button Style="{StaticResource I}" Content="√"/>
+            <Button Style="{StaticResource I}" Content="x²" Tag="^2"/>
+            <Button Style="{StaticResource I}" Content="xʸ" Tag="^"/>
+            <Button Style="{StaticResource I}" Content="π"/>
+            <Button Style="{StaticResource I}" Content="C" Tag="temizle" Foreground="#FF8A80"/>
+            <Button Style="{StaticResource I}" Content="("/>
+            <Button Style="{StaticResource I}" Content=")"/>
+            <Button Style="{StaticResource I}" Content="⌫" Tag="sil"/>
+            <Button Style="{StaticResource T}" Content="7"/>
+            <Button Style="{StaticResource T}" Content="8"/>
+            <Button Style="{StaticResource T}" Content="9"/>
+            <Button Style="{StaticResource I}" Content="÷"/>
+            <Button Style="{StaticResource T}" Content="4"/>
+            <Button Style="{StaticResource T}" Content="5"/>
+            <Button Style="{StaticResource T}" Content="6"/>
+            <Button Style="{StaticResource I}" Content="×"/>
+            <Button Style="{StaticResource T}" Content="1"/>
+            <Button Style="{StaticResource T}" Content="2"/>
+            <Button Style="{StaticResource T}" Content="3"/>
+            <Button Style="{StaticResource I}" Content="−"/>
+            <Button Style="{StaticResource T}" Content="±" Tag="isaret"/>
+            <Button Style="{StaticResource T}" Content="0"/>
+            <Button Style="{StaticResource T}" Content=","/>
+            <Button Style="{StaticResource I}" Content="+"/>
+          </UniformGrid>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+            <Button Style="{StaticResource I}" Content="%"/>
+            <Button Grid.Column="1" Style="{StaticResource T}" Content="=" Tag="esit" Background="#0A84FF" FontWeight="SemiBold"/>
+          </Grid>
+        </StackPanel>
+      </StackPanel>
+      <!-- geçmiş: hep görünür; satıra tıklayınca sonucu ifadeye ekler -->
+      <Border x:Name="GecmisPanel" Grid.Column="1" Width="210" Margin="12,0,0,0" Background="#12FFFFFF" CornerRadius="18" Padding="8">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="6,2,0,4">
+            <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE74D;" FontSize="12" Width="28" Height="28" Click="GecmisTemizle" Focusable="False" ToolTip="Geçmişi temizle"/>
+            <TextBlock Text="Geçmiş" FontSize="13" FontWeight="SemiBold" Opacity=".8" VerticalAlignment="Center"/>
+          </DockPanel>
+          <TextBlock x:Name="GecmisBos" DockPanel.Dock="Top" Text="Henüz işlem yok" FontSize="12" Opacity=".5" Margin="6,8"/>
+          <ScrollViewer VerticalScrollBarVisibility="Hidden" MaxHeight="520">
+            <ItemsControl x:Name="Gecmis">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource Dugme}" Click="GecmisSec" Padding="8,6" HorizontalContentAlignment="Stretch" Focusable="False" ToolTip="Sonucu ifadeye ekle">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Ifade}" FontSize="11" Opacity=".6" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding Sonuc}" FontSize="17" FontWeight="SemiBold" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+    </Grid>
   </Border>
   </Border>
 </Window>

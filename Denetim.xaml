@@ -1,4 +1,4 @@
-<Window x:Class="Liman.Denetim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" Width="350" SizeToContent="Height" Deactivated="Kapat" PreviewKeyDown="Tus">
+<Window x:Class="WinBarDesktop.Denetim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" Width="350" SizeToContent="Height" Deactivated="Kapat" PreviewKeyDown="Tus">
   <Window.Resources>
     <Style x:Key="Kart" TargetType="Border">
       <Setter Property="Background" Value="#22FFFFFF"/>
@@ -167,13 +167,14 @@
           </ScrollViewer>
         </StackPanel>
       </Border>
-      <UniformGrid Rows="1" Margin="0,12,0,0">
-        <Button Style="{StaticResource Yuvarlak}" Content="&#xE72E;" Tag="rundll32.exe|user32.dll,LockWorkStation" Click="Calistir" ToolTip="Kilitle"/>
-        <Button Style="{StaticResource Yuvarlak}" Content="&#xE722;" Click="EkranGoruntusu" ToolTip="Ekran görüntüsü (PrtSc)"/>
-        <Button Style="{StaticResource Yuvarlak}" Content="&#xE8EF;" Click="HesapAc" ToolTip="Hesap makinesi"/>
-        <Button Style="{StaticResource Yuvarlak}" Content="&#xE7F4;" Tag="DisplaySwitch.exe|" Click="Calistir" ToolTip="Yansıt"/>
-        <Button Style="{StaticResource Yuvarlak}" Content="&#xE708;" Tag="explorer.exe|ms-settings:nightlight" Click="Calistir" ToolTip="Gece ışığı"/>
-        <Button Style="{StaticResource Yuvarlak}" Content="&#xE713;" Tag="explorer.exe|ms-settings:" Click="Calistir" ToolTip="Ayarlar"/>
+      <!-- kısayollar: bara sürüklenebilir, sağ tıkla sabitlenir -->
+      <UniformGrid Rows="1" Margin="0,12,0,0" Button.Click="KisayolTikla" PreviewMouseLeftButtonDown="KisayolBas" PreviewMouseMove="KisayolSuruk" MouseRightButtonUp="KisayolMenu" ToolTip="Bara sürükle ya da sağ tıkla sabitle">
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE72E;" Tag="wbd:kilit" ToolTip="Kilitle"/>
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE722;" Tag="wbd:ekran" ToolTip="Ekran görüntüsü (PrtSc)"/>
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE8EF;" Tag="wbd:hesap" ToolTip="Hesap makinesi"/>
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE7F4;" Tag="wbd:yansit" ToolTip="Yansıt"/>
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE708;" Tag="wbd:gece" ToolTip="Gece ışığı"/>
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE713;" Tag="wbd:ayar" ToolTip="Ayarlar"/>
       </UniformGrid>
       <Border x:Name="ParlaklikKutu" Style="{StaticResource Kart}">
         <StackPanel>

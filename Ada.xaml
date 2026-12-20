@@ -1,4 +1,4 @@
-<Window x:Class="Liman.Ada" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" Width="460" Height="180" Top="8">
+<Window x:Class="WinBarDesktop.Ada" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" Width="460" Height="180" Top="8">
   <Border x:Name="Govde" Background="{DynamicResource ZeminKoyu}" BorderBrush="#40FFFFFF" BorderThickness="1" CornerRadius="13" Width="260" Height="26" HorizontalAlignment="Center" VerticalAlignment="Top"
           ClipToBounds="True" MouseEnter="Gir" MouseLeave="Cik">
     <Grid>

@@ -4,16 +4,26 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace Liman;
+namespace WinBarDesktop;
 
 /// Hesap makinesi: ifade yazılır, sonuç yazarken canlı görünür. Klavyeyle de kullanılır.
 public partial class Hesap : Window
 {
-    public const string Yol = "liman:hesap"; // başlatıcıda ve barda bu yolla açılır
+    public const string Yol = Kisayol.On + "hesap"; // başlatıcıda ve barda bu yolla açılır
     public record Kayit(string Ifade, string Sonuc);
     static readonly CultureInfo Tr = new("tr-TR");
     static Hesap? acik;
     readonly List<Kayit> gecmis = new();
+    static string GecmisDosya => System.IO.Path.Combine(Sistem.Klasor, "hesap-gecmis.txt");
+
+    void GecmisCiz(bool kaydet = true)
+    {
+        Gecmis.ItemsSource = gecmis.ToList();
+        GecmisBos.Visibility = gecmis.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (kaydet) try { System.IO.File.WriteAllLines(GecmisDosya, gecmis.Select(k => k.Ifade + "\t" + k.Sonuc)); } catch { }
+    }
+
+    void GecmisTemizle(object s, RoutedEventArgs e) { gecmis.Clear(); GecmisCiz(); }
     string ifade = "";
 
     public static void Ac()
@@ -22,9 +32,22 @@ public partial class Hesap : Window
         acik.Activate();
     }
 
+    /// Tanıtım görüntüsü: örnek ifade ve geçmişle açar (dosyaya yazmaz).
+    public static void TanitimAc()
+    {
+        Ac();
+        acik!.gecmis.Clear();
+        acik.gecmis.AddRange(new Kayit[] { new("1.250×18%", "225"), new("√144+2^5", "44"), new("(36+48)÷7", "12"), new("2×π", "6,28318530718") });
+        acik.GecmisCiz(false);
+        acik.ifade = "128×12+64";
+        acik.Ciz();
+    }
+
     Hesap()
     {
         InitializeComponent();
+        try { gecmis.AddRange(System.IO.File.ReadAllLines(GecmisDosya).Select(x => x.Split('\t')).Where(p => p.Length == 2).Select(p => new Kayit(p[0], p[1]))); } catch { }
+        GecmisCiz(false);
         Ciz();
     }
 
@@ -99,7 +122,8 @@ public partial class Hesap : Window
                 return (decimal)Math.Sqrt((double)k);
             }
             decimal a;
-            if (Bak == '(')
+            if (Bak == 'π') { i++; a = 3.1415926535897932384626433833m; }
+            else if (Bak == '(')
             {
                 i++;
                 a = Toplam();
@@ -141,8 +165,8 @@ public partial class Hesap : Window
                 if (Hesapla(ifade) is not { } d) return;
                 string sonuc = Bicimle(d);
                 if (sonuc != ifade) gecmis.Insert(0, new Kayit(ifade, sonuc));
-                if (gecmis.Count > 6) gecmis.RemoveAt(6);
-                Gecmis.ItemsSource = gecmis.ToList();
+                if (gecmis.Count > 50) gecmis.RemoveAt(50);
+                GecmisCiz();
                 ifade = sonuc.Replace(".", ""); // binlik ayraçsız: yeniden yazılabilir olsun
                 break;
         }
@@ -161,6 +185,7 @@ public partial class Hesap : Window
         foreach (char c in e.Text)
         {
             if (c == '=') Islem("esit");
+            else if (c is 'p' or 'P') Ekle("π");
             else if (char.IsDigit(c) || "+()%^,.".Contains(c)) Ekle(c == '.' ? "," : c.ToString());
             else if (c == '*') Ekle("×");
             else if (c == '/') Ekle("÷");
@@ -189,7 +214,7 @@ public partial class Hesap : Window
 
     void GecmisTikla(object s, RoutedEventArgs e)
     {
-        Gecmis.Visibility = Gecmis.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        GecmisPanel.Visibility = GecmisPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         e.Handled = true;
     }
 

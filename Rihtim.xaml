@@ -1,4 +1,4 @@
-<Window x:Class="Liman.Rihtim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" SizeToContent="WidthAndHeight">
+<Window x:Class="WinBarDesktop.Rihtim" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize" Foreground="White" FontFamily="Segoe UI Variable Display, Segoe UI" Topmost="True" SizeToContent="WidthAndHeight">
   <Window.Resources>
     <Style x:Key="Kart" TargetType="Border">
       <Setter Property="Background" Value="#22FFFFFF"/>
@@ -9,12 +9,12 @@
       <Setter Property="Height" Value="58"/>
     </Style>
   </Window.Resources>
-  <Border x:Name="Govde" Background="{DynamicResource BarZemin}" BorderBrush="{DynamicResource BarKenar}" BorderThickness="1" CornerRadius="24" Padding="8">
+  <Border x:Name="Govde" AllowDrop="True" Drop="BarBirak" Background="{DynamicResource BarZemin}" BorderBrush="{DynamicResource BarKenar}" BorderThickness="1" CornerRadius="24" Padding="8">
     <Border.ContextMenu>
       <ContextMenu>
         <MenuItem x:Name="CubukOge" Click="CubukDegis"/>
         <MenuItem x:Name="AcilisOge" Click="AcilisDegis"/>
-        <MenuItem Header="Liman'dan çık" Click="Cikis"/>
+        <MenuItem Header="Çıkış" Click="Cikis"/>
       </ContextMenu>
     </Border.ContextMenu>
     <StackPanel x:Name="Ana" Orientation="Horizontal">
@@ -62,7 +62,8 @@
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="{Binding Orientation, RelativeSource={RelativeSource AncestorType=StackPanel}}"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Style="{StaticResource Dugme}" Width="54" Height="58" Click="Ac" ToolTip="{Binding Ad}" ToolTipService.IsEnabled="{Binding Kapali}" MouseEnter="OnizleGir" ContextMenuOpening="SimgeMenu">
+            <Button Style="{StaticResource Dugme}" Width="54" Height="58" Click="Ac" ToolTip="{Binding Ad}" ToolTipService.IsEnabled="{Binding Kapali}" MouseEnter="OnizleGir" ContextMenuOpening="SimgeMenu"
+                    AllowDrop="True" Drop="SimgeBirak" PreviewMouseLeftButtonDown="SimgeBas" PreviewMouseMove="SimgeSuruk">
               <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
               <Grid Height="54">
                 <Image Source="{Binding Simge}" Width="40" Height="40" VerticalAlignment="Top" Margin="0,3,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
