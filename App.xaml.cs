@@ -129,11 +129,14 @@ public partial class App : Application
         hv.Tick += async (_, _) => { await HavaVeri.Yenile(); Ciz(); };
         hv.Start();
 
-        if (Sistem.PrtScKaydet())
-            System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += (ref System.Windows.Interop.MSG m, ref bool islendi) =>
-            {
-                if (m.message == 0x312) { Yakala.Baslat(); islendi = true; } // WM_HOTKEY
-            };
+        Sistem.PrtScKaydet();
+        Sistem.TekrarKaydet();
+        System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += (ref System.Windows.Interop.MSG m, ref bool islendi) =>
+        {
+            if (m.message != 0x312) return; // WM_HOTKEY
+            if (m.wParam == 1) Yakala.Baslat(); else if (m.wParam == 2) Uygulamalar.Ac(Kisayol.On + "tekrar");
+            islendi = true;
+        };
 
         // Yazılımsal çizim: pencereler küçük ve saydam (zaten bellekte birleştiriliyor); ölçümde özel bellek ~20 MB az,
         // işlemci yükü aynı. Ekran kartıyla çizmek için: WinBarDesktop.exe --gpu

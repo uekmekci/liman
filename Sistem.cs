@@ -363,6 +363,8 @@ static class Sistem
 
     /// PrtSc tuşunu bu iş parçacığına bağlar (WM_HOTKEY). Windows tuşu kendi aracına ayırmışsa false.
     public static bool PrtScKaydet() => RegisterHotKey(IntPtr.Zero, 1, 0x4000 /* tekrar etme */, 0x2C);
+    /// Ctrl+Alt+R: son komutu tekrarla (WM_HOTKEY kimliği 2).
+    public static bool TekrarKaydet() => RegisterHotKey(IntPtr.Zero, 2, 0x4000 | 0x2 | 0x1, 0x52);
 
     /// Exe'nin durduğu klasör: ayar dosyaları burada. (Taşınabilir tek dosyada AppContext.BaseDirectory geçici klasörü gösterir.)
     public static string Klasor => System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? AppContext.BaseDirectory;

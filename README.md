@@ -29,6 +29,7 @@ Win Bar Desktop is a desktop shell layer for Windows 10/11: a dock that replaces
 - **Desktop widgets** – a large clock (thin or bold, three sizes) and a weather card with animated conditions, hourly values and a 14-day forecast. The card can be collapsed.
 - **Now-playing bar** – a thin bar at the top of the screen, only while something is playing.
 - **Calculator** – a clean, keyboard-friendly calculator with live results and history.
+- **Repeat last command** – Ctrl+Alt+R (or the control-center button, which can also be pinned to the dock) runs again the last app, file or shortcut you opened. Remembered across restarts.
 - **Screenshot tool** – select an area, draw on it (pen, highlighter, box, arrow), copy or save. Opens with PrtSc or from the control center.
 
 ## Install

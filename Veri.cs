@@ -86,6 +86,7 @@ static class Kisayol
         ("yansit", "Yansıt", "\uE7F4", "#2A9D8F", "DisplaySwitch.exe", ""),
         ("gece", "Gece ışığı", "\uE708", "#7B5BD6", "explorer.exe", "ms-settings:nightlight"),
         ("ayar", "Ayarlar", "\uE713", "#6C757D", "explorer.exe", "ms-settings:"),
+        ("tekrar", "Son komutu tekrarla", "\uE8EE", "#34A853", "", ""),
     };
     static readonly Dictionary<string, Uyg> onbellek = new();
 
@@ -101,7 +102,8 @@ static class Kisayol
     public static async void Ac(string yol)
     {
         var k = Liste.FirstOrDefault(x => On + x.K == yol);
-        if (k.K == "hesap") Hesap.Ac();
+        if (k.K == "tekrar") { if (Uygulamalar.Son is { } son) Uygulamalar.Ac(son); }
+        else if (k.K == "hesap") Hesap.Ac();
         else if (k.K == "ekran") { await Task.Delay(200); Yakala.Baslat(); } // açık panel ekrandan kalksın
         else if (k.K != null) try { Process.Start(k.Exe, k.Arg); } catch { }
     }
@@ -253,8 +255,13 @@ static class Uygulamalar
         catch { return new(); }
     }
 
+    static readonly string SonDosya = Path.Combine(Sistem.Klasor, "son.txt");
+    /// En son çalıştırılan komut (uygulama, dosya ya da kısayol); "tekrarla" bunu yeniden açar. Açılışlar arasında son.txt'de durur.
+    public static string? Son = File.Exists(SonDosya) ? File.ReadAllText(SonDosya).Trim() is { Length: > 0 } y ? y : null : null;
+
     public static void Ac(string yol)
     {
+        if (yol != Kisayol.On + "tekrar" && yol != Son) { Son = yol; try { File.WriteAllText(SonDosya, yol); } catch { } }
         if (Kisayol.Mi(yol)) { Kisayol.Ac(yol); return; }
         try
         {

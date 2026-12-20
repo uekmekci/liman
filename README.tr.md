@@ -29,6 +29,7 @@ Win Bar Desktop, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev
 - **Masaüstü araçları** – büyük bir saat (ince ya da kalın, üç boyut) ve havaya göre animasyonlu, saatlik değerli, 14 günlük tahminli bir hava kartı. Kart daraltılabilir.
 - **Çalan parça barı** – ekranın üstünde, yalnız bir şey çalarken görünen ince bir bar.
 - **Hesap makinesi** – yazarken sonucu gösteren, klavyeyle kullanılan, geçmişli sade bir hesap makinesi.
+- **Son komutu tekrarla** – Ctrl+Alt+R (ya da bara da sabitlenebilen denetim merkezi düğmesi) en son açtığın uygulamayı, dosyayı ya da kısayolu yeniden çalıştırır. Yeniden başlatmada unutulmaz.
 - **Ekran görüntüsü aracı** – alan seç, üzerine çiz (kalem, fosforlu, kutu, ok), kopyala ya da kaydet. PrtSc ile ya da denetim merkezinden açılır.
 
 ## Kurulum

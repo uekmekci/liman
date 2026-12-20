@@ -66,11 +66,11 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Focusable" Value="False"/>
       <Setter Property="FontFamily" Value="{StaticResource Simge}"/>
-      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="FontSize" Value="16"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Width="50" Height="50" CornerRadius="25" Background="#22FFFFFF">
+            <Border x:Name="b" Width="42" Height="42" CornerRadius="21" Background="#22FFFFFF">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
@@ -175,6 +175,7 @@
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE7F4;" Tag="wbd:yansit" ToolTip="Yansıt"/>
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE708;" Tag="wbd:gece" ToolTip="Gece ışığı"/>
         <Button Style="{StaticResource Yuvarlak}" Content="&#xE713;" Tag="wbd:ayar" ToolTip="Ayarlar"/>
+        <Button Style="{StaticResource Yuvarlak}" Content="&#xE8EE;" Tag="wbd:tekrar" ToolTip="Son komutu tekrarla (Ctrl+Alt+R)"/>
       </UniformGrid>
       <Border x:Name="ParlaklikKutu" Style="{StaticResource Kart}">
         <StackPanel>
