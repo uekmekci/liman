@@ -550,12 +550,13 @@ static class Sistem
     public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
 
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.
-    public static ImageSource? Simge(string yol, int boyut)
+    /// kucukResim: varsa içeriğin küçük resmi (fotoğraf, video, PDF…), yoksa simge.
+    public static ImageSource? Simge(string yol, int boyut, bool kucukResim = false)
     {
         try
         {
             if (SHCreateItemFromParsingName(yol, IntPtr.Zero, typeof(IResimFabrikasi).GUID, out var f) != 0 || f == null) return null;
-            if (f.GetImage(new BOYUT { W = boyut, H = boyut }, 4 /* yalnız simge */, out var hbm) != 0) return null;
+            if (f.GetImage(new BOYUT { W = boyut, H = boyut }, kucukResim ? 0 : 4 /* yalnız simge */, out var hbm) != 0) return null;
             try
             {
                 GetObject(hbm, Marshal.SizeOf<BITMAP>(), out var b);
@@ -572,11 +573,13 @@ static class Sistem
                 // Yalnız küçük boyutu olan simgeyi kabuk, ince bir kare çerçevenin ortasına koyar:
                 // kenar ortaları dolu, hemen içi boşsa çerçevedir; küçük boyutu iste.
                 int Alfa(int x, int y) => px[y * satir + x * 4 + 3];
-                if (boyut > 48 && b.W > 16 && Alfa(b.W / 2, 0) > 0 && Alfa(0, b.H / 2) > 0 && Alfa(b.W / 2, 4) == 0 && Alfa(4, b.H / 2) == 0)
+                if (!kucukResim && boyut > 48 && b.W > 16 && Alfa(b.W / 2, 0) > 0 && Alfa(0, b.H / 2) > 0 && Alfa(b.W / 2, 4) == 0 && Alfa(4, b.H / 2) == 0)
                     return Simge(yol, 48);
                 // Windows kabuğu simgeyi kimi zaman önceden çarpılmış, kimi zaman düz alfayla veriyor. Düz alfayı
                 // "önceden çarpılmış" diye çizince kenarlarda parlak, tırtıklı bir saçak oluşuyor.
                 // Renk kanalı alfadan büyükse veri önceden çarpılmış olamaz.
+                // Bazı küçük resimler alfa kanalı boş (hep 0) gelir: opak say.
+                if (kucukResim && !px.Where((_, n) => n % 4 == 3).Any(a => a != 0)) for (int n = 3; n < px.Length; n += 4) px[n] = 255;
                 bool duz = false;
                 for (int n = 0; n < px.Length && !duz; n += 4) duz = px[n] > px[n + 3] || px[n + 1] > px[n + 3] || px[n + 2] > px[n + 3];
                 if (duz) DuzSayisi++; else CarpilmisSayisi++;
