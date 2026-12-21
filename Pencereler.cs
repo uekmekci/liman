@@ -365,7 +365,7 @@ public partial class Rihtim : Window
     readonly System.Windows.Threading.DispatcherTimer onZaman = new() { Interval = TimeSpan.FromMilliseconds(120) };
     FrameworkElement? onDugme; // fare hangi açık uygulamanın simgesinde
     DateTime onGiris;
-    public bool PanelAcik => baslatici.IsVisible || denetim.IsVisible || onizleme.IsVisible;
+    public bool PanelAcik => baslatici.IsVisible || denetim.IsVisible || onizleme.IsVisible || KlasorPencere.IsOpen;
 
     /// Tanıtım görüntüleri için panelleri açar: 0 hepsi kapalı, 1 başlatıcı (Gruplar), 2 denetim merkezi.
     public void TanitimAc(int n)
@@ -406,7 +406,10 @@ public partial class Rihtim : Window
 
     void SimgeBirak(object s, DragEventArgs e)
     {
-        if (e.Data.GetData("uyg") is Uyg k) Uygulamalar.Tasi(k, (Uyg)((FrameworkElement)s).DataContext);
+        var hedef = (Uyg)((FrameworkElement)s).DataContext;
+        if (e.Data.GetData("uyg") is Uyg k)
+            if (Uygulamalar.KlasorMu(hedef) && !Uygulamalar.KlasorMu(k)) Uygulamalar.KlasoreEkle(k, hedef); // klasörün üstüne bırakılan içine girer
+            else Uygulamalar.Tasi(k, hedef);
         e.Handled = true;
     }
 
@@ -428,7 +431,10 @@ public partial class Rihtim : Window
             m.Click += (_, _) => is_();
             b.ContextMenu.Items.Add(m);
         }
+        if (Uygulamalar.KlasorMu(u)) { Ekle("Klasörü dağıt", () => Uygulamalar.KlasordenCikar(u, null)); return; }
         Ekle(Uygulamalar.Sabitli(u) ? "Sabitlemeyi kaldır" : "Bara sabitle", () => Uygulamalar.SabitDegistir(u));
+        foreach (var k in sabit.Where(Uygulamalar.KlasorMu).ToList()) Ekle($"\u201C{k.Ad}\u201D klasörüne taşı", () => Uygulamalar.KlasoreEkle(u, k));
+        Ekle("Yeni klasöre koy", () => Uygulamalar.KlasoreEkle(u, null));
         if (u.Acik) Ekle("Pencereyi kapat", () => Sistem.Kapat(u.Pencere));
     }
 
@@ -565,7 +571,34 @@ public partial class Rihtim : Window
     void Ac(object s, RoutedEventArgs e)
     {
         var u = (Uyg)((FrameworkElement)s).DataContext;
-        if (u.Acik) Sistem.Etkinlestir(u.Pencere); else Uygulamalar.Ac(u.Yol);
+        if (Uygulamalar.KlasorMu(u))
+        {
+            (acikKlasor, KlasorListe.ItemsSource) = (u, Uygulamalar.Klasor[u.Yol].ToList());
+            KlasorPencere.PlacementTarget = (UIElement)s;
+            KlasorPencere.Placement = Tema.Konum switch { 1 => PlacementMode.Bottom, 2 => PlacementMode.Right, 3 => PlacementMode.Left, _ => PlacementMode.Top };
+            KlasorPencere.IsOpen = true;
+        }
+        else if (u.Acik) Sistem.Etkinlestir(u.Pencere); else Uygulamalar.Ac(u.Yol);
+    }
+
+    Uyg? acikKlasor;
+
+    void KlasorOgeAc(object s, RoutedEventArgs e)
+    {
+        var u = (Uyg)((FrameworkElement)s).DataContext;
+        KlasorPencere.IsOpen = false;
+        var h = u.Exe == "" ? IntPtr.Zero : Sistem.Pencereler().FirstOrDefault(p => string.Equals(p.Item2, u.Exe, StringComparison.OrdinalIgnoreCase)).Item1;
+        if (h != IntPtr.Zero) Sistem.Etkinlestir(h); else Uygulamalar.Ac(u.Yol);
+    }
+
+    void KlasorOgeMenu(object s, ContextMenuEventArgs e)
+    {
+        var b = (Button)s;
+        var u = (Uyg)b.DataContext;
+        var m = new MenuItem { Header = "Klasörden çıkar" };
+        m.Click += (_, _) => { KlasorPencere.IsOpen = false; Uygulamalar.KlasordenCikar(acikKlasor!, u); };
+        b.ContextMenu!.Items.Clear();
+        b.ContextMenu.Items.Add(m);
     }
 
     void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));

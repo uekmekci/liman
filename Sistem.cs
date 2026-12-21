@@ -134,15 +134,73 @@ static class Sistem
 
     const string AcilisAnahtari = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-    /// Windows açılışında (oturum açınca) programı başlat.
+    const string Gorev = "WinBarDesktop";
+
+    static int Schtasks(string arg)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", arg) { CreateNoWindow = true, UseShellExecute = false })!;
+            return p.WaitForExit(15000) ? p.ExitCode : -1;
+        }
+        catch { return -1; }
+    }
+
+    // Oturum açılınca çalışan görev: Run kaydındaki programları Windows sıraya koyup geciktirir, görev hemen başlar.
+    static bool GorevKur()
+    {
+        string ben = System.Security.Principal.WindowsIdentity.GetCurrent().Name, xml = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wbd-gorev.xml");
+        string X(string m) => System.Security.SecurityElement.Escape(m);
+        System.IO.File.WriteAllText(xml, $@"<?xml version=""1.0"" encoding=""UTF-16""?>
+<Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{X(ben)}</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id=""Author""><UserId>{X(ben)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>
+  <Actions Context=""Author""><Exec><Command>{X(Environment.ProcessPath!)}</Command></Exec></Actions>
+</Task>", System.Text.Encoding.Unicode);
+        return Schtasks($"/create /tn {Gorev} /xml \"{xml}\" /f") == 0;
+    }
+
+    static bool GorevVar => Schtasks($"/query /tn {Gorev}") == 0;
+
+    /// Windows açılışında (oturum açınca) programı başlat. Önce zamanlanmış görev; kurulamazsa (kısıtlı hesap) Run kaydı.
     public static bool Acilista
     {
-        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari); return k?.GetValue("WinBarDesktop") != null; }
+        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari); return k?.GetValue("WinBarDesktop") != null || GorevVar; }
         set
         {
             using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(AcilisAnahtari);
-            if (value) k.SetValue("WinBarDesktop", $"\"{Environment.ProcessPath}\""); else k.DeleteValue("WinBarDesktop", false);
+            k.DeleteValue("Liman", false); // eski ad
+            if (!value) { k.DeleteValue("WinBarDesktop", false); Schtasks($"/delete /tn {Gorev} /f"); }
+            else if (GorevKur()) k.DeleteValue("WinBarDesktop", false);
+            else k.SetValue("WinBarDesktop", $"\"{Environment.ProcessPath}\"");
         }
+    }
+
+    /// Her açılışta: otomatik başlatma açıksa kaydı şimdiki exe yoluna göre yeniler (exe taşındıysa / adı değiştiyse
+    /// eski kayıt boşa düşer) ve Run kaydını göreve çevirir. Açık değilse dokunmaz.
+    public static string AcilisOnar()
+    {
+        try
+        {
+            bool eski;
+            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari)) eski = k?.GetValue("Liman") != null;
+            if (!eski && !Acilista) return "kapalı";
+            Acilista = true;
+            return GorevVar ? "görev" : "kayıt";
+        }
+        catch (Exception h) { return "hata: " + h.Message; }
+    }
+
+    /// Oturum açılışında masaüstü (görev çubuğu) hazır olmadan başlamış olabiliriz; en çok 60 sn bekler.
+    public static async Task KabukBekle()
+    {
+        for (int i = 0; i < 200 && Cubuk == IntPtr.Zero; i++) await Task.Delay(300);
+    }
+
+    public static void HataYaz(object h)
+    {
+        try { System.IO.File.AppendAllText(System.IO.Path.Combine(Klasor, "hata.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {h}\n\n"); } catch { }
     }
 
     /// Pil yüzdesi; pil yoksa (masaüstü) -1.

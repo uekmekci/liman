@@ -99,12 +99,17 @@ public partial class App : Application
             Console.WriteLine($"wifiErisim={erisim} bagdastirici={ad.Count} ag={ag} btEslesmis={bt.Count}");
             Environment.Exit(0);
         }
+        if (e.Args.Contains("--acilis")) { Console.WriteLine("acilis=" + Sistem.AcilisOnar()); Environment.Exit(0); }
         if (e.Args.Contains("--konum")) { Console.WriteLine(await HavaVeri.Cihazdan() ? "konum alındı: " + HavaVeri.Sehir : "konum alınamadı"); Environment.Exit(0); }
         tek = new Mutex(true, "WinBarDesktop.TekOrnek", out bool ilk);
         if (!ilk) { Shutdown(); return; }
 
+        // Açılmama nedenini bulabilmek için: beklenmeyen hata exe yanındaki hata.txt'ye yazılır.
+        AppDomain.CurrentDomain.UnhandledException += (_, h) => Sistem.HataYaz(h.ExceptionObject);
+        await Sistem.KabukBekle();
+        _ = Task.Run(Sistem.AcilisOnar);
         cubukAsil = Sistem.CubukDurumu();
-        DispatcherUnhandledException += (_, _) => Sistem.CubukAyarla(false, cubukAsil);
+        DispatcherUnhandledException += (_, h) => { Sistem.HataYaz(h.Exception); Sistem.CubukAyarla(false, cubukAsil); };
         Exit += (_, _) => { if (CubukGizli) Sistem.CubukAyarla(false, cubukAsil); };
         CubukDegis();
 
@@ -220,6 +225,18 @@ public partial class App : Application
         z.Start();
     }
 
+    // Bar klasörü: satırlardan çöz → yaz aynı çıkmalı; boş klasör satırı atılmalı.
+    static bool KlasorSinamasi()
+    {
+        string k = Uygulamalar.KlasorOn + "sinama";
+        var satir = new[] { "Kilitle|wbd:kilit", "Klasör|" + k, ">Ekran görüntüsü|wbd:ekran", ">Hesap Makinesi|wbd:hesap", "Ayarlar|wbd:ayar" };
+        var l = Uygulamalar.Coz(satir);
+        bool t1 = l.Count == 3 && Uygulamalar.Klasor[k].Count == 2 && l[1].Simge != null && Uygulamalar.Satirlar(l).SequenceEqual(satir);
+        bool t2 = Uygulamalar.Coz(new[] { "Boş|" + k, "Ayarlar|wbd:ayar" }).Count == 1;
+        Uygulamalar.Klasor.Remove(k);
+        return t1 && t2;
+    }
+
     // Sürükle-bırak sıralaması: a b c → c'yi a'nın yerine; a'yı c'nin yerine; yeni öğeyi b'nin yerine; hedefsiz sona
     static bool SiraSinamasi()
     {
@@ -247,6 +264,7 @@ public partial class App : Application
             && Math.Round(Hesap.Hesapla("2×π") ?? 0, 4) == 6.2832m && SiraSinamasi()
             && Sistem.EnCok(false) is { Count: 5 } ram && ram[0].Deger >= ram[4].Deger && ram[4].Deger > 0
             && Sistem.EnCok(true).Count == 0 && Sistem.EnCok(true).All(x => x.Deger is >= 0 and <= 100)
+            && KlasorSinamasi()
             && Hesap.Hesapla("2+") == null && Hesap.Hesapla("1÷0") == null && Hesap.Hesapla("") == null && Hesap.Bicimle(1234567.5m) == "1.234.567,5"
             && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
         Console.WriteLine(tamam ? "GEÇTİ" : "KALDI");

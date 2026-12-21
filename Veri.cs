@@ -128,6 +128,11 @@ static class Uygulamalar
 {
     /// Rıhtıma sabitlenmiş uygulamalar. Exe yanındaki sabit.txt'de durur (satır: "Ad|yol");
     /// dosya yoksa bir kez Windows görev çubuğunun sabitlediklerinden doldurulur.
+    /// Bardaki klasörler (Android'deki gibi): klasör öğesinin yolu → içindeki uygulamalar. sabit.txt'de klasör satırının
+    /// ardından ">Ad|yol" satırları olarak durur.
+    public static readonly Dictionary<string, List<Uyg>> Klasor = new();
+    public const string KlasorOn = Kisayol.On + "klasor:";
+    public static bool KlasorMu(Uyg u) => u.Yol.StartsWith(KlasorOn);
     public static readonly List<Uyg> Sabit = Oku();
     public static event Action? SabitDegisti;
     static string SabitDosya => Path.Combine(Sistem.Klasor, "sabit.txt");
@@ -138,7 +143,7 @@ static class Uygulamalar
         try
         {
             if (File.Exists(SabitDosya))
-                return File.ReadAllLines(SabitDosya).Select(x => x.Replace("liman:", Kisayol.On).Split('|', 2)).Where(p => p.Length == 2).Select(p => Ogeden(p[0], p[1])).ToList();
+                return Coz(File.ReadAllLines(SabitDosya));
         }
         catch { }
         var kl = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -148,11 +153,81 @@ static class Uygulamalar
         return l;
     }
 
-    static void Yaz(List<Uyg> l) { try { File.WriteAllLines(SabitDosya, l.Select(u => u.Ad + "|" + u.Yol)); } catch { } }
+    public static List<Uyg> Coz(IEnumerable<string> satirlar)
+    {
+        var l = new List<Uyg>();
+        foreach (var x in satirlar)
+        {
+            bool uye = x.StartsWith('>');
+            var p = x.TrimStart('>').Replace("liman:", Kisayol.On).Split('|', 2);
+            if (p.Length != 2) continue;
+            if (!uye) { l.Add(Ogeden(p[0], p[1])); if (KlasorMu(l[^1])) Klasor[p[1]] = new(); }
+            else if (l.Count > 0 && Klasor.TryGetValue(l[^1].Yol, out var k)) k.Add(Ogeden(p[0], p[1]));
+        }
+        l.RemoveAll(u => KlasorMu(u) && Klasor[u.Yol].Count == 0);
+        for (int i = 0; i < l.Count; i++) if (KlasorMu(l[i])) l[i] = l[i] with { Simge = KlasorSimge(Klasor[l[i].Yol]) };
+        return l;
+    }
+
+    public static IEnumerable<string> Satirlar(List<Uyg> l) =>
+        l.SelectMany(u => new[] { u.Ad + "|" + u.Yol }.Concat(Klasor.TryGetValue(u.Yol, out var k) ? k.Select(x => ">" + x.Ad + "|" + x.Yol) : Array.Empty<string>()));
+
+    static void Yaz(List<Uyg> l) { try { File.WriteAllLines(SabitDosya, Satirlar(l)); } catch { } }
+
+    // Klasör simgesi: yarı saydam karo üstünde ilk dört uygulamanın simgesi.
+    static ImageSource KlasorSimge(List<Uyg> ic)
+    {
+        var g = new DrawingGroup();
+        g.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255)), null, new RectangleGeometry(new Rect(4, 4, 88, 88), 22, 22)));
+        for (int i = 0; i < Math.Min(4, ic.Count); i++)
+            if (ic[i].Simge != null) g.Children.Add(new ImageDrawing(ic[i].Simge, new Rect(14 + i % 2 * 36, 14 + i / 2 * 36, 32, 32)));
+        var d = new DrawingImage(g);
+        d.Freeze();
+        return d;
+    }
+
+    /// k'yi klasöre koyar; klasor null ise k'nin yerinde yeni klasör açar. Klasör klasöre girmez.
+    public static void KlasoreEkle(Uyg k, Uyg? klasor)
+    {
+        if (KlasorMu(k)) return;
+        int i = Sabit.FindIndex(x => Ayni(x, k));
+        var oge = i >= 0 ? Sabit[i] : Ogeden(k.Ad, k.Yol);
+        if (klasor == null)
+        {
+            int n = 1;
+            while (Klasor.ContainsKey(KlasorOn + n)) n++;
+            klasor = new Uyg("Klasör " + n, KlasorOn + n, null);
+            Klasor[klasor.Yol] = new();
+            if (i >= 0) Sabit[i] = klasor; else Sabit.Add(klasor);
+        }
+        else if (i >= 0) Sabit.RemoveAt(i);
+        if (!Klasor[klasor.Yol].Any(x => Ayni(x, oge))) Klasor[klasor.Yol].Add(oge);
+        KlasorYenile(klasor.Yol);
+    }
+
+    /// k'yi klasörden çıkarıp barda klasörün sağına koyar; k null ise klasörü dağıtır. Boşalan klasör kalkar.
+    public static void KlasordenCikar(Uyg klasor, Uyg? k)
+    {
+        var ic = Klasor[klasor.Yol];
+        var cikan = k == null ? ic.ToList() : ic.Where(x => Ayni(x, k)).ToList();
+        ic.RemoveAll(cikan.Contains);
+        Sabit.InsertRange(Sabit.FindIndex(x => x.Yol == klasor.Yol) + 1, cikan);
+        KlasorYenile(klasor.Yol);
+    }
+
+    static void KlasorYenile(string yol)
+    {
+        int i = Sabit.FindIndex(x => x.Yol == yol);
+        if (Klasor[yol].Count == 0) { Sabit.RemoveAt(i); Klasor.Remove(yol); }
+        else Sabit[i] = Sabit[i] with { Simge = KlasorSimge(Klasor[yol]) };
+        Yaz(Sabit);
+        SabitDegisti?.Invoke();
+    }
 
     /// Yol: kısayol (.lnk), program dosyası ya da Başlat menüsü öğesi. Exe bulunursa açıkken barda eşleşir (nokta, önizleme).
     static Uyg Ogeden(string ad, string yol)
     {
+        if (yol.StartsWith(KlasorOn)) return new Uyg(ad, yol, null);
         if (Kisayol.Mi(yol)) return Kisayol.Uyg(yol);
         string exe = yol;
         try
