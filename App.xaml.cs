@@ -53,6 +53,16 @@ public partial class App : Application
             using (var f = System.IO.File.Create(System.IO.Path.Combine(Sistem.Klasor, "simge-tani.png"))) k.Save(f);
             Environment.Exit(0);
         }
+        if (Array.IndexOf(e.Args, "--dosya") is >= 0 and var di)
+        {
+            // Klasör aç: çalışan kopya varsa ona iletilir (onda sekme açılır); yoksa yalnız gezgin penceresi açılır, kapanınca çıkar.
+            string? yol = e.Args.Skip(di + 1).FirstOrDefault(a => !a.StartsWith("--"));
+            if (yol != null && yol.EndsWith('"')) yol = yol.TrimEnd('"') + "\\"; // "C:\" kabukta C:" diye gelir
+            if (!e.Args.Contains("--tek") && Sistem.DosyaIlet(yol ?? "")) Environment.Exit(0);
+            Dosya.Ac(yol);
+            Windows[0].Closed += (_, _) => Shutdown();
+            return;
+        }
         if (e.Args.Contains("--hesap"))
         {
             // Yalnız hesap makinesi: WinBarDesktop çalışmasa da (ya da ikinci kez) açılır; pencere kapanınca çıkar.
@@ -99,6 +109,7 @@ public partial class App : Application
             Console.WriteLine($"wifiErisim={erisim} bagdastirici={ad.Count} ag={ag} btEslesmis={bt.Count}");
             Environment.Exit(0);
         }
+        if (Array.IndexOf(e.Args, "--gezgin") is >= 0 and var gi) { Sistem.GezginYerine = e.Args.ElementAtOrDefault(gi + 1) == "1"; Console.WriteLine("gezgin=" + Sistem.GezginYerine); Environment.Exit(0); } // tanı / elle aç-kapa
         if (e.Args.Contains("--acilis")) { Console.WriteLine("acilis=" + Sistem.AcilisOnar()); Environment.Exit(0); }
         if (e.Args.Contains("--saat"))
         {
@@ -145,6 +156,7 @@ public partial class App : Application
         hv.Tick += async (_, _) => { await HavaVeri.Yenile(); Ciz(); };
         hv.Start();
 
+        Sistem.DosyaDinle(yol => Dosya.Ac(yol == "" ? null : yol));
         Sistem.PrtScKaydet();
         Sistem.TekrarKaydet();
         System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += (ref System.Windows.Interop.MSG m, ref bool islendi) =>

@@ -185,11 +185,74 @@ static class Sistem
         {
             bool eski;
             using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(AcilisAnahtari)) eski = k?.GetValue("Liman") != null;
+            if (GezginYerine) GezginYerine = true; // exe taşındıysa komut yolunu yenile
             if (!eski && !Acilista) return "kapalı";
             Acilista = true;
             return GorevVar ? "görev" : "kayıt";
         }
         catch (Exception h) { return "hata: " + h.Message; }
+    }
+
+    // ---- Dosya gezgini: çalışan kopyaya iletme ve "Windows Gezgini yerine kullan"
+    static string Boru => "WinBarDesktop.Dosya." + Environment.UserName;
+
+    /// Çalışan kopyaya "bu klasörü aç" der; kopya yoksa false.
+    public static bool DosyaIlet(string yol)
+    {
+        try
+        {
+            using var b = new System.IO.Pipes.NamedPipeClientStream(".", Boru, System.IO.Pipes.PipeDirection.Out);
+            b.Connect(400);
+            using var y = new System.IO.StreamWriter(b);
+            y.WriteLine(yol);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    /// Çalışan kopyada: başka kopyalardan gelen klasör yollarını dinler (yalnız bu kullanıcının oturumu bağlanabilir).
+    public static void DosyaDinle(Action<string> ac)
+    {
+        new Thread(() =>
+        {
+            while (true)
+                try
+                {
+                    using var b = new System.IO.Pipes.NamedPipeServerStream(Boru, System.IO.Pipes.PipeDirection.In, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.CurrentUserOnly);
+                    b.WaitForConnection();
+                    using var o = new System.IO.StreamReader(b);
+                    if (o.ReadLine() is { } yol) Application.Current.Dispatcher.BeginInvoke(() => ac(yol));
+                }
+                catch { Thread.Sleep(1000); }
+        }) { IsBackground = true }.Start();
+    }
+
+    static readonly string[] KlasorSiniflari = { "Directory", "Drive" };
+
+    /// Klasörlerin varsayılan "aç" eylemi bizim gezginimiz olsun (yalnız bu kullanıcı için, HKCU). Kapatınca kayıtlar silinir,
+    /// Windows Gezgini geri gelir. Win+E ve Gezgin'in kendi kısayolu bundan etkilenmez.
+    public static bool GezginYerine
+    {
+        get { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Directory\shell"); return k?.GetValue("") as string == "wbd"; }
+        set
+        {
+            foreach (var sinif in KlasorSiniflari)
+            {
+                using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey($@"Software\Classes\{sinif}\shell");
+                if (value)
+                {
+                    k.SetValue("", "wbd");
+                    using var c = k.CreateSubKey(@"wbd\command");
+                    using (var a = k.CreateSubKey("wbd")) a.SetValue("", "Dosyalar'da aç");
+                    c.SetValue("", $"\"{Environment.ProcessPath}\" --dosya \"%1\"");
+                }
+                else
+                {
+                    if (k.GetValue("") as string == "wbd") k.DeleteValue("", false);
+                    k.DeleteSubKeyTree("wbd", false);
+                }
+            }
+        }
     }
 
     /// Oturum açılışında masaüstü (görev çubuğu) hazır olmadan başlamış olabiliriz; en çok 60 sn bekler.

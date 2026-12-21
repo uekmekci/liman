@@ -64,11 +64,13 @@ public class Ayarlar : Window
         var uyg = (App)Application.Current;
         Isaret("Windows açılışında başlat", Sistem.Acilista, v => Task.Run(() => { try { Sistem.Acilista = v; } catch { } }));
         Isaret("Windows görev çubuğunu gizle", uyg.CubukGizli, v => { if (v != uyg.CubukGizli) uyg.CubukDegis(); });
+        Isaret("Klasörleri Windows Gezgini yerine Dosyalar ile aç", Sistem.GezginYerine, v => { try { Sistem.GezginYerine = v; } catch { } });
+        Not("Masaüstünden ve diğer programlardan açılan klasörler kendi dosya gezginimizde açılır. Win+E yine Windows Gezgini'ni açar. Kapatınca her şey eski hâline döner.", 26);
         Not($"Sürüm {GetType().Assembly.GetName().Version?.ToString(3)}  ·  ayarlar ve sabitlenenler exe'nin yanındaki dosyalarda durur.");
     }
 
     void Bolum(string ad) => p.Children.Add(new TextBlock { Text = ad, FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 16, 0, 6) });
-    void Not(string m) => p.Children.Add(new TextBlock { Text = m, FontSize = 11, Opacity = .6, Margin = new Thickness(170, 0, 0, 4), TextWrapping = TextWrapping.Wrap });
+    void Not(string m, double sol = 170) => p.Children.Add(new TextBlock { Text = m, FontSize = 11, Opacity = .6, Margin = new Thickness(sol, 0, 0, 4), TextWrapping = TextWrapping.Wrap });
 
     void Satir(string ad, UIElement icerik)
     {

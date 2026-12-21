@@ -740,7 +740,7 @@ public partial class Baslatici : Window
         Kullanici.Text = Environment.UserName;
         BasHarf.Text = Environment.UserName[..1].ToUpper(Bicim.Tr);
         Uygulamalar.SabitDegisti += () => Suz(null, null);
-        Uygulamalar.TumuYukle(l => { l.Insert(0, Kisayol.Uyg(Hesap.Yol)); tumu = l; Gruplar.Yukle(l); Suz(null, null); });
+        Uygulamalar.TumuYukle(l => { l.Insert(0, Kisayol.Uyg(Hesap.Yol)); l.Insert(0, Kisayol.Uyg(Dosya.Yol)); tumu = l; Gruplar.Yukle(l); Suz(null, null); });
     }
 
     public void Ac_()
