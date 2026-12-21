@@ -1,15 +1,136 @@
 <Window x:Class="WinBarDesktop.Dosya" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:WinBarDesktop"
-        UseLayoutRounding="True" Title="Dosyalar" Width="1320" Height="760" MinWidth="760" MinHeight="420" WindowStartupLocation="CenterScreen" PreviewKeyDown="Tus" PreviewMouseDown="FareTus">
+        UseLayoutRounding="True" Title="Dosyalar" Width="1340" Height="780" MinWidth="860" MinHeight="460" WindowStartupLocation="CenterScreen" PreviewKeyDown="Tus" PreviewMouseDown="FareTus" StateChanged="PencereDurumu">
+  <!-- Kendi başlık çubuğumuz: sekmeler pencerenin en üstünde durur. Cam çerçeve bütün pencereye yayılır (Mica arkadan görünür);
+       küçült / kapla / kapat düğmelerini Windows çizer ve yönetir (Snap yerleşimleri dahil). -->
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="-1" CornerRadius="0" UseAeroCaptionButtons="True"/>
+  </WindowChrome.WindowChrome>
   <Window.Resources>
+    <SolidColorBrush x:Key="Cizgi" Color="#22FFFFFF"/>       <!-- bölümleri ayıran ince çizgi -->
+    <SolidColorBrush x:Key="Uzeri" Color="#12FFFFFF"/>       <!-- fare üzerindeyken -->
+    <SolidColorBrush x:Key="Secili" Color="#1CFFFFFF"/>
+    <SolidColorBrush x:Key="SeciliKenar" Color="#38FFFFFF"/>
+    <SolidColorBrush x:Key="Soluk" Color="#9CFFFFFF"/>       <!-- ikincil yazı -->
+    <SolidColorBrush x:Key="Yazi" Color="#F2FFFFFF"/>
+    <ControlTemplate x:Key="CizgiSablon" TargetType="Separator"><Border Height="1" Margin="10,5" Background="#3AFFFFFF" SnapsToDevicePixels="True"/></ControlTemplate>
+
+    <!-- Düz düğme: kenarlıksız, üzerine gelince hafif dolgu -->
+    <ControlTemplate x:Key="DuzSablon" TargetType="ButtonBase">
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7" SnapsToDevicePixels="True">
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+      </Border>
+    </ControlTemplate>
+    <Style x:Key="Arac" TargetType="ButtonBase">
+      <Setter Property="FontFamily" Value="{StaticResource Simge}"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Margin" Value="1,0"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Foreground" Value="{StaticResource Yazi}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+      <Setter Property="Template" Value="{StaticResource DuzSablon}"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource Uzeri}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{StaticResource Secili}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".32"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="AracSec" TargetType="ToggleButton" BasedOn="{StaticResource Arac}">
+      <Style.Triggers>
+        <Trigger Property="IsChecked" Value="True"><Setter Property="Background" Value="{StaticResource Secili}"/><Setter Property="BorderBrush" Value="{StaticResource SeciliKenar}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="Yazili" TargetType="Button" BasedOn="{StaticResource Arac}">
+      <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Width" Value="NaN"/>
+    </Style>
+
+    <!-- Sekme: seçili olan ince kenarlı cam hap -->
+    <Style x:Key="SekmeOge" TargetType="ListBoxItem">
+      <Setter Property="Height" Value="32"/>
+      <Setter Property="Margin" Value="0,0,4,0"/>
+      <Setter Property="Foreground" Value="{StaticResource Soluk}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="k" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="10,0,5,0" SnapsToDevicePixels="True">
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="k" Property="Background" Value="{StaticResource Uzeri}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="k" Property="Background" Value="{StaticResource Secili}"/>
+                <Setter TargetName="k" Property="BorderBrush" Value="{StaticResource SeciliKenar}"/>
+                <Setter Property="Foreground" Value="{StaticResource Yazi}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <!-- Yan panel öğesi: görünümü veri şablonundaki hap çizer (grup başlığı seçime katılmasın) -->
+    <Style x:Key="YerOge" TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{StaticResource Yazi}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter/></ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <!-- Ayrıntı satırı ve karo: seçili olan ince kenarlı, yuvarlak köşeli -->
+    <Style x:Key="Satir" TargetType="ListViewItem">
+      <Setter Property="MinHeight" Value="30"/>
+      <Setter Property="Foreground" Value="{StaticResource Yazi}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListViewItem">
+            <Border x:Name="k" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" SnapsToDevicePixels="True">
+              <GridViewRowPresenter Content="{TemplateBinding Content}" Columns="{TemplateBinding GridView.ColumnCollection}" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="k" Property="Background" Value="{StaticResource Uzeri}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="k" Property="Background" Value="{StaticResource Secili}"/><Setter TargetName="k" Property="BorderBrush" Value="{StaticResource SeciliKenar}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="KaroOge" TargetType="ListViewItem">
+      <Setter Property="Foreground" Value="{StaticResource Yazi}"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListViewItem">
+            <Border x:Name="k" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="9" Margin="2" Padding="0,8,0,4" SnapsToDevicePixels="True">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Top"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="k" Property="Background" Value="{StaticResource Uzeri}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True"><Setter TargetName="k" Property="Background" Value="{StaticResource Secili}"/><Setter TargetName="k" Property="BorderBrush" Value="{StaticResource SeciliKenar}"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="GridViewColumnHeader" BasedOn="{StaticResource {x:Type GridViewColumnHeader}}">
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{StaticResource Soluk}"/>
+    </Style>
+
     <!-- Ayrıntı görünümü: ad (simgeyle), tarih, tür, boyut; başlığa tıklayınca sıralar -->
     <GridView x:Key="Sutunlar" x:Shared="False">
-      <GridViewColumn Width="300">
+      <GridViewColumn Width="320">
         <GridViewColumn.Header><GridViewColumnHeader Content="Ad" Tag="Ad" HorizontalContentAlignment="Left"/></GridViewColumn.Header>
         <GridViewColumn.CellTemplate>
           <DataTemplate>
             <StackPanel Orientation="Horizontal">
               <!-- simge ekran pikseline birebir çizilir (boyut DPI'ye göre seçilir): bulanıklaşmaz -->
-              <Image Source="{Binding Simge}" Width="{x:Static local:Dosya.SimgeDip}" Height="{x:Static local:Dosya.SimgeDip}" Margin="0,0,8,0"/>
+              <Image Source="{Binding Simge}" Width="{x:Static local:Dosya.SimgeDip}" Height="{x:Static local:Dosya.SimgeDip}" Margin="0,0,9,0"/>
               <TextBlock Text="{Binding Ad}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
           </DataTemplate>
@@ -21,133 +142,213 @@
     </GridView>
     <!-- Karo görünümü: küçük resim (arka planda yüklenir) + ad -->
     <DataTemplate x:Key="Karo">
-      <StackPanel Width="124" Margin="2,4" ToolTip="{Binding Ad}">
+      <StackPanel Width="120" ToolTip="{Binding Ad}">
         <Image Source="{Binding Kucuk}" Width="96" Height="96" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"/>
         <TextBlock Text="{Binding Ad}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" Margin="0,6,0,0"/>
       </StackPanel>
     </DataTemplate>
     <ItemsPanelTemplate x:Key="KaroPanel"><local:KaroPanel/></ItemsPanelTemplate>
-    <!-- bölümleri ve menü gruplarını ayıran ince çizgi -->
-    <SolidColorBrush x:Key="Cizgi" Color="#2EFFFFFF"/>
-    <ControlTemplate x:Key="CizgiSablon" TargetType="Separator"><Border Height="1" Margin="10,5" Background="#3AFFFFFF" SnapsToDevicePixels="True"/></ControlTemplate>
-    <Style x:Key="Arac" TargetType="ButtonBase">
-      <Setter Property="FontFamily" Value="{StaticResource Simge}"/>
-      <Setter Property="FontSize" Value="15"/>
-      <Setter Property="Width" Value="38"/>
-      <Setter Property="Height" Value="34"/>
-      <Setter Property="Padding" Value="0"/>
-      <Setter Property="Margin" Value="0,0,4,0"/>
-      <Setter Property="Focusable" Value="False"/>
-    </Style>
   </Window.Resources>
-  <Grid Margin="10">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <!-- araç çubuğu -->
-    <DockPanel Grid.ColumnSpan="2" Margin="0,0,0,8">
-      <Button Style="{StaticResource Arac}" Content="&#xE72B;" Click="GeriTikla" ToolTip="Geri (Alt+Sol)"/>
-      <Button Style="{StaticResource Arac}" Content="&#xE72A;" Click="IleriTikla" ToolTip="İleri (Alt+Sağ)"/>
-      <Button Style="{StaticResource Arac}" Content="&#xE74A;" Click="YukariTikla" ToolTip="Üst klasör (Geri tuşu)"/>
-      <Button Style="{StaticResource Arac}" Content="&#xE72C;" Click="YenileTikla" ToolTip="Yenile (F5)"/>
-      <Button Style="{StaticResource Arac}" Content="&#xE7A7;" Click="GeriAlTikla" ToolTip="Son dosya işlemini geri al (Ctrl+Z)  ·  Yinele: Ctrl+Y"/>
-      <ToggleButton x:Name="GizliDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE7B3;" Click="YenileTikla" ToolTip="Gizli dosyaları göster (Ctrl+H)"/>
-      <ToggleButton x:Name="CiftDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE89F;" Click="CiftDegis" ToolTip="Çift bölme (F6)"/>
-      <ToggleButton x:Name="OnizDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE8FF;" Click="OnizDegis" ToolTip="Önizleme bölmesi (Alt+P)"/>
-      <ToggleButton x:Name="KaroDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE80A;" Click="KaroDegis" ToolTip="Karo görünümü: küçük resimler (Ctrl+Shift+2)"/>
-      <Button DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE8F4;" Click="YeniKlasorTikla" ToolTip="Yeni klasör (Ctrl+Shift+N)"/>
-      <ToggleButton x:Name="IcerikDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE8A5;" Click="IcerikDegis" ToolTip="Dosya içeriğinde ara: açıkken Enter, alt klasörlerdeki dosyaların içinde arar"/>
-      <Grid DockPanel.Dock="Right" Width="230" Margin="8,0,0,0">
-        <TextBox x:Name="Suz" TextChanged="SuzDegis" KeyDown="SuzTus" VerticalContentAlignment="Center" ToolTip="Yazdıkça bu klasörü süzer; Enter alt klasörlerde arar (* ve ? kullanılabilir). Ctrl+F"/>
-        <TextBlock x:Name="SuzIpucu" Text="Süz  ·  Enter: alt klasörlerde ara" Opacity=".45" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
-      </Grid>
-      <!-- yol: tıklanabilir parçalar; boş yere tıklayınca ya da Ctrl+L ile yazılabilir -->
-      <Grid>
-        <Border x:Name="KirintiKutu" Background="#14FFFFFF" CornerRadius="4" MouseLeftButtonDown="AdresDuzenle" Cursor="IBeam" ToolTip="Yolu yazmak için tıkla (Ctrl+L). Ağ: \\bilgisayar\paylaşım  ·  FTP: ftp://sunucu">
-          <ScrollViewer x:Name="KirintiKaydir" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalAlignment="Left">
-            <ItemsControl x:Name="Kirintilar" Margin="4,0">
-              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <StackPanel Orientation="Horizontal">
-                    <Button Content="{Binding Ad}" Click="KirintiTikla" Background="Transparent" BorderThickness="0" Padding="7,4" Focusable="False" Cursor="Hand" VerticalAlignment="Center"/>
-                    <TextBlock Text="&#xE76C;" FontFamily="{StaticResource Simge}" FontSize="8" Opacity=".5" VerticalAlignment="Center"/>
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
-        </Border>
-        <TextBox x:Name="Adres" Visibility="Collapsed" KeyDown="AdresTus" LostKeyboardFocus="AdresBitti" VerticalContentAlignment="Center"/>
-      </Grid>
-    </DockPanel>
-    <Border Grid.ColumnSpan="2" VerticalAlignment="Bottom" Height="1" Margin="0,0,0,3" Background="{StaticResource Cizgi}" IsHitTestVisible="False"/>
-    <!-- sekmeler -->
-    <DockPanel Grid.Row="1" Grid.Column="1" Margin="8,0,0,6">
-      <Button DockPanel.Dock="Right" Style="{StaticResource Arac}" Height="30" Margin="4,0,0,0" Content="&#xE710;" Click="YeniSekmeTikla" ToolTip="Yeni sekme (Ctrl+T)"/>
-      <ListBox x:Name="Sekmeler" SelectionChanged="SekmeSecildi" ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0">
-        <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <StackPanel Orientation="Horizontal" Background="Transparent" MouseDown="SekmeFare" ToolTip="{Binding Yol}">
-              <TextBlock Text="{Binding Ad}" MaxWidth="160" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-              <Button Content="&#xE711;" FontFamily="{StaticResource Simge}" FontSize="8" Width="20" Height="20" Padding="0" Margin="8,0,-4,0" Background="Transparent" BorderThickness="0" Focusable="False" Click="SekmeKapat" ToolTip="Sekmeyi kapat (Ctrl+W)"/>
-            </StackPanel>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-    </DockPanel>
-    <Border Grid.Row="1" Grid.Column="1" VerticalAlignment="Bottom" Height="1" Margin="8,0,0,2" Background="{StaticResource Cizgi}" IsHitTestVisible="False"/>
-    <!-- yan panel: yerler, sürücüler, sık kullanılanlar; gruplar ince çizgiyle ayrılır -->
-    <ListBox x:Name="Yerler" Grid.Row="1" Grid.RowSpan="2" SelectionChanged="YerSecildi" BorderThickness="0" Background="Transparent" AllowDrop="True" Drop="YerBirak" HorizontalContentAlignment="Stretch" Margin="0,0,6,0">
-      <ListBox.ItemTemplate>
-        <DataTemplate>
-          <!-- yeni grubun ilk öğesinde (klasörler, sürücüler, sık kullanılanlar) üstte çizgi -->
-          <StackPanel>
-            <Border Height="1" Margin="0,0,0,8" Background="{StaticResource Cizgi}" Visibility="{Binding Cizgi, Converter={StaticResource Gor}}"/>
-            <StackPanel Orientation="Horizontal" Background="Transparent" ToolTip="{Binding Yol}" ContextMenuOpening="YerMenu">
-              <StackPanel.ContextMenu><ContextMenu BorderBrush="#40FFFFFF" BorderThickness="1"/></StackPanel.ContextMenu>
-              <TextBlock Text="{Binding Glif}" FontFamily="{StaticResource Simge}" FontSize="15" Width="26" VerticalAlignment="Center"/>
-              <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="{Binding Ad}" TextTrimming="CharacterEllipsis"/>
-                <TextBlock Text="{Binding Alt}" FontSize="10.5" Opacity=".6" Visibility="{Binding AltVar, Converter={StaticResource Gor}}"/>
-              </StackPanel>
-            </StackPanel>
+
+  <Grid x:Name="Kok">
+    <!-- Mica'nın üstüne koyu perde: yazılar duvar kâğıdı ne olursa olsun okunur -->
+    <Border Background="#70000000" IsHitTestVisible="False"/>
+    <Grid Margin="8,0,8,8">
+      <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+
+      <!-- başlık: yan panel düğmesi, sekmeler, pencere düğmeleri; boş kalan yerden pencere sürüklenir -->
+      <DockPanel x:Name="SekmeAlan" LastChildFill="False" SizeChanged="SekmeAlanBoyut">
+        <Border DockPanel.Dock="Right" Width="150"/> <!-- Windows'un pencere düğmelerinin yeri -->
+        <ToggleButton x:Name="YanDugme" DockPanel.Dock="Left" Style="{StaticResource AracSec}" IsChecked="True" VerticalAlignment="Bottom" Margin="1,0,6,0" Content="&#xE90C;" Click="YanDegis" ToolTip="Yan paneli göster / gizle"/>
+        <ListBox x:Name="Sekmeler" DockPanel.Dock="Left" VerticalAlignment="Bottom" SelectionChanged="SekmeSecildi" ItemContainerStyle="{StaticResource SekmeOge}" WindowChrome.IsHitTestVisibleInChrome="True"
+                 ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0" Padding="0">
+          <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <DockPanel Background="Transparent" MouseDown="SekmeFare" MinWidth="118" MaxWidth="210">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Arac}" Width="22" Height="22" FontSize="8" Margin="8,0,0,0" Content="&#xE711;" Click="SekmeKapat" ToolTip="Sekmeyi kapat (Ctrl+W, orta tık)"/>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE8B7;" FontFamily="{StaticResource Simge}" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Ad}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button DockPanel.Dock="Left" Style="{StaticResource Arac}" VerticalAlignment="Bottom" Width="30" Height="30" FontSize="11" Margin="2,0,0,1" Content="&#xE710;" Click="YeniSekmeTikla" ToolTip="Yeni sekme (Ctrl+T)"/>
+      </DockPanel>
+
+      <!-- gezinme: geri, ileri, üst, yenile, geri al  ·  yol  ·  arama -->
+      <DockPanel Grid.Row="1" Margin="0,8,0,8">
+        <Button Style="{StaticResource Arac}" Content="&#xE72B;" Click="GeriTikla" ToolTip="Geri (Alt+Sol)"/>
+        <Button Style="{StaticResource Arac}" Content="&#xE72A;" Click="IleriTikla" ToolTip="İleri (Alt+Sağ)"/>
+        <Button Style="{StaticResource Arac}" Content="&#xE74A;" Click="YukariTikla" ToolTip="Üst klasör (Geri tuşu)"/>
+        <Button Style="{StaticResource Arac}" Content="&#xE72C;" Click="YenileTikla" ToolTip="Yenile (F5)"/>
+        <Button Style="{StaticResource Arac}" Content="&#xE7A7;" Click="GeriAlTikla" ToolTip="Son dosya işlemini geri al (Ctrl+Z)  ·  Yinele: Ctrl+Y"/>
+        <ToggleButton x:Name="IcerikDugme" DockPanel.Dock="Right" Style="{StaticResource AracSec}" Margin="4,0,0,0" Content="&#xE8A5;" Click="IcerikDegis" ToolTip="Dosya içeriğinde ara: açıkken Enter, alt klasörlerdeki dosyaların içinde arar"/>
+        <Grid DockPanel.Dock="Right" Width="250" Margin="8,0,0,0">
+          <TextBox x:Name="Suz" TextChanged="SuzDegis" KeyDown="SuzTus" VerticalContentAlignment="Center" Padding="30,0,8,0" ToolTip="Yazdıkça bu klasörü süzer; Enter alt klasörlerde arar (* ve ? kullanılabilir). Ctrl+F"/>
+          <TextBlock Text="&#xE721;" FontFamily="{StaticResource Simge}" FontSize="13" Foreground="{StaticResource Soluk}" Margin="11,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
+          <TextBlock x:Name="SuzIpucu" Text="Süz  ·  Enter: alt klasörlerde ara" Foreground="{StaticResource Soluk}" FontSize="12" Margin="33,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+        </Grid>
+        <!-- yol: tıklanabilir parçalar; boş yere tıklayınca ya da Ctrl+L ile yazılabilir -->
+        <Grid Margin="6,0,0,0">
+          <Border x:Name="KirintiKutu" Background="#10FFFFFF" BorderBrush="{StaticResource Cizgi}" BorderThickness="1" CornerRadius="8" MouseLeftButtonDown="AdresDuzenle" Cursor="IBeam" ToolTip="Yolu yazmak için tıkla (Ctrl+L). Ağ: \\bilgisayar\paylaşım  ·  FTP: ftp://sunucu">
+            <ScrollViewer x:Name="KirintiKaydir" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalAlignment="Left">
+              <ItemsControl x:Name="Kirintilar" Margin="5,0" Focusable="False">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                      <Button x:Name="d" Style="{StaticResource Yazili}" Content="{Binding Ad}" Click="KirintiTikla" Height="24" Padding="7,0" Margin="0" Cursor="Hand" Foreground="{StaticResource Soluk}"/>
+                      <TextBlock Text="&#xE76C;" FontFamily="{StaticResource Simge}" FontSize="8" Foreground="{StaticResource Soluk}" Margin="2,1,2,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <DataTemplate.Triggers>
+                      <!-- bulunulan klasör kalın -->
+                      <DataTrigger Binding="{Binding Kalin}" Value="True"><Setter TargetName="d" Property="FontWeight" Value="SemiBold"/><Setter TargetName="d" Property="Foreground" Value="{StaticResource Yazi}"/></DataTrigger>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Border>
+          <TextBox x:Name="Adres" Visibility="Collapsed" KeyDown="AdresTus" LostKeyboardFocus="AdresBitti" VerticalContentAlignment="Center"/>
+        </Grid>
+      </DockPanel>
+
+      <Grid Grid.Row="2">
+        <Grid.ColumnDefinitions><ColumnDefinition x:Name="YanSutun" Width="214"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <!-- yan panel: yerler, hızlı erişim, sürücüler (doluluk çubuğuyla), sık kullanılanlar; altta ayarlar -->
+        <DockPanel Margin="0,0,8,0">
+          <StackPanel DockPanel.Dock="Bottom">
+            <Border Height="1" Margin="2,6,2,6" Background="{StaticResource Cizgi}"/>
+            <Button Style="{StaticResource Yazili}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="34" Margin="0" Click="AyarTikla" ToolTip="Win Bar Desktop ayarları">
+              <DockPanel Width="188">
+                <TextBlock Text="&#xE713;" FontFamily="{StaticResource Simge}" FontSize="14" Width="24" VerticalAlignment="Center"/>
+                <TextBlock Text="Ayarlar" VerticalAlignment="Center"/>
+              </DockPanel>
+            </Button>
           </StackPanel>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
-    <Border Grid.Row="1" Grid.RowSpan="2" HorizontalAlignment="Right" Width="1" Background="{StaticResource Cizgi}" IsHitTestVisible="False"/>
-    <!-- bölmeler + önizleme -->
-    <Grid Grid.Row="2" Grid.Column="1" Margin="8,0,0,0">
-      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="IkinciSutun" Width="0"/><ColumnDefinition x:Name="OnizSutun" Width="0"/></Grid.ColumnDefinitions>
-      <ListView x:Name="L1" SelectionMode="Extended" AllowDrop="True" Drop="Birak" MouseDoubleClick="CiftTik" GotKeyboardFocus="BolmeOdak" SelectionChanged="SecimDegisti" TextSearch.TextPath="Ad"
-                ContextMenuOpening="ListeMenu" PreviewMouseLeftButtonDown="SurukBas" PreviewMouseMove="Suruk" GridViewColumnHeader.Click="BaslikTikla" VirtualizingPanel.IsVirtualizing="True">
-        <ListView.ContextMenu><ContextMenu BorderBrush="#40FFFFFF" BorderThickness="1"/></ListView.ContextMenu>
-      </ListView>
-      <ListView x:Name="L2" Grid.Column="1" Margin="8,0,0,0" SelectionMode="Extended" AllowDrop="True" Drop="Birak" MouseDoubleClick="CiftTik" GotKeyboardFocus="BolmeOdak" SelectionChanged="SecimDegisti" TextSearch.TextPath="Ad"
-                ContextMenuOpening="ListeMenu" PreviewMouseLeftButtonDown="SurukBas" PreviewMouseMove="Suruk" GridViewColumnHeader.Click="BaslikTikla" VirtualizingPanel.IsVirtualizing="True">
-        <ListView.ContextMenu><ContextMenu BorderBrush="#40FFFFFF" BorderThickness="1"/></ListView.ContextMenu>
-      </ListView>
-      <Border Grid.Column="1" HorizontalAlignment="Left" Width="1" Margin="3,0,0,0" Background="{StaticResource Cizgi}" IsHitTestVisible="False"/>
-      <Border Grid.Column="2" Margin="8,0,0,0" Background="#10FFFFFF" BorderBrush="{StaticResource Cizgi}" BorderThickness="1" CornerRadius="8" Padding="12">
-        <DockPanel>
-          <TextBlock x:Name="OnizBilgi" DockPanel.Dock="Bottom" FontSize="12" Opacity=".85" TextWrapping="Wrap" Margin="0,10,0,0"/>
-          <Grid>
-            <Image x:Name="OnizResim" RenderOptions.BitmapScalingMode="HighQuality" StretchDirection="DownOnly"/>
-            <TextBox x:Name="OnizMetin" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"/>
-            <DockPanel x:Name="OnizMedya" Visibility="Collapsed">
-              <Button x:Name="OynatDugme" DockPanel.Dock="Bottom" Style="{StaticResource Arac}" Width="54" Margin="0,8,0,0" HorizontalAlignment="Center" Content="&#xE768;" Click="OynatTikla" ToolTip="Oynat / duraklat"/>
-              <Grid>
-                <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource Simge}" FontSize="64" Opacity=".25" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                <MediaElement x:Name="Medya" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" MediaEnded="MedyaBitti"/>
-              </Grid>
-            </DockPanel>
-          </Grid>
+          <ListBox x:Name="Yerler" SelectionChanged="YerSecildi" ItemContainerStyle="{StaticResource YerOge}" BorderThickness="0" Background="Transparent" Padding="0" AllowDrop="True" Drop="YerBirak"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <!-- grubun ilk öğesinde: küçük başlık ve yanında ince çizgi -->
+                  <DockPanel Margin="10,14,2,6" IsHitTestVisible="False" Visibility="{Binding BaslikVar, Converter={StaticResource Gor}}">
+                    <TextBlock Text="{Binding Baslik}" FontSize="11" Foreground="{StaticResource Soluk}"/>
+                    <Border Height="1" Margin="10,2,0,0" VerticalAlignment="Center" Background="{StaticResource Cizgi}"/>
+                  </DockPanel>
+                  <Border x:Name="hap" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="8" Padding="9,6,9,6" ToolTip="{Binding Ipucu}" ContextMenuOpening="YerMenu">
+                    <Border.ContextMenu><ContextMenu BorderBrush="#40FFFFFF" BorderThickness="1"/></Border.ContextMenu>
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Left" Text="{Binding Glif}" FontFamily="{StaticResource Simge}" FontSize="14" Width="25" VerticalAlignment="Center"/>
+                      <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Ad}" TextTrimming="CharacterEllipsis"/>
+                        <!-- sürücü: doluluk çubuğu (dolmak üzereyse kırmızı) ve boş alan -->
+                        <Grid Height="3" Margin="0,5,0,2" Visibility="{Binding DolulukVar, Converter={StaticResource Gor}}">
+                          <Border Background="#26FFFFFF" CornerRadius="1.5"/>
+                          <Border x:Name="dolu" Background="#8AB4F8" CornerRadius="1.5" RenderTransformOrigin="0,0.5">
+                            <Border.RenderTransform><ScaleTransform ScaleX="{Binding Doluluk}"/></Border.RenderTransform>
+                          </Border>
+                        </Grid>
+                        <TextBlock Text="{Binding Alt}" FontSize="10.5" Foreground="{StaticResource Soluk}" Visibility="{Binding AltVar, Converter={StaticResource Gor}}"/>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                  <Trigger SourceName="hap" Property="IsMouseOver" Value="True"><Setter TargetName="hap" Property="Background" Value="{StaticResource Uzeri}"/></Trigger>
+                  <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="hap" Property="Background" Value="{StaticResource Secili}"/>
+                    <Setter TargetName="hap" Property="BorderBrush" Value="{StaticResource SeciliKenar}"/>
+                  </DataTrigger>
+                  <DataTrigger Binding="{Binding Dolu}" Value="True"><Setter TargetName="dolu" Property="Background" Value="#F28B82"/></DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
         </DockPanel>
-      </Border>
+
+        <!-- içerik kartı: komut çubuğu, bölmeler + önizleme, durum çubuğu; aralarında ince çizgiler -->
+        <Border Grid.Column="1" Background="#0CFFFFFF" BorderBrush="{StaticResource Cizgi}" BorderThickness="1" CornerRadius="10">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Border BorderBrush="{StaticResource Cizgi}" BorderThickness="0,0,0,1">
+              <DockPanel Margin="8,6" LastChildFill="False">
+                <ToggleButton x:Name="OnizDugme" DockPanel.Dock="Right" Style="{StaticResource AracSec}" Content="&#xE90D;" Click="OnizDegis" ToolTip="Önizleme bölmesi (Alt+P)"/>
+                <ToggleButton x:Name="CiftDugme" DockPanel.Dock="Right" Style="{StaticResource AracSec}" Content="&#xE89A;" Click="CiftDegis" ToolTip="Çift bölme (F6)"/>
+                <Border DockPanel.Dock="Right" Width="1" Margin="6,7" Background="{StaticResource Cizgi}"/>
+                <ToggleButton x:Name="KaroDugme" DockPanel.Dock="Right" Style="{StaticResource AracSec}" Content="&#xE80A;" Click="KaroDegis" ToolTip="Karo görünümü: küçük resimler (Ctrl+Shift+2)"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Arac}" Content="&#xE8CB;" Click="SiraTikla" ToolTip="Sırala"/>
+                <ToggleButton x:Name="GizliDugme" DockPanel.Dock="Right" Style="{StaticResource AracSec}" Content="&#xE7B3;" Click="YenileTikla" ToolTip="Gizli dosyaları göster (Ctrl+H)"/>
+                <Button Style="{StaticResource Yazili}" Padding="9,0,8,0" Click="YeniTikla" ToolTip="Yeni klasör ya da dosya">
+                  <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xECC8;" FontFamily="{StaticResource Simge}" FontSize="14" VerticalAlignment="Center"/>
+                    <TextBlock Text="Yeni" Margin="8,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Simge}" FontSize="8" Foreground="{StaticResource Soluk}" Margin="0,2,0,0" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Border Width="1" Margin="6,7" Background="{StaticResource Cizgi}"/>
+                <StackPanel x:Name="Komutlar" Orientation="Horizontal">
+                  <Button Style="{StaticResource Arac}" Content="&#xE8C6;" Tag="kes" Click="KomutTikla" ToolTip="Kes (Ctrl+X)"/>
+                  <Button Style="{StaticResource Arac}" Content="&#xE8C8;" Tag="kopyala" Click="KomutTikla" ToolTip="Kopyala (Ctrl+C)"/>
+                  <Button Style="{StaticResource Arac}" Content="&#xE77F;" Tag="yapistir" Click="KomutTikla" ToolTip="Yapıştır (Ctrl+V)"/>
+                  <Button Style="{StaticResource Arac}" Content="&#xE8AC;" Tag="adlandir" Click="KomutTikla" ToolTip="Yeniden adlandır (F2)"/>
+                  <Button Style="{StaticResource Arac}" Content="&#xE74D;" Tag="sil" Click="KomutTikla" ToolTip="Sil: geri dönüşüm kutusuna (Del)"/>
+                  <Button Style="{StaticResource Arac}" Content="&#xE946;" Tag="ozellik" Click="KomutTikla" ToolTip="Özellikler (Alt+Enter)"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+            <Grid Grid.Row="1">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="IkinciSutun" Width="0"/><ColumnDefinition x:Name="OnizSutun" Width="0"/></Grid.ColumnDefinitions>
+              <ListView x:Name="L1" Margin="6,2,6,4" Background="Transparent" BorderThickness="0" Padding="0" SelectionMode="Extended" AllowDrop="True" Drop="Birak" MouseDoubleClick="CiftTik" GotKeyboardFocus="BolmeOdak" SelectionChanged="SecimDegisti" TextSearch.TextPath="Ad"
+                        ContextMenuOpening="ListeMenu" PreviewMouseLeftButtonDown="SurukBas" PreviewMouseMove="Suruk" GridViewColumnHeader.Click="BaslikTikla" VirtualizingPanel.IsVirtualizing="True">
+                <ListView.ContextMenu><ContextMenu BorderBrush="#40FFFFFF" BorderThickness="1"/></ListView.ContextMenu>
+              </ListView>
+              <Border Grid.Column="1" BorderBrush="{StaticResource Cizgi}" BorderThickness="1,0,0,0">
+                <ListView x:Name="L2" Margin="6,2,6,4" Background="Transparent" BorderThickness="0" Padding="0" SelectionMode="Extended" AllowDrop="True" Drop="Birak" MouseDoubleClick="CiftTik" GotKeyboardFocus="BolmeOdak" SelectionChanged="SecimDegisti" TextSearch.TextPath="Ad"
+                          ContextMenuOpening="ListeMenu" PreviewMouseLeftButtonDown="SurukBas" PreviewMouseMove="Suruk" GridViewColumnHeader.Click="BaslikTikla" VirtualizingPanel.IsVirtualizing="True">
+                  <ListView.ContextMenu><ContextMenu BorderBrush="#40FFFFFF" BorderThickness="1"/></ListView.ContextMenu>
+                </ListView>
+              </Border>
+              <!-- önizleme: üstte görüntü, altında ad ve ayrıntı satırları -->
+              <Border Grid.Column="2" BorderBrush="{StaticResource Cizgi}" BorderThickness="1,0,0,0" Padding="14,14,14,10">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <TextBlock x:Name="OnizAd" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <ItemsControl x:Name="OnizBilgi" Margin="0,8,0,0" Focusable="False">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Grid Margin="0,3">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Key}" FontSize="12" Foreground="{StaticResource Soluk}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" TextWrapping="Wrap"/>
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                  <Border Background="#2A000000" BorderBrush="{StaticResource Cizgi}" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <Grid>
+                      <Image x:Name="OnizResim" RenderOptions.BitmapScalingMode="HighQuality" StretchDirection="DownOnly"/>
+                      <TextBox x:Name="OnizMetin" IsReadOnly="True" Background="Transparent" BorderThickness="0" FontFamily="Cascadia Mono, Consolas" FontSize="12" TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"/>
+                      <DockPanel x:Name="OnizMedya" Visibility="Collapsed">
+                        <Button x:Name="OynatDugme" DockPanel.Dock="Bottom" Style="{StaticResource Arac}" Width="54" Margin="0,8,0,0" HorizontalAlignment="Center" Content="&#xE768;" Click="OynatTikla" ToolTip="Oynat / duraklat"/>
+                        <Grid>
+                          <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource Simge}" FontSize="64" Opacity=".25" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <MediaElement x:Name="Medya" LoadedBehavior="Manual" UnloadedBehavior="Close" ScrubbingEnabled="True" MediaEnded="MedyaBitti"/>
+                        </Grid>
+                      </DockPanel>
+                    </Grid>
+                  </Border>
+                </DockPanel>
+              </Border>
+            </Grid>
+            <Border Grid.Row="2" BorderBrush="{StaticResource Cizgi}" BorderThickness="0,1,0,0">
+              <TextBlock x:Name="Durum" FontSize="12" Foreground="{StaticResource Soluk}" Margin="14,7,14,8" TextTrimming="CharacterEllipsis"/>
+            </Border>
+          </Grid>
+        </Border>
+      </Grid>
     </Grid>
-    <Border Grid.Row="3" Grid.ColumnSpan="2" Margin="0,8,0,0" BorderBrush="{StaticResource Cizgi}" BorderThickness="0,1,0,0">
-      <TextBlock x:Name="Durum" FontSize="12" Opacity=".7" Margin="4,6,0,0" TextTrimming="CharacterEllipsis"/>
-    </Border>
   </Grid>
 </Window>

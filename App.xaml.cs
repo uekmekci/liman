@@ -64,7 +64,7 @@ public partial class App : Application
             if (yol != null && yol.EndsWith('"')) yol = yol.TrimEnd('"') + "\\"; // "C:\" kabukta C:" diye gelir
             if (!e.Args.Contains("--tek") && Sistem.DosyaIlet(yol ?? "")) Environment.Exit(0);
             Dosya.Ac(yol);
-            if (e.Args.Contains("--sec") || e.Args.Contains("--son")) Dosya.TaniSec(e.Args.Contains("--menu"), e.Args.Contains("--son")); // tanı
+            if (e.Args.Contains("--sec") || e.Args.Contains("--son")) Dosya.TaniSec(e.Args.Contains("--menu"), e.Args.Contains("--son"), e.Args.Contains("--kapla"), e.Args.Contains("--cift")); // tanı
             if (Array.IndexOf(e.Args, "--islem") is >= 0 and var ii) Dosya.TaniIslem(e.Args.ElementAtOrDefault(ii + 1)); // tanı
             Windows[0].Closed += (_, _) => Shutdown();
             return;
