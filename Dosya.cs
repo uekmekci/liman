@@ -106,11 +106,12 @@ public partial class Dosya : Window
         new Dosya(yol).Show();
     }
 
-    public static async void TaniSec()
+    public static async void TaniSec(bool menu)
     {
         await Task.Delay(1500);
         var l = aciklar[^1].L1;
         l.SelectedItem = l.Items.Cast<Oge>().FirstOrDefault(o => !o.Klasor);
+        if (menu) { await Task.Delay(500); aciklar[^1].WindowsMenu(false); } // tanı: Windows menüsünü fare konumunda açar
     }
 
     readonly Bolme ikinci = new();
@@ -358,11 +359,11 @@ public partial class Dosya : Window
         if (hata != null) Durum.Text = hata;
     }
 
-    static Oge OgeYap(FileSystemInfo f, string? ad = null)
+    static Oge OgeYap(FileSystemInfo f, string? ad = null, string? tur = null)
     {
         bool k = (f.Attributes & FileAttributes.Directory) != 0;
         string uz = k ? "" : f.Extension.TrimStart('.').ToUpperInvariant();
-        return new Oge { Yol = f.FullName, Ad = ad ?? f.Name, Klasor = k, Tarih = f.LastWriteTime, Boyut = k ? -1 : ((FileInfo)f).Length, Tur = k ? "Klasör" : uz == "" ? "Dosya" : uz + " dosyası" };
+        return new Oge { Yol = f.FullName, Ad = ad ?? f.Name, Klasor = k, Tarih = f.LastWriteTime, Boyut = k ? -1 : ((FileInfo)f).Length, Tur = tur ?? (k ? "Klasör" : uz == "" ? "Dosya" : uz + " dosyası") };
     }
 
     static List<Oge> Oku(string yol, bool gizli)
@@ -462,6 +463,37 @@ public partial class Dosya : Window
 
     void SuzTus(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { Ara(aktif, Suz.Text.Trim()); e.Handled = true; } }
 
+    void IcerikDegis(object s, RoutedEventArgs e)
+    {
+        SuzIpucu.Text = IcerikDugme.IsChecked == true ? "Enter: dosya içeriğinde ara" : "Süz  ·  Enter: alt klasörlerde ara";
+        Suz.Focus();
+    }
+
+    const long IcerikSiniri = 20 * 1024 * 1024; // daha büyük dosyalar içerik aramasında atlanır
+
+    /// Metin dosyasında terimi arar (büyük-küçük harf ayırmaz); bulursa "satır no: satır", ikili dosyada ya da bulunamazsa null.
+    public static string? IcerikteBul(string yol, string terim)
+    {
+        try
+        {
+            using var akis = new FileStream(yol, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var bas = new byte[4096];
+            int n = akis.Read(bas, 0, bas.Length);
+            bool utf16 = n >= 2 && (bas[0] == 0xFF && bas[1] == 0xFE || bas[0] == 0xFE && bas[1] == 0xFF);
+            if (!utf16 && Array.IndexOf(bas, (byte)0, 0, n) >= 0) return null; // ikili dosya
+            akis.Position = 0;
+            using var okur = new StreamReader(akis, true);
+            for (int no = 1; okur.ReadLine() is { } satir; no++)
+                if (satir.Contains(terim, StringComparison.CurrentCultureIgnoreCase))
+                {
+                    satir = satir.Trim();
+                    return $"{no}: {(satir.Length > 90 ? satir[..90] + "\u2026" : satir)}";
+                }
+        }
+        catch { } // kilitli / erişilemeyen dosya
+        return null;
+    }
+
     /// Etkin klasörün altındaki her şeyde adı arar; sonuçlar göreli yolla listelenir.
     async void Ara(ListView l, string terim)
     {
@@ -472,14 +504,25 @@ public partial class Dosya : Window
         b.Aranan = terim;
         Durum.Text = "Alt klasörlerde aranıyor\u2026";
         string kok = b.Yol, desen = terim.Contains('*') || terim.Contains('?') ? terim : "*" + terim + "*";
-        bool gizli = GizliDugme.IsChecked == true;
+        bool gizli = GizliDugme.IsChecked == true, icerik = IcerikDugme.IsChecked == true;
+        if (icerik) Durum.Text = "Dosya içeriklerinde aranıyor\u2026";
         var sonuc = await Task.Run(() =>
         {
             var bulunan = new List<Oge>();
             var secenek = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = gizli ? 0 : FileAttributes.Hidden | FileAttributes.System };
             try
             {
-                foreach (var f in new DirectoryInfo(kok).EnumerateFileSystemInfos(desen, secenek))
+                if (icerik)
+                {
+                    int taranan = 0;
+                    foreach (var f in new DirectoryInfo(kok).EnumerateFiles("*", secenek))
+                    {
+                        if (iptal.IsCancellationRequested || bulunan.Count >= AramaSiniri) break;
+                        if (++taranan % 200 == 0) { int t = taranan, bl = bulunan.Count; Dispatcher.BeginInvoke(() => { if (b.Ara == iptal && B(aktif) == b) Durum.Text = $"Dosya içeriklerinde aranıyor\u2026 {t} dosya tarandı, {bl} bulundu  ·  Esc: durdur"; }); }
+                        if (f.Length <= IcerikSiniri && IcerikteBul(f.FullName, terim) is { } satir) bulunan.Add(OgeYap(f, Path.GetRelativePath(kok, f.FullName), satir));
+                    }
+                }
+                else foreach (var f in new DirectoryInfo(kok).EnumerateFileSystemInfos(desen, secenek))
                 {
                     if (iptal.IsCancellationRequested || bulunan.Count >= AramaSiniri) break;
                     bulunan.Add(OgeYap(f, Path.GetRelativePath(kok, f.FullName)));
@@ -607,10 +650,20 @@ public partial class Dosya : Window
         return m;
     }
 
+    /// Windows'un kendi sağ tık menüsü: seçili öğeler için, seçim yoksa klasörün boş alan menüsü.
+    void WindowsMenu(bool genis)
+    {
+        var sec = Secili;
+        var b = B(aktif);
+        if (sec.Count == 0 && (Kokte || b.Aranan != null)) return;
+        if (KabukMenu.Goster(this, sec.Select(o => o.Yol).ToList(), b.Yol, genis) == "rename") YenidenAdlandir();
+    }
+
     void ListeMenu(object s, ContextMenuEventArgs e)
     {
         var l = (ListView)s;
         Odakla(l, false);
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { e.Handled = true; Dispatcher.BeginInvoke(() => WindowsMenu(true)); return; } // Shift+sağ tık: doğrudan Windows menüsü
         var m = l.ContextMenu!.Items;
         m.Clear();
         var sec = Secili;
@@ -678,6 +731,11 @@ public partial class Dosya : Window
             m.Add(MenuOge("Tümünü seç", l.SelectAll, "Ctrl+A"));
         }
         else m.Add(MenuOge("Seçimi ters çevir", SecimiCevir, "Ctrl+I"));
+        if (sec.Count > 0 || !kok && b.Aranan == null)
+        {
+            m.Add(new Separator());
+            m.Add(MenuOge("Windows menüsü\u2026", () => Dispatcher.BeginInvoke(() => WindowsMenu(false), System.Windows.Threading.DispatcherPriority.Background), "Shift+sağ tık"));
+        }
         if (m.Count == 0) e.Handled = true;
     }
 

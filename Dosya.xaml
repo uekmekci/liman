@@ -50,6 +50,7 @@
       <ToggleButton x:Name="OnizDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE8FF;" Click="OnizDegis" ToolTip="Önizleme bölmesi (Alt+P)"/>
       <ToggleButton x:Name="KaroDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE80A;" Click="KaroDegis" ToolTip="Karo görünümü: küçük resimler (Ctrl+Shift+2)"/>
       <Button DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE8F4;" Click="YeniKlasorTikla" ToolTip="Yeni klasör (Ctrl+Shift+N)"/>
+      <ToggleButton x:Name="IcerikDugme" DockPanel.Dock="Right" Style="{StaticResource Arac}" Margin="4,0,0,0" Content="&#xE8A5;" Click="IcerikDegis" ToolTip="Dosya içeriğinde ara: açıkken Enter, alt klasörlerdeki dosyaların içinde arar"/>
       <Grid DockPanel.Dock="Right" Width="230" Margin="8,0,0,0">
         <TextBox x:Name="Suz" TextChanged="SuzDegis" KeyDown="SuzTus" VerticalContentAlignment="Center" ToolTip="Yazdıkça bu klasörü süzer; Enter alt klasörlerde arar (* ve ? kullanılabilir). Ctrl+F"/>
         <TextBlock x:Name="SuzIpucu" Text="Süz  ·  Enter: alt klasörlerde ara" Opacity=".45" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>

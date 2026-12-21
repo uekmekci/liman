@@ -25,7 +25,7 @@ Win Bar Desktop is a desktop shell layer for Windows 10/11: a dock that replaces
 - **Dock** – pinned and running apps (drag to reorder, right-click to pin; control-center shortcuts can be pinned too), now-playing card, battery / RAM / CPU ring. Bottom, top, left or right; glass, fully transparent or blurred.
 - **Dock folders** – put pinned apps into a folder on the dock (right-click an icon, or drop it onto a folder); click the folder to open it.
 - **Settings window** – every option in one place (right-click the dock → Ayarlar): colour, transparency, dock style and position, gauge, clock, weather city, start with Windows.
-- **File manager** – own explorer with tabs, dual pane (F6), preview pane (images, text, audio/video, PDF thumbnails), thumbnail view, search in subfolders, favourites, instant filter, drag & drop, zip, batch rename; can replace Windows Explorer for opening folders (Settings, off by default).
+- **File manager** – own explorer with tabs, dual pane (F6), preview pane (images, text, audio/video, PDF thumbnails), thumbnail view, search in subfolders by name or file content, full Windows context menu (shell extensions), favourites, instant filter, drag & drop, zip, batch rename; can replace Windows Explorer for opening folders (Settings, off by default).
 - **Clock designs** – thin, bold, with seconds, analog, stacked, seconds ring (Settings → Saat).
 
   ![Clock designs](docs/clocks.png)

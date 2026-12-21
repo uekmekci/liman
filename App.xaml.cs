@@ -60,7 +60,7 @@ public partial class App : Application
             if (yol != null && yol.EndsWith('"')) yol = yol.TrimEnd('"') + "\\"; // "C:\" kabukta C:" diye gelir
             if (!e.Args.Contains("--tek") && Sistem.DosyaIlet(yol ?? "")) Environment.Exit(0);
             Dosya.Ac(yol);
-            if (e.Args.Contains("--sec")) Dosya.TaniSec(); // tanı: önizlemeyi görmek için ilk dosyayı seçer
+            if (e.Args.Contains("--sec")) Dosya.TaniSec(e.Args.Contains("--menu")); // tanı: önizlemeyi görmek için ilk dosyayı seçer
             Windows[0].Closed += (_, _) => Shutdown();
             return;
         }
@@ -249,6 +249,19 @@ public partial class App : Application
         z.Start();
     }
 
+    // İçerikte arama: metinde satır numarasıyla bulur (harf büyüklüğü fark etmez), ikili dosyayı atlar.
+    static bool IcerikSinamasi()
+    {
+        string m = System.IO.Path.GetTempFileName(), ik = System.IO.Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllText(m, "alfa\nBeta gamma\n");
+            System.IO.File.WriteAllBytes(ik, new byte[] { 1, 0, (byte)'g', (byte)'a', (byte)'m', (byte)'m', (byte)'a' });
+            return Dosya.IcerikteBul(m, "GAMMA") == "2: Beta gamma" && Dosya.IcerikteBul(m, "delta") == null && Dosya.IcerikteBul(ik, "gamma") == null;
+        }
+        finally { System.IO.File.Delete(m); System.IO.File.Delete(ik); }
+    }
+
     // Bar klasörü: satırlardan çöz → yaz aynı çıkmalı; boş klasör satırı atılmalı.
     static bool KlasorSinamasi()
     {
@@ -290,6 +303,7 @@ public partial class App : Application
             && Sistem.EnCok(true).Count == 0 && Sistem.EnCok(true).All(x => x.Deger is >= 0 and <= 100)
             && string.Join("|", Dosya.TopluAd("Tatil #", new[] { @"C:\a\x.JPG", @"C:\a\y.png", @"C:\a\k" }, new[] { false, false, true })) == "Tatil 01.JPG|Tatil 02.png|Tatil 03"
             && Dosya.TopluAd("Ad", new[] { "a.txt" }, new[] { false })[0] == "Ad 01.txt"
+            && IcerikSinamasi()
             && KlasorSinamasi()
             && Hesap.Hesapla("2+") == null && Hesap.Hesapla("1÷0") == null && Hesap.Hesapla("") == null && Hesap.Bicimle(1234567.5m) == "1.234.567,5"
             && HavaVeri.Metin(61) == "Yağmurlu" && HavaVeri.Metin(0) == "Açık";
