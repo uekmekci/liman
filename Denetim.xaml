@@ -39,28 +39,6 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <Style x:Key="Secenek" TargetType="RadioButton">
-      <Setter Property="Foreground" Value="White"/>
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Focusable" Value="False"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="b" CornerRadius="12" Padding="0,5" Margin="3,0" Background="#18FFFFFF">
-              <ContentPresenter HorizontalAlignment="Center"/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="b" Property="Background" Value="White"/>
-                <Setter Property="Foreground" Value="#1C2430"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
     <Style x:Key="Yuvarlak" TargetType="Button">
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -273,6 +251,7 @@
           </ItemsControl>
         </DockPanel>
       </Border>
+      <Button Style="{StaticResource Dugme}" Click="TumAyarlar" Content="Tüm ayarlar…" Foreground="White" FontSize="12" Padding="10,7" Margin="0,8,0,0" HorizontalAlignment="Right"/>
     </StackPanel>
   </Border>
 </Window>

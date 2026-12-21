@@ -431,7 +431,12 @@ public partial class Rihtim : Window
             m.Click += (_, _) => is_();
             b.ContextMenu.Items.Add(m);
         }
-        if (Uygulamalar.KlasorMu(u)) { Ekle("Klasörü dağıt", () => Uygulamalar.KlasordenCikar(u, null)); return; }
+        if (Uygulamalar.KlasorMu(u))
+        {
+            Ekle("Ad ver\u2026", () => { if (Ayarlar.Sor("Klasör adı", u.Ad) is { } ad) Uygulamalar.KlasorAd(u.Yol, ad); });
+            Ekle("Klasörü dağıt", () => Uygulamalar.KlasordenCikar(u, null));
+            return;
+        }
         Ekle(Uygulamalar.Sabitli(u) ? "Sabitlemeyi kaldır" : "Bara sabitle", () => Uygulamalar.SabitDegistir(u));
         foreach (var k in sabit.Where(Uygulamalar.KlasorMu).ToList()) Ekle($"\u201C{k.Ad}\u201D klasörüne taşı", () => Uygulamalar.KlasoreEkle(u, k));
         Ekle("Yeni klasöre koy", () => Uygulamalar.KlasoreEkle(u, null));
@@ -505,6 +510,7 @@ public partial class Rihtim : Window
     void Yerles()
     {
         var a = SystemParameters.WorkArea; // görev çubuğu gizlenince tüm ekran olur
+        (Sigdir.MaxWidth, Sigdir.MaxHeight) = (a.Width - 60, a.Height - 60);
         double x = a.Left + (a.Width - ActualWidth) / 2, y = a.Top + (a.Height - ActualHeight) / 2;
         (Left, Top) = Tema.Konum switch
         {
@@ -553,6 +559,7 @@ public partial class Rihtim : Window
     void AcilisDegis(object s, RoutedEventArgs e) { try { Sistem.Acilista = !Sistem.Acilista; } catch { } }
 
     void CubukDegis(object s, RoutedEventArgs e) => ((App)Application.Current).CubukDegis();
+    void AyarAc(object s, RoutedEventArgs e) => Ayarlar.Ac();
 
     void Baslat(object s, RoutedEventArgs e)
     {
@@ -983,6 +990,7 @@ public partial class Denetim : Window
         Hide(); // bar yer değiştirdi; panel eski yerde asılı kalmasın
     }
 
+    void TumAyarlar(object s, RoutedEventArgs e) { Hide(); Ayarlar.Ac(); }
     void RenkSec(object s, RoutedEventArgs e) { Tema.Renk = (string)((FrameworkElement)s).DataContext; Tema.Uygula(); }
     void Komut(object s, RoutedEventArgs e) => Medya.Komut(int.Parse((string)((FrameworkElement)s).Tag));
 

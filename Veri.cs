@@ -215,6 +215,15 @@ static class Uygulamalar
         KlasorYenile(klasor.Yol);
     }
 
+    public static void KlasorAd(string yol, string ad)
+    {
+        int i = Sabit.FindIndex(x => x.Yol == yol);
+        if (i < 0) return;
+        Sabit[i] = Sabit[i] with { Ad = ad.Replace("|", " ") }; // "|" dosyada ayraç
+        Yaz(Sabit);
+        SabitDegisti?.Invoke();
+    }
+
     static void KlasorYenile(string yol)
     {
         int i = Sabit.FindIndex(x => x.Yol == yol);
@@ -435,6 +444,17 @@ static class HavaVeri
     public static int Kod;
     public static (int Saat, double Derece)[] Saatlik = [];
     public static List<(DateTime Gun, int Kod, double Min, double Max, int Yagis)> Gunler = new();
+
+    static string SehirDosya => Path.Combine(Sistem.Klasor, "sehir.txt");
+    /// Elle yazılmış şehir; boşsa konum servisi kullanılıyor.
+    public static string SehirAyari { get { try { return File.ReadAllText(SehirDosya).Trim(); } catch { return ""; } } }
+
+    public static Task SehirAyarla(string ad)
+    {
+        try { if (ad == "") File.Delete(SehirDosya); else File.WriteAllText(SehirDosya, ad); } catch { }
+        konum = null; // yeniden çöz
+        return Yenile();
+    }
 
     public static async Task Yenile()
     {

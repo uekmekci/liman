@@ -28,6 +28,28 @@
       <Setter Property="Height" Value="32"/>
       <Setter Property="FontSize" Value="14"/>
     </Style>
+    <Style x:Key="Secenek" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="b" CornerRadius="12" Padding="0,5" Margin="3,0" Background="#18FFFFFF">
+              <ContentPresenter HorizontalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="b" Property="Background" Value="White"/>
+                <Setter Property="Foreground" Value="#1C2430"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <BooleanToVisibilityConverter x:Key="Gor"/>
     <Style TargetType="ToolTip">
       <Setter Property="Foreground" Value="White"/>

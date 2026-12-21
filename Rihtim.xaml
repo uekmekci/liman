@@ -12,11 +12,14 @@
   <Border x:Name="Govde" AllowDrop="True" Drop="BarBirak" Background="{DynamicResource BarZemin}" BorderBrush="{DynamicResource BarKenar}" BorderThickness="1" CornerRadius="24" Padding="8">
     <Border.ContextMenu>
       <ContextMenu>
+        <MenuItem Header="Ayarlar…" Click="AyarAc"/>
         <MenuItem x:Name="CubukOge" Click="CubukDegis"/>
         <MenuItem x:Name="AcilisOge" Click="AcilisDegis"/>
         <MenuItem Header="Çıkış" Click="Cikis"/>
       </ContextMenu>
     </Border.ContextMenu>
+    <!-- bar ekrana sığmayınca simgeler küçülür -->
+    <Viewbox x:Name="Sigdir" StretchDirection="DownOnly">
     <StackPanel x:Name="Ana" Orientation="Horizontal">
       <Border Style="{StaticResource Kart}">
         <Button Style="{StaticResource Dugme}" Click="Baslat" Width="50" FontFamily="{StaticResource Simge}" FontSize="20" Content="&#xF0E2;" ToolTip="Uygulamalar"/>
@@ -111,5 +114,6 @@
       </Border>
     </Popup>
     </StackPanel>
+    </Viewbox>
   </Border>
 </Window>
