@@ -117,6 +117,39 @@ public partial class App : Application
         }
         if (Array.IndexOf(e.Args, "--gezgin") is >= 0 and var gi) { Sistem.GezginYerine = e.Args.ElementAtOrDefault(gi + 1) == "1"; Console.WriteLine("gezgin=" + Sistem.GezginYerine); Environment.Exit(0); } // tanı / elle aç-kapa
         if (e.Args.Contains("--acilis")) { Console.WriteLine("acilis=" + Sistem.AcilisOnar()); Environment.Exit(0); }
+        if (Array.IndexOf(e.Args, "--bar-goruntu") is >= 0 and var bi)
+        {
+            // Tanı: barı ekrana açmadan bar-tani.png'ye çizer. İsteğe bağlı: konum (0-3) ve bar kipi (0-2); "medya" örnek parça kartını da gösterir.
+            Tema.Yukle();
+            if (int.TryParse(e.Args.ElementAtOrDefault(bi + 1), out int konum)) Tema.Konum = konum;
+            if (int.TryParse(e.Args.ElementAtOrDefault(bi + 2), out int kip)) { Tema.Bar = kip; Tema.Uygula(false); }
+            var bar = new Rihtim();
+            bar.Duzenle();
+            bar.Guncelle();
+            // İçerik pencereden ayrılıp duvar kâğıdı yerine geçen bir zeminin üstünde çizilir (gösterilmeyen pencere kendi boyutunu dayatmasın).
+            var ic = (FrameworkElement)bar.Content;
+            bar.Content = null;
+            System.Windows.Documents.TextElement.SetForeground(ic, bar.Foreground); System.Windows.Documents.TextElement.SetFontFamily(ic, bar.FontFamily); // pencereden miras kalanlar
+            var kutu = new System.Windows.Controls.Border { Child = ic, Padding = new Thickness(40), Background = new LinearGradientBrush(Color.FromRgb(0x4A, 0x2A, 0x5E), Color.FromRgb(0xD9, 0x7A, 0x4A), 20) };
+            for (int tur = 0; tur < 3; tur++) // sonraki turlar: bağlamalar çözülsün, halka ölçülen boyuta göre çizilsin
+            {
+                kutu.InvalidateMeasure();
+                kutu.Measure(new Size(4000, 4000)); kutu.Arrange(new Rect(kutu.DesiredSize));
+                bar.Guncelle();
+                if (e.Args.Contains("medya"))
+                {
+                    (bar.MedyaKutu.Visibility, bar.SureKutu.Visibility, bar.Ilerleme.Width) = (Visibility.Visible, Visibility.Visible, 40);
+                    (bar.Baslik.Text, bar.Sanatci.Text, bar.Gecen.Text, bar.Toplam.Text, bar.Oynat.Content) = ("Örnek parça adı", "Sanatçı", "1:03", "3:20", "\uE769");
+                }
+                Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            }
+            kutu.Measure(new Size(4000, 4000)); kutu.Arrange(new Rect(kutu.DesiredSize));
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)kutu.ActualWidth * 2, (int)kutu.ActualHeight * 2, 192, 192, PixelFormats.Pbgra32);
+            bmp.Render(kutu);
+            Yakala.Yaz(bmp, System.IO.Path.Combine(Sistem.Klasor, "bar-tani.png"));
+            Console.WriteLine($"bar {ic.ActualWidth:0} x {ic.ActualHeight:0}");
+            Environment.Exit(0);
+        }
         if (e.Args.Contains("--saat"))
         {
             // Tanı: bütün saat tasarımlarını yan yana saat-tani.png'ye çizer (ekrana bir şey açmaz).

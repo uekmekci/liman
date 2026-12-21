@@ -88,7 +88,7 @@
       </Setter>
     </Style>
   </Window.Resources>
-  <Border x:Name="Govde" Background="{DynamicResource ZeminKoyu}" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="24" Padding="14">
+  <Border x:Name="Govde" Background="{DynamicResource ZeminKoyu}" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
     <StackPanel>
       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -121,7 +121,7 @@
       </Grid>
       <!-- Wi-Fi ya da Bluetooth okuna basınca panelin yanında açılan liste: ağlar / eşleşmiş cihazlar -->
       <Popup x:Name="Ek" PlacementTarget="{Binding ElementName=Govde}" Placement="Left" HorizontalOffset="-8" AllowsTransparency="True" StaysOpen="True">
-      <Border Width="290" Background="{DynamicResource ZeminKoyu}" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="24" Padding="14,12" TextElement.Foreground="White">
+      <Border Width="290" Background="{DynamicResource ZeminKoyu}" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14,12" TextElement.Foreground="White">
         <StackPanel>
           <DockPanel>
             <Button DockPanel.Dock="Right" Style="{StaticResource SimgeDugme}" Content="&#xE711;" FontSize="11" Width="26" Height="26" Click="EkKapat" ToolTip="Kapat"/>

@@ -20,7 +20,7 @@
       </Setter>
     </Style>
   </Window.Resources>
-  <Border Background="{DynamicResource ZeminKoyu}" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="24" Padding="20,18">
+  <Border Background="{DynamicResource ZeminKoyu}" BorderBrush="#38FFFFFF" BorderThickness="1" CornerRadius="18" Padding="20,18">
     <DockPanel>
       <Border DockPanel.Dock="Top" Background="#22FFFFFF" CornerRadius="19" Height="38" Padding="14,0">
         <DockPanel>

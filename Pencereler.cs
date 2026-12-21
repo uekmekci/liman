@@ -28,7 +28,7 @@ static class Bicim
 /// Panellerin zemin rengi ve saydamlığı; exe yanındaki tema.txt'de saklanır.
 static class Tema
 {
-    public static readonly string[] Renkler = { "#241F1F", "#3A3A3F", "#14233F", "#4A2A12", "#2E1A47", "#143A2A", "#4A1A33" };
+    public static readonly string[] Renkler = { "#0C0C0E", "#241F1F", "#3A3A3F", "#14233F", "#4A2A12", "#2E1A47", "#143A2A", "#4A1A33" };
     public static string Renk = Renkler[0];
     public static double Saydamlik = .6; // 0 = opak
     public static int Bar; // 0 cam, 1 tam şeffaf, 2 bulanık cam
@@ -75,7 +75,7 @@ static class Tema
         // başlatıcı ve denetim: üstünde yazı var; bulanıklık olmadığı için arkadaki yazı karışmasın diye neredeyse opak
         Application.Current.Resources["ZeminKoyu"] = new SolidColorBrush(Color.FromArgb((byte)Math.Min(255, 205 + a / 3), c.R, c.G, c.B));
         Application.Current.Resources["BarZemin"] = Bar == 1 ? Brushes.Transparent : Application.Current.Resources["Zemin"];
-        Application.Current.Resources["BarKenar"] = Bar == 1 ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x70, 255, 255, 255));
+        Application.Current.Resources["BarKenar"] = Bar == 1 ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(0x3A, 255, 255, 255)); // ince çizgi
         Degisti?.Invoke();
         if (kaydet) try { File.WriteAllText(Dosya, string.Create(CultureInfo.InvariantCulture, $"{Renk};{Saydamlik:0.00};{Bar};{Konum};{Gosterge};{SaatStil};{SaatBoyut};{(HavaDar ? 1 : 0)}")); } catch { }
     }
@@ -573,15 +573,30 @@ public partial class Rihtim : Window
         Uygulamalar_();
     }
 
-    // Bulanık kipte köşe Windows'un kendi yuvarlağı kadar olur; daha yuvarlağında bulanıklık dışarı taşıyor.
     void BarUygula()
     {
         if (!IsInitialized || new System.Windows.Interop.WindowInteropHelper(this).Handle == IntPtr.Zero) return;
         Sistem.Bulanik(this, Tema.Bar == 2);
-        Govde.CornerRadius = new CornerRadius(Tema.Bar == 2 ? 8 : 24);
-        Ana.Orientation = Dikey ? Orientation.Vertical : Orientation.Horizontal;
-        foreach (var k in Ana.Children.OfType<Border>()) k.Margin = Dikey ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 8, 0);
+        Duzenle();
         Guncelle();
+    }
+
+    /// Adaların yönü ve aralığı. Bulanık kipte bulanıklık pencerenin tamamına uygulanır (aradaki boşluklar da bulanır):
+    /// adalar tek gövdede birleşir, köşe Windows'un kendi yuvarlağı kadar olur.
+    public void Duzenle()
+    {
+        bool tek = Tema.Bar == 2;
+        if (tek) { Govde.SetResourceReference(Border.BackgroundProperty, "BarZemin"); Govde.SetResourceReference(Border.BorderBrushProperty, "BarKenar"); }
+        else Govde.Background = Govde.BorderBrush = Brushes.Transparent;
+        Govde.Padding = new Thickness(tek ? 6 : 0);
+        Ana.Orientation = Dikey ? Orientation.Vertical : Orientation.Horizontal;
+        var adalar = Ana.Children.OfType<Border>().ToList();
+        foreach (var a in adalar)
+        {
+            a.Margin = a == adalar[^1] ? default : Dikey ? new Thickness(0, 0, 0, 8) : new Thickness(0, 0, 8, 0);
+            if (tek) a.Background = a.BorderBrush = Brushes.Transparent;
+            else { a.ClearValue(Border.BackgroundProperty); a.ClearValue(Border.BorderBrushProperty); } // stildeki cam geri gelir
+        }
     }
 
     bool Dikey => Tema.Konum >= 2;
@@ -620,6 +635,7 @@ public partial class Rihtim : Window
         foreach (var (exe, h) in ilk)
             if (!sabit.Any(u => string.Equals(u.Exe, exe, StringComparison.OrdinalIgnoreCase))) l.Add(Uygulamalar.Calisan(exe, h));
         Sabit.ItemsSource = l;
+        SabitAda.Visibility = l.Count > 0 ? Visibility.Visible : Visibility.Collapsed; // boş kutu görünmesin
     }
 
     void DenetimAc(object s, RoutedEventArgs e)
