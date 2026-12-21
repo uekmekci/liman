@@ -50,7 +50,8 @@ public class Ayarlar : Window
         Secenek("Bardaki gösterge", new[] { "Pil", "RAM", "İşlemci", "Gizli" }, Tema.Gosterge, v => Tema.Gosterge = v);
 
         Bolum("Masaüstü");
-        Secenek("Saat", new[] { "İnce", "Kalın", "Gizli" }, Tema.SaatStil, v => Tema.SaatStil = v);
+        Secenek("Saat", new[] { "İnce", "Kalın", "Saniyeli", "Analog", "Dikey", "Halka", "Gizli" }, Tema.SaatStil, v => Tema.SaatStil = v, new[] { 0, 1, 3, 4, 5, 6, 2 });
+        Not("Saniyeli, Analog, Dikey ve Halka saniyeyi de gösterir.");
         Secenek("Saat boyutu", new[] { "Küçük", "Orta", "Büyük" }, Tema.SaatBoyut, v => Tema.SaatBoyut = v);
         Secenek("Hava kartı", new[] { "Geniş", "Dar" }, Tema.HavaDar ? 1 : 0, v => Tema.HavaDar = v == 1);
         var sehir = new TextBox { Width = 190, Padding = new Thickness(6, 4, 6, 4), Text = HavaVeri.SehirAyari, VerticalContentAlignment = VerticalAlignment.Center };
@@ -83,13 +84,14 @@ public class Ayarlar : Window
         Background = new SolidColorBrush(Color.FromArgb(0x30, 255, 255, 255)), Foreground = Brushes.White,
     };
 
-    void Secenek(string ad, string[] secenekler, int secili, Action<int> ata)
+    /// deger: seçeneklerin saklanan değerleri (verilmezse sıra numarası).
+    void Secenek(string ad, string[] secenekler, int secili, Action<int> ata, int[]? deger = null)
     {
-        var g = new StackPanel { Orientation = Orientation.Horizontal };
+        var g = new WrapPanel { MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left };
         for (int i = 0; i < secenekler.Length; i++)
         {
-            int n = i;
-            var r = new RadioButton { Content = secenekler[i], Style = (Style)FindResource("Secenek"), GroupName = ad, IsChecked = i == secili, MinWidth = 76, Margin = new Thickness(0, 0, 6, 0) };
+            int n = deger?[i] ?? i;
+            var r = new RadioButton { Content = secenekler[i], Style = (Style)FindResource("Secenek"), GroupName = ad, IsChecked = n == secili, MinWidth = 76, Margin = new Thickness(0, 2, 6, 2) };
             r.Click += (_, _) => { ata(n); Tema.Uygula(); };
             g.Children.Add(r);
         }

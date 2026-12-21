@@ -100,6 +100,17 @@ public partial class App : Application
             Environment.Exit(0);
         }
         if (e.Args.Contains("--acilis")) { Console.WriteLine("acilis=" + Sistem.AcilisOnar()); Environment.Exit(0); }
+        if (e.Args.Contains("--saat"))
+        {
+            // Tanı: bütün saat tasarımlarını yan yana saat-tani.png'ye çizer (ekrana bir şey açmaz).
+            var kok = new System.Windows.Controls.WrapPanel { Width = 1500, Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2D, 0x4A)) };
+            foreach (int st in new[] { 0, 1, 3, 4, 5, 6 }) { Tema.SaatStil = st; kok.Children.Add(new System.Windows.Controls.Border { Padding = new Thickness(30), Child = Saat.Cizim(st, new DateTime(2026, 12, 21, 10, 9, 37)) }); }
+            kok.Measure(new Size(1500, 4000)); kok.Arrange(new Rect(kok.DesiredSize)); kok.UpdateLayout();
+            var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(1500, (int)kok.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bmp.Render(kok);
+            Yakala.Yaz(bmp, System.IO.Path.Combine(Sistem.Klasor, "saat-tani.png"));
+            Environment.Exit(0);
+        }
         if (e.Args.Contains("--konum")) { Console.WriteLine(await HavaVeri.Cihazdan() ? "konum alındı: " + HavaVeri.Sehir : "konum alınamadı"); Environment.Exit(0); }
         tek = new Mutex(true, "WinBarDesktop.TekOrnek", out bool ilk);
         if (!ilk) { Shutdown(); return; }

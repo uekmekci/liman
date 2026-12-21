@@ -25,6 +25,9 @@ Win Bar Desktop, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev
 - **Rıhtım** – sabitlenmiş ve açık uygulamalar (sürükleyerek sırala, sağ tıkla sabitle; denetim merkezi kısayolları da sabitlenir), çalan parça kartı, pil / RAM / işlemci halkası. Altta, üstte, solda ya da sağda; cam, tam şeffaf ya da bulanık.
 - **Bar klasörleri** – sabitli uygulamaları barda bir klasöre koy (simgeye sağ tıkla ya da klasörün üstüne bırak); klasöre tıklayınca açılır.
 - **Ayarlar penceresi** – bütün seçenekler tek yerde (bara sağ tık → Ayarlar): renk, saydamlık, bar stili ve konumu, gösterge, saat, hava şehri, açılışta başlat.
+- **Saat tasarımları** – ince, kalın, saniyeli, analog, dikey, saniye halkası (Ayarlar → Saat).
+
+  ![Saat tasarımları](docs/clocks.png)
 - **Pencere önizlemesi** – açık bir uygulamanın simgesine gelince pencerelerinin canlı görüntüleri yan yana dizilir; tarayıcılarda ve Dosya Gezgini'nde sekmeler de adlarıyla listelenir.
 - **Başlatıcı** – arama, tüm uygulamalar, sabitlenenler, uygulama grupları (klasörler), son dosyalar, güç menüsü.
 - **Denetim merkezi** – Wi-Fi ağları, Bluetooth cihazları, parlaklık, ses, medya düğmeleri, tema rengi ve saydamlık.

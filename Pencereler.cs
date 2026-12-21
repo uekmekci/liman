@@ -34,7 +34,7 @@ static class Tema
     public static int Bar; // 0 cam, 1 tam şeffaf, 2 bulanık cam
     public static int Konum; // barın yeri: 0 alt, 1 üst, 2 sol, 3 sağ
     public static int Gosterge; // bardaki halka: 0 pil, 1 RAM, 2 işlemci, 3 gizli
-    public static int SaatStil; // 0 ince, 1 kalın, 2 gizli
+    public static int SaatStil; // 0 ince, 1 kalın, 2 gizli, 3 saniyeli, 4 analog, 5 dikey, 6 halka (3+ saniyeyi de gösterir)
     public static int SaatBoyut = 1; // 0 küçük, 1 orta, 2 büyük
     public static bool HavaDar; // hava kartı daraltılmış
     public static event Action? Degisti;
@@ -52,7 +52,7 @@ static class Tema
             if (p.Length > 2) Bar = Math.Clamp(int.Parse(p[2]), 0, 2);
             if (p.Length > 3) Konum = Math.Clamp(int.Parse(p[3]), 0, 3);
             if (p.Length > 4) Gosterge = Math.Clamp(int.Parse(p[4]), 0, 3);
-            if (p.Length > 7) (SaatStil, SaatBoyut, HavaDar) = (Math.Clamp(int.Parse(p[5]), 0, 2), Math.Clamp(int.Parse(p[6]), 0, 2), p[7] == "1");
+            if (p.Length > 7) (SaatStil, SaatBoyut, HavaDar) = (Math.Clamp(int.Parse(p[5]), 0, 6), Math.Clamp(int.Parse(p[6]), 0, 2), p[7] == "1");
         }
         catch { }
         Uygula(false);
@@ -96,8 +96,9 @@ public partial class Saat : Window
     {
         if (gomulu) Sistem.Alta(this); else gomulu = Sistem.Gom(this); // tıklanınca öne çıkarsa geri it
         Kok.Visibility = Tema.SaatStil == 2 ? Visibility.Hidden : Visibility.Visible;
-        var t = DateTime.Now.ToString("HH:mm");
-        if (t == eski) return; // geri kalanı yalnız dakika ya da tema değişince
+        var an = DateTime.Now;
+        var t = an.ToString(Tema.SaatStil >= 3 ? "HH:mm:ss" : "HH:mm");
+        if (t == eski) return; // geri kalanı yalnız dakika (saniyeli tasarımlarda saniye) ya da tema değişince
         eski = t;
         double k = new[] { 1.05, 1.6, 2.15 }[Tema.SaatBoyut];
         Rakamlar.LayoutTransform = new ScaleTransform(k, k);
@@ -105,7 +106,85 @@ public partial class Saat : Window
         Tarih.Text = DateTime.Now.ToString("dddd, d MMMM", Bicim.Tr);
         Tarih.Foreground = new SolidColorBrush(Tema.Acik(0xF0));
         Rakamlar.Children.Clear();
-        foreach (char c in t) Rakamlar.Children.Add(c == ':' ? Nokta() : Rakam(c - '0'));
+        Rakamlar.Children.Add(Cizim(Tema.SaatStil, an));
+    }
+
+    /// Seçili tasarımın çizimi. 0/1 çizgi rakamlar, 3 aynısı + küçük saniye, 4 analog, 5 dikey + saniye çubuğu, 6 saniye halkası.
+    public static FrameworkElement Cizim(int stil, DateTime an)
+    {
+        if (stil == 4) return Analog(an);
+        if (stil == 5) return Dikey(an);
+        if (stil == 6) return HalkaSaat(an);
+        var p = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (char c in an.ToString("HH:mm")) p.Children.Add(c == ':' ? Nokta() : Rakam(c - '0'));
+        if (stil == 3)
+        {
+            var sn = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 0), LayoutTransform = new ScaleTransform(.42, .42), Opacity = .8 };
+            foreach (char c in an.ToString("ss")) sn.Children.Add(Rakam(c - '0'));
+            p.Children.Add(sn);
+        }
+        return p;
+    }
+
+    static readonly Brush Vurgu = new SolidColorBrush(Color.FromRgb(0xFF, 0x9F, 0x45));
+    static Brush Soluk => new SolidColorBrush(Tema.Acik(0x40));
+
+    static Line El(double aci, double r1, double r2, double kalinlik, Brush renk)
+    {
+        double a = aci * Math.PI / 180, sx = Math.Sin(a), cx = -Math.Cos(a);
+        return new Line { X1 = 130 + sx * r1, Y1 = 130 + cx * r1, X2 = 130 + sx * r2, Y2 = 130 + cx * r2, Stroke = renk, StrokeThickness = kalinlik, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+    }
+
+    static Canvas Analog(DateTime an)
+    {
+        var c = new Canvas { Width = 260, Height = 260 };
+        c.Children.Add(new Ellipse { Width = 260, Height = 260, Stroke = Soluk, StrokeThickness = 2, Fill = new SolidColorBrush(Tema.Acik(0x12)) });
+        for (int i = 0; i < 12; i++) c.Children.Add(El(i * 30, i % 3 == 0 ? 104 : 112, 120, i % 3 == 0 ? 4 : 2, i % 3 == 0 ? Cam : Soluk));
+        c.Children.Add(El((an.Hour % 12 + an.Minute / 60.0) * 30, 0, 62, 9, Cam));
+        c.Children.Add(El((an.Minute + an.Second / 60.0) * 6, 0, 98, 5, Cam));
+        c.Children.Add(El(an.Second * 6, -22, 108, 2, Vurgu));
+        var g = new Ellipse { Width = 12, Height = 12, Fill = Vurgu };
+        Canvas.SetLeft(g, 124); Canvas.SetTop(g, 124);
+        c.Children.Add(g);
+        return c;
+    }
+
+    static TextBlock Yazi(string m, double boyut, FontWeight agirlik, double saydam = 1) => new()
+    {
+        Text = m, FontSize = boyut, FontWeight = agirlik, Foreground = Cam, Opacity = saydam, HorizontalAlignment = HorizontalAlignment.Center,
+        LineStackingStrategy = LineStackingStrategy.BlockLineHeight, LineHeight = boyut * .92,
+    };
+
+    // Saat üstte kalın, dakika altta ince; alttaki çubuk saniyeyle dolar.
+    static StackPanel Dikey(DateTime an)
+    {
+        var p = new StackPanel();
+        p.Children.Add(Yazi(an.ToString("HH"), 132, FontWeights.Bold));
+        p.Children.Add(Yazi(an.ToString("mm"), 132, FontWeights.Light, .85));
+        var cubuk = new Grid { Width = 150, Height = 5, Margin = new Thickness(0, 14, 0, 0) };
+        cubuk.Children.Add(new Border { Background = Soluk, CornerRadius = new CornerRadius(2.5) });
+        cubuk.Children.Add(new Border { Background = Vurgu, CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left, Width = 150 * an.Second / 59.0 });
+        p.Children.Add(cubuk);
+        return p;
+    }
+
+    // Ortada saat; çevredeki halka saniyeyle dolar.
+    static Grid HalkaSaat(DateTime an)
+    {
+        var g = new Grid { Width = 280, Height = 280 };
+        g.Children.Add(new Ellipse { Margin = new Thickness(5), Stroke = Soluk, StrokeThickness = 6 });
+        if (an.Second > 0)
+        {
+            double a = an.Second * 6 * Math.PI / 180, r = 132;
+            var sekil = new PathFigure { StartPoint = new Point(140, 140 - r) };
+            sekil.Segments.Add(new ArcSegment(new Point(140 + r * Math.Sin(a), 140 - r * Math.Cos(a)), new Size(r, r), 0, an.Second > 30, SweepDirection.Clockwise, true));
+            g.Children.Add(new Path { Data = new PathGeometry { Figures = { sekil } }, Stroke = Vurgu, StrokeThickness = 6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+        }
+        var orta = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        orta.Children.Add(Yazi(an.ToString("HH:mm"), 76, FontWeights.Light));
+        orta.Children.Add(Yazi(an.ToString("ss"), 26, FontWeights.Normal, .7));
+        g.Children.Add(orta);
+        return g;
     }
 
     string eski = "";
@@ -815,7 +894,8 @@ public partial class Denetim : Window
         (Tema.Bar == 0 ? Bar0 : Tema.Bar == 1 ? Bar1 : Bar2).IsChecked = true;
         new[] { Konum0, Konum1, Konum2, Konum3 }[Tema.Konum].IsChecked = true;
         new[] { Gos0, Gos1, Gos2, Gos3 }[Tema.Gosterge].IsChecked = true;
-        new[] { Saat0, Saat1, Saat2 }[Tema.SaatStil].IsChecked = true;
+        // yeni tasarımlar (3+) yalnız Ayarlar penceresinde; o zaman buradaki üçü de seçili değil
+        for (int i = 0; i < 3; i++) new[] { Saat0, Saat1, Saat2 }[i].IsChecked = i == Tema.SaatStil;
         new[] { Boy0, Boy1, Boy2 }[Tema.SaatBoyut].IsChecked = true;
         yukleniyor = false;
         Guncelle();
