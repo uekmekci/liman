@@ -303,6 +303,7 @@ public partial class App : Application
             && Sistem.EnCok(true).Count == 0 && Sistem.EnCok(true).All(x => x.Deger is >= 0 and <= 100)
             && string.Join("|", Dosya.TopluAd("Tatil #", new[] { @"C:\a\x.JPG", @"C:\a\y.png", @"C:\a\k" }, new[] { false, false, true })) == "Tatil 01.JPG|Tatil 02.png|Tatil 03"
             && Dosya.TopluAd("Ad", new[] { "a.txt" }, new[] { false })[0] == "Ad 01.txt"
+            && string.Join("", KabukMenu.Derle(new[] { "-", "a", "-", "-", "b", "-" }.Select(x => new KabukMenu.Kalem(x, null, 0, null, x == "-", true, false)).ToList()).Select(k => k.Ad)) == "a-b"
             && IcerikSinamasi()
             && KlasorSinamasi()
             && Hesap.Hesapla("2+") == null && Hesap.Hesapla("1÷0") == null && Hesap.Hesapla("") == null && Hesap.Bicimle(1234567.5m) == "1.234.567,5"

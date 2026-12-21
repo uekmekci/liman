@@ -550,6 +550,30 @@ static class Sistem
     public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
 
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.
+    /// Başkasına ait bir HBITMAP'i (silmeden) resme çevirir; alfa kanalı boşsa opak sayar.
+    public static ImageSource? BitEslem(IntPtr hbm)
+    {
+        try
+        {
+            if (GetObject(hbm, Marshal.SizeOf<BITMAP>(), out var b) == 0 || b.W <= 0 || b.H <= 0 || b.W > 256 || b.H > 256) return null;
+            int satir = b.W * 4;
+            var px = new byte[satir * b.H];
+            var bi = new int[10];
+            (bi[0], bi[1], bi[2], bi[3]) = (40, b.W, -b.H, 1 | 32 << 16);
+            var dc = GetDC(IntPtr.Zero);
+            int okunan = GetDIBits(dc, hbm, 0, b.H, px, bi, 0);
+            ReleaseDC(IntPtr.Zero, dc);
+            if (okunan != b.H) return null;
+            bool alfa = false;
+            for (int n = 3; n < px.Length && !alfa; n += 4) alfa = px[n] != 0;
+            if (!alfa) for (int n = 3; n < px.Length; n += 4) px[n] = 255;
+            var kaynak = BitmapSource.Create(b.W, b.H, 96, 96, PixelFormats.Pbgra32, null, px, satir);
+            kaynak.Freeze();
+            return kaynak;
+        }
+        catch { return null; }
+    }
+
     /// kucukResim: varsa içeriğin küçük resmi (fotoğraf, video, PDF…), yoksa simge.
     public static ImageSource? Simge(string yol, int boyut, bool kucukResim = false)
     {

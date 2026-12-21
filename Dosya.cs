@@ -111,7 +111,7 @@ public partial class Dosya : Window
         await Task.Delay(1500);
         var l = aciklar[^1].L1;
         l.SelectedItem = l.Items.Cast<Oge>().FirstOrDefault(o => !o.Klasor);
-        if (menu) { await Task.Delay(500); aciklar[^1].WindowsMenu(false); } // tanı: Windows menüsünü fare konumunda açar
+        if (menu) { await Task.Delay(500); if (aciklar[^1].MenuKur(l)) { l.ContextMenu!.PlacementTarget = l; l.ContextMenu.IsOpen = true; await Task.Delay(700); ((MenuItem)l.ContextMenu.Items[^1]).IsSubmenuOpen = true; } } // tanı: menüyü ve eklenti alt menüsünü açar
     }
 
     readonly Bolme ikinci = new();
@@ -643,27 +643,63 @@ public partial class Dosya : Window
 
     void Calistir(Oge o) { if (o.Klasor) Git(aktif, o.Yol); else Uygulamalar.Ac(o.Yol); }
 
+    static readonly Dictionary<string, string> menuSimge = new()
+    {
+        ["Aç"] = "\uE8E5", ["Yeni sekmede aç"] = "\uE8A7", ["Kes"] = "\uE8C6", ["Kopyala"] = "\uE8C8", ["Yapıştır"] = "\uE77F",
+        ["Yeniden adlandır"] = "\uE8AC", ["Toplu yeniden adlandır\u2026"] = "\uE8AC", ["Sil (geri dönüşüm kutusu)"] = "\uE74D",
+        ["Zip'e sıkıştır"] = "\uF012", ["Klasöre çıkar"] = "\uF012", ["Özellikler"] = "\uE946", ["Yeni klasör"] = "\uE8F4", ["Yeni metin belgesi"] = "\uE7C3",
+        ["Burada PowerShell aç"] = "\uE756", ["Yolu kopyala"] = "\uE71B", ["Tümünü seç"] = "\uE8B3", ["Sırala"] = "\uE8CB",
+        ["Sık kullanılanlara ekle"] = "\uE734", ["Sık kullanılanlardan kaldır"] = "\uE8D9", ["Diğer seçenekler"] = "\uE712",
+    };
+
     static MenuItem MenuOge(string baslik, Action is_, string kisayol = "")
     {
         var m = new MenuItem { Header = baslik, InputGestureText = kisayol };
+        if (menuSimge.TryGetValue(baslik, out var g)) m.Icon = new TextBlock { Text = g, FontFamily = (FontFamily)Application.Current.FindResource("Simge"), FontSize = 14 };
         m.Click += (_, _) => is_();
         return m;
     }
 
-    /// Windows'un kendi sağ tık menüsü: seçili öğeler için, seçim yoksa klasörün boş alan menüsü.
-    void WindowsMenu(bool genis)
+    /// Windows kabuk eklentilerinin komutları (WinRAR, antivirüs, Gönder…) kendi menümüzün içinde: alt menü ilk açıldığında yüklenir,
+    /// böylece sağ tık anında açılır. Shift+sağ tık kabuğun ek komutlarını da getirir.
+    MenuItem KabukAltMenu(ContextMenu menu, List<string> yollar, string klasor)
     {
-        var sec = Secili;
-        var b = B(aktif);
-        if (sec.Count == 0 && (Kokte || b.Aranan != null)) return;
-        if (KabukMenu.Goster(this, sec.Select(o => o.Yol).ToList(), b.Yol, genis) == "rename") YenidenAdlandir();
+        var ust = MenuOge("Diğer seçenekler", () => { });
+        ust.Items.Add(new MenuItem { Header = "Yükleniyor\u2026", IsEnabled = false });
+        KabukMenu.Oturum? oturum = null;
+        bool genis = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        ust.SubmenuOpened += (_, e) =>
+        {
+            if (e.OriginalSource != ust || oturum != null) return;
+            oturum = KabukMenu.Ac(this, yollar, klasor, genis);
+            ust.Items.Clear();
+            if (oturum == null || oturum.Kalemler.Count == 0) ust.Items.Add(new MenuItem { Header = "Başka komut yok", IsEnabled = false });
+            else KabukDoldur(ust.Items, oturum.Kalemler, oturum);
+        };
+        RoutedEventHandler? kapandi = null;
+        // Tıklama, menü kapandıktan sonra (Render önceliğinde) çalışır: kabuk nesnesini ondan sonra bırak.
+        kapandi = (_, _) => { menu.Closed -= kapandi; var o = oturum; Dispatcher.BeginInvoke(() => o?.Dispose(), System.Windows.Threading.DispatcherPriority.ApplicationIdle); };
+        menu.Closed += kapandi;
+        return ust;
     }
 
-    void ListeMenu(object s, ContextMenuEventArgs e)
+    static void KabukDoldur(ItemCollection hedef, List<KabukMenu.Kalem> kalemler, KabukMenu.Oturum oturum)
     {
-        var l = (ListView)s;
+        foreach (var k in kalemler)
+        {
+            if (k.Ayrac) { hedef.Add(new Separator()); continue; }
+            var m = new MenuItem { Header = k.Ad, IsEnabled = k.Etkin, IsChecked = k.Isaretli };
+            if (k.Simge != null) m.Icon = new Image { Source = k.Simge, Width = 16, Height = 16 };
+            if (k.Alt != null) KabukDoldur(m.Items, k.Alt, oturum); else m.Click += (_, _) => oturum.Calistir(k.Komut);
+            hedef.Add(m);
+        }
+    }
+
+    void ListeMenu(object s, ContextMenuEventArgs e) { if (!MenuKur((ListView)s)) e.Handled = true; }
+
+    bool MenuKur(ListView l)
+    {
         Odakla(l, false);
-        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) { e.Handled = true; Dispatcher.BeginInvoke(() => WindowsMenu(true)); return; } // Shift+sağ tık: doğrudan Windows menüsü
         var m = l.ContextMenu!.Items;
         m.Clear();
         var sec = Secili;
@@ -734,9 +770,9 @@ public partial class Dosya : Window
         if (sec.Count > 0 || !kok && b.Aranan == null)
         {
             m.Add(new Separator());
-            m.Add(MenuOge("Windows menüsü\u2026", () => Dispatcher.BeginInvoke(() => WindowsMenu(false), System.Windows.Threading.DispatcherPriority.Background), "Shift+sağ tık"));
+            m.Add(KabukAltMenu(l.ContextMenu, sec.Select(o => o.Yol).ToList(), yol));
         }
-        if (m.Count == 0) e.Handled = true;
+        return m.Count > 0;
     }
 
     ListView Diger => aktif == L1 ? L2 : L1;
