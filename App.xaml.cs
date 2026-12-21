@@ -53,6 +53,10 @@ public partial class App : Application
             using (var f = System.IO.File.Create(System.IO.Path.Combine(Sistem.Klasor, "simge-tani.png"))) k.Save(f);
             Environment.Exit(0);
         }
+        // Tanı: dosya işlemleri (geçici klasörde) ve verilen FTP sunucusunda uçtan uca sınama.
+        if (e.Args.Contains("--ag-sinama")) { Dosya.AgSina().ForEach(Console.WriteLine); Environment.Exit(0); }
+        if (e.Args.Contains("--geri-sinama")) { var c = Dosya.GeriSina(); c.ForEach(Console.WriteLine); Environment.Exit(c[^1] == "GEÇTİ" ? 0 : 1); }
+        if (Array.IndexOf(e.Args, "--ftp-sinama") is >= 0 and var fi) { var c = await Task.Run(() => Ftp.Sina(e.Args[fi + 1])); c.ForEach(Console.WriteLine); Environment.Exit(c[^1] == "GEÇTİ" ? 0 : 1); }
         if (Array.IndexOf(e.Args, "--dosya") is >= 0 and var di)
         {
             // Klasör aç: çalışan kopya varsa ona iletilir (onda sekme açılır); yoksa yalnız gezgin penceresi açılır, kapanınca çıkar.
@@ -60,7 +64,8 @@ public partial class App : Application
             if (yol != null && yol.EndsWith('"')) yol = yol.TrimEnd('"') + "\\"; // "C:\" kabukta C:" diye gelir
             if (!e.Args.Contains("--tek") && Sistem.DosyaIlet(yol ?? "")) Environment.Exit(0);
             Dosya.Ac(yol);
-            if (e.Args.Contains("--sec")) Dosya.TaniSec(e.Args.Contains("--menu")); // tanı: önizlemeyi görmek için ilk dosyayı seçer
+            if (e.Args.Contains("--sec") || e.Args.Contains("--son")) Dosya.TaniSec(e.Args.Contains("--menu"), e.Args.Contains("--son")); // tanı
+            if (Array.IndexOf(e.Args, "--islem") is >= 0 and var ii) Dosya.TaniIslem(e.Args.ElementAtOrDefault(ii + 1)); // tanı
             Windows[0].Closed += (_, _) => Shutdown();
             return;
         }
@@ -249,6 +254,44 @@ public partial class App : Application
         z.Start();
     }
 
+    // Gezgin: ağ / FTP adresleri, yol zinciri, FTP listesi çözümü, geri dönüşüm kaydı, karo aralığı.
+    static bool DosyaSinamasi()
+    {
+        var l = Ftp.Coz(new[]
+        {
+            "total 12",
+            "drwxr-xr-x    2 ftp      ftp          4096 Jan 05  2023 pub",
+            "-rw-r--r--    1 0        0         1048576 Feb 19 12:34 1 MB dosya.zip",
+            "lrwxrwxrwx    1 0 0 8 Aug 20 2004 hosgeldin -> README",
+            "-rw-r--r-- 1 kim grup 42 2024-03-09 08:15 iso.txt",
+            "01-05-23  12:34PM       <DIR>          Belgeler",
+            "12-31-2023  09:05AM                12345 rapor son.pdf",
+        }, new DateTime(2026, 6, 1));
+        var kayit = new byte[28 + 14];
+        BitConverter.GetBytes(2L).CopyTo(kayit, 0);
+        BitConverter.GetBytes(99L).CopyTo(kayit, 16);
+        BitConverter.GetBytes(7).CopyTo(kayit, 24); // 6 karakter + sondaki 0
+        System.Text.Encoding.Unicode.GetBytes(@"C:\a\b").CopyTo(kayit, 28);
+        return l.Count == 6
+            && l[0] == new Ftp.Girdi("pub", true, 4096, new DateTime(2023, 1, 5))
+            && l[1] == new Ftp.Girdi("1 MB dosya.zip", false, 1048576, new DateTime(2026, 2, 19, 12, 34, 0))
+            && l[2] is { Ad: "hosgeldin", Bag: true, Klasor: false } && l[3] is { Ad: "iso.txt", Boyut: 42 } && l[3].Tarih == new DateTime(2024, 3, 9, 8, 15, 0)
+            && l[4] is { Ad: "Belgeler", Klasor: true } && l[4].Tarih == new DateTime(2023, 1, 5, 12, 34, 0)
+            && l[5] is { Ad: "rapor son.pdf", Boyut: 12345 } && l[5].Tarih == new DateTime(2023, 12, 31, 9, 5, 0)
+            && Ftp.Coz(new[] { "-rw-r--r-- 1 a b 5 Dec 30 10:00 gecen yil.txt" }, new DateTime(2026, 6, 1))[0].Tarih.Year == 2025
+            && Ftp.Coz(new[] { "anlasilmaz satir" }, DateTime.Now) is [{ Ad: "anlasilmaz satir", Klasor: false }]
+            && Ftp.Duzelt("FTP://Ali:gizli@Sunucu.Com:2121/a/b/") == "ftp://Ali@sunucu.com:2121/a/b"
+            && Ftp.Ayir("ftp://ali@s:21/a/b") == ("ftp://ali@s:21", "/a/b") && Ftp.Ayir("ftp://s") == ("ftp://s", "")
+            && Ftp.Ad("ftp://ali@s:2121") == "ali@s:2121" && Ftp.Ad("ftp://s/a/b c.txt") == "b c.txt" && Ftp.Ust("ftp://s/a") == "ftp://s" && Ftp.Ust("ftp://s") == ""
+            && string.Join("|", Dosya.Zincir("ftp://s/a/b")) == "|::ag|ftp://s|ftp://s/a|ftp://s/a/b"
+            && string.Join("|", Dosya.Zincir(@"\\pc\ortak\x")) == @"|::ag|\\pc|\\pc\ortak|\\pc\ortak\x"
+            && string.Join("|", Dosya.Zincir(@"C:\a\b")) == @"|C:\|C:\a|C:\a\b"
+            && Dosya.Sunucu(@"\\pc") && !Dosya.Sunucu(@"\\pc\ortak") && !Dosya.Sunucu(@"C:\")
+            && Dosya.AdresCoz(@"\\pc\") == @"\\pc" && Dosya.AdresCoz("//pc/ortak/") == @"\\pc\ortak" && Dosya.AdresCoz("ftp.ornek.org/pub/") == "ftp://ftp.ornek.org/pub" && Dosya.AdresCoz(@"\\") == "::ag"
+            && Dosya.CopKaydi(kayit) == (@"C:\a\b", 99L) && Dosya.CopKaydi(new byte[4]) == null
+            && KaroPanel.Aralik(0, KaroPanel.Boy * 2, 5, 1000) == (0, 19) && KaroPanel.Aralik(KaroPanel.Boy * 10, KaroPanel.Boy * 2, 5, 58) == (45, 57) && KaroPanel.Aralik(0, 500, 5, 0) == (0, -1);
+    }
+
     // İçerikte arama: metinde satır numarasıyla bulur (harf büyüklüğü fark etmez), ikili dosyayı atlar.
     static bool IcerikSinamasi()
     {
@@ -304,6 +347,7 @@ public partial class App : Application
             && string.Join("|", Dosya.TopluAd("Tatil #", new[] { @"C:\a\x.JPG", @"C:\a\y.png", @"C:\a\k" }, new[] { false, false, true })) == "Tatil 01.JPG|Tatil 02.png|Tatil 03"
             && Dosya.TopluAd("Ad", new[] { "a.txt" }, new[] { false })[0] == "Ad 01.txt"
             && string.Join("", KabukMenu.Derle(new[] { "-", "a", "-", "-", "b", "-" }.Select(x => new KabukMenu.Kalem(x, null, 0, null, x == "-", true, false)).ToList()).Select(k => k.Ad)) == "a-b"
+            && DosyaSinamasi()
             && IcerikSinamasi()
             && KlasorSinamasi()
             && Hesap.Hesapla("2+") == null && Hesap.Hesapla("1÷0") == null && Hesap.Hesapla("") == null && Hesap.Bicimle(1234567.5m) == "1.234.567,5"

@@ -125,9 +125,9 @@ static class KabukMenu
     }
 
     /// yollar: aynı klasördeki seçili öğeler; boşsa arkaKlasor'ün boş alan menüsü. genis: Shift ile gelen ek komutlar.
-    public static Oturum? Ac(Window pencere, IReadOnlyList<string> yollar, string? arkaKlasor, bool genis)
+    public static Oturum? Ac(IntPtr hwnd, IReadOnlyList<string> yollar, string? arkaKlasor, bool genis)
     {
-        var o = new Oturum { hwnd = new WindowInteropHelper(pencere).Handle, dizin = arkaKlasor };
+        var o = new Oturum { hwnd = hwnd, dizin = arkaKlasor };
         try
         {
             Guid iidMenu = typeof(IContextMenu).GUID, iidKlasor = typeof(IShellFolder).GUID;

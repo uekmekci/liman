@@ -4,7 +4,7 @@
     <!-- 10.0.19041: "şu an çalan" bilgisi için WinRT (Windows.Media.Control) -->
     <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
     <UseWPF>true</UseWPF>
-    <Version>1.9.0</Version>
+    <Version>2.0.0</Version>
     <ApplicationIcon>simge.ico</ApplicationIcon>
     <!-- Bellek: ölçümde açılış özel belleği 159 MB'tan 123 MB'a indi (arka plan çöp toplayıcısı ve PGO ölçüm kodu kapalı, yığın sıkı tutulur) -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

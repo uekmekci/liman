@@ -19,7 +19,7 @@ public class Ayarlar : Window
     static readonly Brush Zemin = new SolidColorBrush(Color.FromRgb(0x1E, 0x1F, 0x24));
     readonly StackPanel p = new() { Margin = new Thickness(24, 10, 24, 22) };
 
-    static void Koyu(Window w)
+    internal static void Koyu(Window w)
     {
         (w.Background, w.Foreground, w.FontSize, w.ResizeMode) = (Zemin, Brushes.White, 13, ResizeMode.NoResize);
         w.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI");

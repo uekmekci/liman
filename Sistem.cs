@@ -550,6 +550,32 @@ static class Sistem
     public static int DuzSayisi, CarpilmisSayisi; // tanı: --simge
 
     /// Dosya, kısayol ya da "shell:AppsFolder\..." öğesinin simgesi.
+    /// İşi kendi STA iş parçacığında çalıştırır (kabuk ve dosya işlemleri arayüzü dondurmasın).
+    public static Task<T> Sta<T>(Func<T> is_)
+    {
+        var t = new TaskCompletionSource<T>();
+        var th = new Thread(() => { try { t.SetResult(is_()); } catch (Exception h) { t.SetException(h); } }) { IsBackground = true };
+        th.SetApartmentState(ApartmentState.STA);
+        th.Start();
+        return t.Task;
+    }
+
+    static System.Windows.Threading.Dispatcher? kabukIs;
+    /// Kabuk eklentileri için tek, ileti döngülü STA iş parçacığı: sağ tık menüsü orada kurulur ve komutu orada çalışır;
+    /// yavaş bir eklenti (antivirüs, bulut) pencereyi dondurmaz. Arayüz iş parçacığından çağrılır.
+    public static Task<T> Kabukta<T>(Func<T> is_)
+    {
+        if (kabukIs == null)
+        {
+            using var hazir = new ManualResetEventSlim();
+            var th = new Thread(() => { kabukIs = System.Windows.Threading.Dispatcher.CurrentDispatcher; hazir.Set(); System.Windows.Threading.Dispatcher.Run(); }) { IsBackground = true };
+            th.SetApartmentState(ApartmentState.STA);
+            th.Start();
+            hazir.Wait();
+        }
+        return kabukIs!.InvokeAsync(is_).Task;
+    }
+
     /// Başkasına ait bir HBITMAP'i (silmeden) resme çevirir; alfa kanalı boşsa opak sayar.
     public static ImageSource? BitEslem(IntPtr hbm)
     {

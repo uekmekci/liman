@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -14,7 +15,7 @@ namespace WinBarDesktop;
 
 /// Kendi dosya gezginimiz: sekmeler, çift bölme, önizleme, karo görünümü, yan panelde yerler / sürücüler / sık
 /// kullanılanlar, anında süzme ve alt klasörlerde arama. Kopyalama, taşıma ve silmeyi Windows'un kendi işlemi yapar
-/// (ilerleme penceresi, çakışma sorusu, geri dönüşüm kutusu).
+/// (ilerleme penceresi, çakışma sorusu, geri dönüşüm kutusu). Ağ ve FTP: DosyaAg.cs; geri al ve dosya işlemleri: DosyaGeri.cs.
 public partial class Dosya : Window
 {
     public const string Yol = Kisayol.On + "dosya";
@@ -30,37 +31,76 @@ public partial class Dosya : Window
         public string Tur { get; init; } = "";
         public string TarihYazi => Tarih == default ? "" : Tarih.ToString("d MMM yyyy HH:mm", Bicim.Tr);
         public string BoyutYazi => Boyut < 0 ? "" : BoyutYaz(Boyut);
-        public ImageSource? Simge => SimgeAl(this); // satır göründüğünde istenir
 
-        // Karo görünümünün küçük resmi: arka planda yüklenir, gelene kadar simge görünür.
+        // Simge ve küçük resim arka planda yüklenir: buluttaki ya da ağdaki bir dosyada kabuk saniyelerce bekletebilir,
+        // pencere o sırada donmamalı. Satır / karo göründüğünde istenir, gelince bağlama haber verilir.
+        bool simgeIstendi, kucukIstendi;
         ImageSource? kucuk;
-        bool istendi;
+        public ImageSource? Simge
+        {
+            get
+            {
+                if (simgeler.TryGetValue(SimgeAnahtar(this), out var s)) return s;
+                if (!simgeIstendi) { simgeIstendi = true; SimgeKuyruk.Add(this); }
+                return null;
+            }
+        }
         public ImageSource? Kucuk
         {
             get
             {
-                if (kucuk == null && !istendi) { istendi = true; KucukKuyruk.Add(this); }
+                if (kucuk == null && !kucukIstendi) { kucukIstendi = true; KucukKuyruk.Add(this); }
                 return kucuk ?? Simge;
             }
         }
-        public void KucukYukle() { kucuk = Sistem.Simge(Yol, 192, true); Bildir(nameof(Kucuk)); }
+        public void SimgeYukle()
+        {
+            simgeler.GetOrAdd(SimgeAnahtar(this), _ => Sistem.Simge(SimgeKaynak(this), SimgePx));
+            Bildir(nameof(Simge));
+            if (kucuk == null) Bildir(nameof(Kucuk));
+        }
+        public void KucukYukle() { kucuk = Sistem.Simge(SimgeKaynak(this), KaroPx, !Sanal(Yol)); Bildir(nameof(Kucuk)); }
 
         public event PropertyChangedEventHandler? PropertyChanged;
         public void Bildir(string ad) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(ad));
     }
 
-    // Son istenen önce: yeni açılan klasörün resimleri, eskisinin kuyruğunu beklemez.
-    static readonly BlockingCollection<Oge> KucukKuyruk = KuyrukBaslat();
-    static BlockingCollection<Oge> KuyrukBaslat()
+    // Simgeler: klasör ve uzantı başına bir kez; sürücü / exe / kısayol / simge dosyaları kendi simgesiyle.
+    static readonly ConcurrentDictionary<string, ImageSource?> simgeler = new(StringComparer.OrdinalIgnoreCase);
+    // Ekran ölçeğine göre: simge, ekran pikseline birebir düşen hazır bir boyutta istenir (yeniden örneklenip bulanmaz).
+    public static int SimgePx = 20, KaroPx = 96;
+    public static double SimgeDip { get; private set; } = 20;
+
+    static string SimgeAnahtar(Oge o)
+    {
+        string uz = Path.GetExtension(o.Yol);
+        if (Sanal(o.Yol)) return o.Klasor ? "<klasor>" : uz;
+        return o.Surucu || !o.Klasor && uz is ".exe" or ".lnk" or ".ico" or ".url" ? o.Yol : o.Klasor ? "<klasor>" : uz;
+    }
+
+    /// Simgenin isteneceği yol: FTP / ağ listesi öğelerinde diske dokunmadan, türün genel simgesi için örnek bir yol.
+    static string SimgeKaynak(Oge o)
+    {
+        if (!Sanal(o.Yol)) return o.Yol;
+        if (o.Klasor) return Environment.SystemDirectory;
+        string ornek = Path.Combine(Path.GetTempPath(), "WinBarDesktop-simge" + Path.GetExtension(o.Yol));
+        try { if (!File.Exists(ornek)) File.WriteAllBytes(ornek, Array.Empty<byte>()); } catch { }
+        return ornek;
+    }
+
+    // Son istenen önce: yeni açılan klasörün resimleri, eskisinin kuyruğunu beklemez. Simgeler ve küçük resimler ayrı
+    // kuyrukta: yavaş bir küçük resim simgeleri bekletmez.
+    static readonly BlockingCollection<Oge> SimgeKuyruk = KuyrukBaslat(o => o.SimgeYukle()), KucukKuyruk = KuyrukBaslat(o => o.KucukYukle());
+    static BlockingCollection<Oge> KuyrukBaslat(Action<Oge> yukle)
     {
         var k = new BlockingCollection<Oge>(new ConcurrentStack<Oge>());
-        var t = new Thread(() => { foreach (var o in k.GetConsumingEnumerable()) try { o.KucukYukle(); } catch { } }) { IsBackground = true };
-        t.SetApartmentState(ApartmentState.STA); // kabuğun küçük resim arayüzü
+        var t = new Thread(() => { foreach (var o in k.GetConsumingEnumerable()) try { yukle(o); } catch { } }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA); // kabuğun resim arayüzü
         t.Start();
         return k;
     }
 
-    public record Yer(string Ad, string Yol, string Glif, string Alt = "", bool Sik = false) { public bool AltVar => Alt != ""; }
+    public record Yer(string Ad, string Yol, string Glif, string Alt = "", bool Sik = false, bool Cizgi = false) { public bool AltVar => Alt != ""; }
 
     /// Bir bölmenin durumu (sekme): yol, geçmiş, sıralama, varsa süren arama.
     public class Bolme
@@ -72,29 +112,25 @@ public partial class Dosya : Window
         public FileSystemWatcher? Izle;
         public string? Aranan; // alt klasör araması sonuçları gösteriliyorsa aranan
         public CancellationTokenSource? Ara;
-        public string Ad => KlasorAd(Yol);
+        public int Istek;        // son gezinme / arama isteği: eski bir okumanın sonucu yenisinin üstüne yazmasın
+        public bool Yuklendi;    // ilk klasör okundu mu
+        public string? Bekleyen; // ilk klasör okunurken sekmede görünecek yol
+        public string Bos = "";  // durum çubuğu için sürücüdeki boş alan (okuma sırasında alınır)
+        public string Ad => KlasorAd(Yuklendi || Bekleyen == null ? Yol : Bekleyen);
     }
 
-    static string KlasorAd(string yol) => yol == Bilgisayar ? "Bu bilgisayar" : Path.GetFileName(yol.TrimEnd('\\')) is { Length: > 0 } a ? a : yol;
+    static string KlasorAd(string yol) => yol == Bilgisayar ? "Bu bilgisayar" : yol == Ag ? "Ağ" : Ftp.Mi(yol) ? Ftp.Ad(yol) : Path.GetFileName(yol.TrimEnd('\\')) is { Length: > 0 } a ? a : yol;
 
     public static string BoyutYaz(long b) => b < 1024 ? b + " B" : b < 1048576 ? $"{b / 1024.0:0.#} KB" : b < 1073741824 ? $"{b / 1048576.0:0.#} MB" : $"{b / 1073741824.0:0.##} GB";
-
-    // Simgeler: klasör ve uzantı başına bir kez; sürücü / exe / kısayol / simge dosyaları kendi simgesiyle.
-    static readonly Dictionary<string, ImageSource?> simgeler = new(StringComparer.OrdinalIgnoreCase);
-    static ImageSource? SimgeAl(Oge o)
-    {
-        string uz = Path.GetExtension(o.Yol);
-        string anahtar = o.Surucu || !o.Klasor && uz is ".exe" or ".lnk" or ".ico" or ".url" ? o.Yol : o.Klasor ? "<klasor>" : uz;
-        if (!simgeler.TryGetValue(anahtar, out var s)) simgeler[anahtar] = s = Sistem.Simge(o.Yol, 40);
-        return s;
-    }
 
     static readonly List<Dosya> aciklar = new();
 
     /// Klasörü açar: pencere yoksa yeni pencerede, varsa onda yeni sekmede. Yol verilmezse son oturumun sekmeleri gelir.
     public static void Ac(string? yol = null)
     {
-        yol = yol != null && Directory.Exists(yol) ? Path.GetFullPath(yol) : null;
+        // Yolun varlığına burada bakılmaz (ağ yolu pencereyi bekletmesin): Git arka planda dener, açılamazsa bildirir.
+        if (string.IsNullOrWhiteSpace(yol)) yol = null;
+        else { yol = AdresCoz(yol); if (!Sanal(yol)) try { yol = Path.GetFullPath(yol); } catch { yol = null; } }
         if (aciklar.Count > 0)
         {
             var w = aciklar[^1];
@@ -106,17 +142,29 @@ public partial class Dosya : Window
         new Dosya(yol).Show();
     }
 
-    public static async void TaniSec(bool menu)
+    /// Tanı: önizlemeyi görmek için ilk dosyayı seçer; istenirse sağ tık menüsünü açar ya da son öğeye kaydırır.
+    public static async void TaniSec(bool menu, bool son)
     {
-        await Task.Delay(1500);
+        await Task.Delay(1800);
         var l = aciklar[^1].L1;
-        l.SelectedItem = l.Items.Cast<Oge>().FirstOrDefault(o => !o.Klasor);
-        if (menu) { await Task.Delay(500); if (aciklar[^1].MenuKur(l)) { l.ContextMenu!.PlacementTarget = l; l.ContextMenu.IsOpen = true; await Task.Delay(700); ((MenuItem)l.ContextMenu.Items[^1]).IsSubmenuOpen = true; } } // tanı: menüyü ve eklenti alt menüsünü açar
+        l.SelectedItem = son ? l.Items.Cast<Oge>().LastOrDefault() : l.Items.Cast<Oge>().FirstOrDefault(o => !o.Klasor);
+        if (son && l.SelectedItem != null) l.ScrollIntoView(l.SelectedItem);
+        if (menu)
+        {
+            await Task.Delay(500);
+            if (!aciklar[^1].MenuKur(l)) return;
+            l.ContextMenu!.PlacementTarget = l;
+            l.ContextMenu.IsOpen = true;
+            await Task.Delay(700);
+            ((MenuItem)l.ContextMenu.Items[^1]).IsSubmenuOpen = true;
+        }
     }
 
     readonly Bolme ikinci = new();
     readonly ItemsPanelTemplate listePaneli;
     readonly Style? satirStil;
+    readonly Style karoStil;
+    IntPtr Hwnd => new System.Windows.Interop.WindowInteropHelper(this).Handle;
     ListView aktif;
     static string SikDosya => Path.Combine(Sistem.Klasor, "sik.txt");
     static string DurumDosya => Path.Combine(Sistem.Klasor, "dosya.txt");
@@ -126,6 +174,9 @@ public partial class Dosya : Window
 #pragma warning disable WPF0001 // Fluent koyu tema: liste, kaydırma çubuğu, menüler hazır gelir
         ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
+        double olcek = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        SimgePx = new[] { 16, 20, 24, 32, 40, 48, 64 }.MinBy(p => Math.Abs(p - 20 * olcek));
+        (SimgeDip, KaroPx) = (SimgePx / olcek, (int)Math.Round(96 * olcek));
         InitializeComponent();
         aktif = L1;
         L2.Tag = ikinci;
@@ -138,12 +189,19 @@ public partial class Dosya : Window
             satirStil.Setters.Add(new Setter(PaddingProperty, new Thickness(4, 0, 4, 0)));
             satirStil.Setters.Add(new Setter(MarginProperty, new Thickness(0)));
         }
+        karoStil = new Style(typeof(ListViewItem), TryFindResource(typeof(ListViewItem)) as Style);
+        karoStil.Setters.Add(new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Center));
+        karoStil.Setters.Add(new Setter(VerticalContentAlignmentProperty, VerticalAlignment.Top));
+        karoStil.Setters.Add(new Setter(PaddingProperty, new Thickness(2)));
+        karoStil.Setters.Add(new Setter(MarginProperty, new Thickness(1)));
+        if (aciklar.Count == 0) Task.Run(() => { try { Directory.Delete(FtpGeciciKok, true); } catch { } }); // önceki oturumun geçici FTP kopyaları
         aciklar.Add(this);
         Closed += (_, _) =>
         {
             aciklar.Remove(this);
             Medya.Close();
             DurumKaydet();
+            ftpIptal?.Cancel();
             foreach (var b in Sekmeler.Items.Cast<Bolme>().Append(ikinci)) { b.Izle?.Dispose(); b.Ara?.Cancel(); }
         };
         YerleriDoldur();
@@ -151,14 +209,14 @@ public partial class Dosya : Window
         if (d.TryGetValue("en", out var en) && double.TryParse(en.LastOrDefault(), out double w) && double.TryParse(d.GetValueOrDefault("boy")?.LastOrDefault(), out double h) && w >= MinWidth && h >= MinHeight)
             (Width, Height) = (Math.Min(w, SystemParameters.WorkArea.Width), Math.Min(h, SystemParameters.WorkArea.Height));
         KaroDugme.IsChecked = d.ContainsKey("karo");
-        OnizDugme.IsChecked = d.ContainsKey("oniz");
+        OnizDugme.IsChecked = !d.ContainsKey("onizkapali"); // önizleme varsayılan olarak açık: dosyaya tıklayınca sağda görünür
         GorunumUygula();
         OnizDegis(null, null);
         // Belirli bir klasör istendiyse yalnız o; yoksa son oturumun sekmeleri.
-        var sekmeler = yol != null ? new List<string> { yol } : d.GetValueOrDefault("sekme")?.Where(Directory.Exists).ToList() ?? new();
+        var sekmeler = yol != null ? new List<string> { yol } : d.GetValueOrDefault("sekme")?.ToList() ?? new();
         if (sekmeler.Count == 0) sekmeler.Add(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         foreach (var s in sekmeler) SekmeAc(s);
-        if (yol == null && d.GetValueOrDefault("cift")?.LastOrDefault() is { } iki && Directory.Exists(iki))
+        if (yol == null && d.GetValueOrDefault("cift")?.LastOrDefault() is { } iki)
         {
             CiftDugme.IsChecked = true;
             Git(L2, iki, false);
@@ -184,27 +242,40 @@ public partial class Dosya : Window
     {
         var l = new List<string> { $"en={(int)RestoreBounds.Width}", $"boy={(int)RestoreBounds.Height}" };
         if (KaroDugme.IsChecked == true) l.Add("karo=1");
-        if (OnizDugme.IsChecked == true) l.Add("oniz=1");
-        if (CiftDugme.IsChecked == true && ikinci.Yol != Bilgisayar) l.Add("cift=" + ikinci.Yol);
-        l.AddRange(Sekmeler.Items.Cast<Bolme>().Where(b => b.Yol != Bilgisayar).Select(b => "sekme=" + b.Yol));
+        if (OnizDugme.IsChecked != true) l.Add("onizkapali=1");
+        // FTP sekmeleri saklanmaz: açılışta parola sorulmasın.
+        static bool Saklanir(string y) => y != Bilgisayar && y != Ag && !Ftp.Mi(y);
+        if (CiftDugme.IsChecked == true && Saklanir(ikinci.Yol)) l.Add("cift=" + ikinci.Yol);
+        l.AddRange(Sekmeler.Items.Cast<Bolme>().Select(b => b.Yuklendi ? b.Yol : b.Bekleyen ?? b.Yol).Where(Saklanir).Select(y => "sekme=" + y));
         try { File.WriteAllLines(DurumDosya, l); } catch { }
     }
 
     // ---------- yan panel
-    void YerleriDoldur()
+    // Arka planda: hazır olmayan ağ sürücüsü ya da bulut sürücüsü pencereyi bekletmesin.
+    async void YerleriDoldur()
     {
-        var l = new List<Yer> { new("Bu bilgisayar", Bilgisayar, "\uE7F4") };
-        void Ekle(string ad, string yol, string glif) { if (Directory.Exists(yol)) l.Add(new Yer(ad, yol, glif)); }
-        Ekle("Masaüstü", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "\uE8FC");
-        Ekle("İndirilenler", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), "\uE896");
-        Ekle("Belgeler", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "\uE8A5");
-        Ekle("Resimler", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "\uE8B9");
-        Ekle("Müzik", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "\uE8D6");
-        Ekle("Videolar", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "\uE714");
-        foreach (var d in DriveInfo.GetDrives().Where(d => d.IsReady))
-            l.Add(new Yer(SurucuAd(d), d.Name, "\uEDA2", $"{BoyutYaz(d.AvailableFreeSpace)} boş / {BoyutYaz(d.TotalSize)}"));
-        try { l.AddRange(File.ReadAllLines(SikDosya).Where(Directory.Exists).Select(y => new Yer(KlasorAd(y), y, "\uE734", Sik: true))); } catch { }
-        Yerler.ItemsSource = l;
+        Yerler.ItemsSource = await Task.Run(() =>
+        {
+            var l = new List<Yer> { new("Bu bilgisayar", Bilgisayar, "\uE7F4"), new("Ağ", Ag, "\uE968") };
+            bool yeniGrup = true; // grubun ilk öğesinin üstüne ince çizgi
+            void Ekle(string ad, string yol, string glif) { if (Directory.Exists(yol)) { l.Add(new Yer(ad, yol, glif, Cizgi: yeniGrup)); yeniGrup = false; } }
+            Ekle("Masaüstü", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "\uE8FC");
+            Ekle("İndirilenler", Indirilenler, "\uE896");
+            Ekle("Belgeler", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "\uE8A5");
+            Ekle("Resimler", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "\uE8B9");
+            Ekle("Müzik", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), "\uE8D6");
+            Ekle("Videolar", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "\uE714");
+            yeniGrup = true;
+            try
+            {
+                foreach (var d in DriveInfo.GetDrives())
+                    try { if (d.IsReady) { l.Add(new Yer(SurucuAd(d), d.Name, "\uEDA2", $"{BoyutYaz(d.AvailableFreeSpace)} boş / {BoyutYaz(d.TotalSize)}", Cizgi: yeniGrup)); yeniGrup = false; } } catch { }
+            }
+            catch { }
+            yeniGrup = true;
+            foreach (var y in SikOku().Where(y => Sanal(y) || Directory.Exists(y))) { l.Add(new Yer(KlasorAd(y), y, Sanal(y) ? "\uE968" : "\uE734", Sik: true, Cizgi: yeniGrup)); yeniGrup = false; }
+            return l;
+        });
     }
 
     static string SurucuAd(DriveInfo d) => $"{(string.IsNullOrEmpty(d.VolumeLabel) ? "Yerel Disk" : d.VolumeLabel)} ({d.Name.TrimEnd('\\')})";
@@ -229,7 +300,7 @@ public partial class Dosya : Window
     // Yan panele bırakılan klasör sık kullanılanlara eklenir.
     void YerBirak(object s, DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] yollar) foreach (var y in yollar.Where(Directory.Exists)) SikDegistir(y, true);
+        if ((e.Data.GetData(FtpBicim) ?? e.Data.GetData(DataFormats.FileDrop)) is string[] yollar) foreach (var y in yollar.Where(y => Ftp.Mi(y) || Directory.Exists(y))) SikDegistir(y, true);
         e.Handled = true;
     }
 
@@ -239,7 +310,8 @@ public partial class Dosya : Window
         var y = (Yer)p.DataContext;
         p.ContextMenu!.Items.Clear();
         p.ContextMenu.Items.Add(MenuOge("Yeni sekmede aç", () => SekmeAc(y.Yol)));
-        if (y.Yol != Bilgisayar) p.ContextMenu.Items.Add(MenuOge("Özellikler", () => Ozellikler(y.Yol)));
+        if (y.Yol != Bilgisayar && !Sanal(y.Yol)) p.ContextMenu.Items.Add(MenuOge("Özellikler", () => Ozellikler(y.Yol)));
+        if (y.Yol == Ag) p.ContextMenu.Items.Add(MenuOge("Sunucuya bağlan\u2026", SunucuyaBaglan));
         if (y.Sik) p.ContextMenu.Items.Add(MenuOge("Sık kullanılanlardan kaldır", () => SikDegistir(y.Yol)));
     }
 
@@ -281,7 +353,7 @@ public partial class Dosya : Window
     {
         bool cift = CiftDugme.IsChecked == true;
         IkinciSutun.Width = cift ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        if (cift && ikinci.Hepsi.Count == 0) Git(L2, B(L1).Yol, false);
+        if (cift && ikinci.Istek == 0) Git(L2, B(L1).Yol, false); // ikinci bölme hiç açılmadıysa birincinin klasörüyle başlar
         Odakla(cift ? L2 : L1);
     }
 
@@ -295,7 +367,7 @@ public partial class Dosya : Window
             l.View = karo ? null : (GridView)FindResource("Sutunlar");
             l.ItemTemplate = karo ? (DataTemplate)FindResource("Karo") : null;
             l.ItemsPanel = karo ? (ItemsPanelTemplate)FindResource("KaroPanel") : listePaneli;
-            l.ItemContainerStyle = karo ? null : satirStil;
+            l.ItemContainerStyle = karo ? karoStil : satirStil;
             ScrollViewer.SetHorizontalScrollBarVisibility(l, karo ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto); // karolar alt satıra geçsin
         }
     }
@@ -308,15 +380,7 @@ public partial class Dosya : Window
         bool degisti = aktif != l;
         aktif = l;
         (L1.Opacity, L2.Opacity) = (l == L1 ? 1 : .72, l == L2 ? 1 : .72); // etkin bölme belli olsun
-        string yol = B(l).Yol;
-        var k = new List<Yer> { new("Bu bilgisayar", Bilgisayar, "") };
-        if (yol != Bilgisayar)
-        {
-            string kok = Path.GetPathRoot(yol) ?? yol, birikim = kok;
-            k.Add(new Yer(kok.TrimEnd('\\'), kok, ""));
-            foreach (var p in yol[kok.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries)) k.Add(new Yer(p, birikim = Path.Combine(birikim, p), ""));
-        }
-        Kirintilar.ItemsSource = k;
+        Kirintilar.ItemsSource = Zincir(B(l).Yol).Select(y => new Yer(KlasorAd(y).TrimEnd('\\'), y, "")).ToList();
         Dispatcher.BeginInvoke(KirintiKaydir.ScrollToRightEnd, System.Windows.Threading.DispatcherPriority.Loaded); // uzun yolda son klasör görünsün
         Title = B(l).Ad + " \u2013 Dosyalar";
         DurumYaz();
@@ -329,41 +393,99 @@ public partial class Dosya : Window
 
     void AdresDuzenle(object? s, MouseButtonEventArgs? e)
     {
-        (KirintiKutu.Visibility, Adres.Visibility, Adres.Text) = (Visibility.Hidden, Visibility.Visible, B(aktif).Yol);
+        (KirintiKutu.Visibility, Adres.Visibility, Adres.Text) = (Visibility.Hidden, Visibility.Visible, B(aktif).Yol == Ag ? "" : B(aktif).Yol);
         Dispatcher.BeginInvoke(() => { Adres.Focus(); Adres.SelectAll(); });
     }
 
     void AdresBitti(object s, KeyboardFocusChangedEventArgs e) => (KirintiKutu.Visibility, Adres.Visibility) = (Visibility.Visible, Visibility.Collapsed);
-    void AdresTus(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { Git(aktif, Environment.ExpandEnvironmentVariables(Adres.Text.Trim().Trim('"'))); aktif.Focus(); } }
+    void AdresTus(object s, KeyEventArgs e) { if (e.Key == Key.Enter) { Git(aktif, AdresCoz(Adres.Text)); aktif.Focus(); } }
 
     // ---------- gezinme
-    async void Git(ListView l, string yol, bool gecmis = true)
+    /// Klasörü (ya da ağ / FTP konumunu) açar. Varlık denetimi ve okuma arka planda yapılır: yavaş ya da kopuk bir ağ
+    /// yolu pencereyi dondurmaz. Oturum gerekiyorsa sorar (FTP: kendi penceremiz, ağ paylaşımı: Windows'unki) ve yeniden dener.
+    async void Git(ListView l, string yol, bool gecmis = true, bool girisDenendi = false)
     {
         var b = B(l);
-        if (yol != Bilgisayar && File.Exists(yol)) yol = Path.GetDirectoryName(yol)!; // dosya yolu yazıldıysa klasörüne
-        if (yol != Bilgisayar && !Directory.Exists(yol)) { Durum.Text = "Klasör bulunamadı: " + yol; return; }
-        if (gecmis && yol != b.Yol) { b.Geri.Push(b.Yol); b.Ileri.Clear(); }
-        bool ayni = b.Yol == yol;
-        b.Yol = yol;
-        b.Ara?.Cancel();
-        b.Aranan = null;
-        if (!ayni && l == aktif) Suz.Text = "";
+        int istek = ++b.Istek;
+        if (!b.Yuklendi) { b.Bekleyen = yol; Sekmeler.Items.Refresh(); }
+        if (l == aktif && (!b.Yuklendi || yol != b.Yol)) Durum.Text = "Açılıyor: " + KlasorAd(yol) + "\u2026";
         bool gizli = GizliDugme.IsChecked == true;
-        string? hata = null;
-        var liste = await Task.Run(() => { try { return Oku(yol, gizli); } catch (Exception h) { hata = h.Message; return new List<Oge>(); } });
-        if (b.Yol != yol || b.Aranan != null) return; // bu arada başka yere gidildi ya da arama başladı
-        b.Hepsi = liste;
+        Exception? hata = null;
+        string bos = "";
+        var liste = await Task.Run(() =>
+        {
+            try
+            {
+                if (yol != Bilgisayar && !Sanal(yol))
+                {
+                    if (File.Exists(yol)) yol = Path.GetDirectoryName(yol)!; // dosya yolu yazıldıysa klasörüne
+                    // Ağ yolunda "yok" yanıtı oturum gerektiği anlamına gelebilir: asıl hatayı okuma versin.
+                    else if (!Directory.Exists(yol) && !yol.StartsWith(@"\\")) throw new DirectoryNotFoundException("Klasör bulunamadı: " + yol);
+                }
+                var okunan = Oku(yol, gizli);
+                bos = BosAlan(yol);
+                return okunan;
+            }
+            catch (Exception h) { hata = h; return null; }
+        });
+        if (istek != b.Istek) return; // bu arada başka yere gidildi ya da arama başladı
+        if (liste == null)
+        {
+            if (hata is Ftp.GirisGerek g)
+            {
+                if (Ftp.GirisSor(this, Ftp.Kok(yol), g.Reddedildi) is { } yeniKok) { Git(l, yeniKok + Ftp.Ayir(yol).Yol, gecmis, true); return; }
+            }
+            else if (!girisDenendi && yol.StartsWith(@"\\") && GirisHatasi(hata!))
+            {
+                IntPtr hwnd = Hwnd;
+                if (await Sistem.Sta(() => AgBaglan(hwnd, yol)) == 0 && istek == b.Istek) { Git(l, yol, gecmis, true); return; }
+                if (istek != b.Istek) return;
+            }
+            if (!b.Yuklendi) Git(l, Bilgisayar, false); // yeni sekme açılamadıysa boş kalmasın
+            if (l == aktif) Bildir(hata is Ftp.GirisGerek ? "Oturum açılmadı: " + Ftp.Ad(Ftp.Kok(yol)) : hata!.Message.Trim().TrimEnd('.'));
+            return;
+        }
+        bool ayni = b.Yuklendi && b.Yol == yol;
+        if (gecmis && !ayni && b.Yuklendi) { b.Geri.Push(b.Yol); b.Ileri.Clear(); }
+        b.Ara?.Cancel();
+        (b.Yol, b.Yuklendi, b.Bekleyen, b.Hepsi, b.Bos, b.Aranan) = (yol, true, null, liste, bos, null);
+        if (!ayni && l == aktif && B(l) == b && Suz.Text != "") Suz.Text = "";
         if (!ayni || b.Izle == null) Izle(b);
         Sekmeler.Items.Refresh();
-        if (B(l) == b) { Goster(l); if (l == aktif) Odakla(l, false); }
-        if (hata != null) Durum.Text = hata;
+        if (B(l) == b)
+        {
+            Goster(l);
+            if (!ayni) Kaydirici(l)?.ScrollToTop(); // yeni klasör baştan görünsün
+            if (l == aktif) Odakla(l, false);
+        }
+        if (!ayni && (Ftp.Mi(yol) || yol.StartsWith(@"\\"))) _ = Task.Run(() => AgHatirla(yol));
+        if (yol == Ag) AgKesfiEkle(l, b, istek);
     }
+
+    static ScrollViewer? Kaydirici(DependencyObject d)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = VisualTreeHelper.GetChild(d, i);
+            if (c is ScrollViewer s) return s;
+            if (Kaydirici(c) is { } alt) return alt;
+        }
+        return null;
+    }
+
+    static string BosAlan(string yol)
+    {
+        try { if (yol != Bilgisayar && !Sanal(yol) && Path.GetPathRoot(yol) is { Length: > 0 } kok && !kok.StartsWith(@"\\")) return $"{kok.TrimEnd('\\')} {BoyutYaz(new DriveInfo(kok).AvailableFreeSpace)} boş"; } catch { }
+        return "";
+    }
+
+    static string TurAd(string ad) => Path.GetExtension(ad).TrimStart('.').ToUpperInvariant() is { Length: > 0 } uz ? uz + " dosyası" : "Dosya";
+    const string BagTur = "Bağlantı"; // FTP'de sembolik bağlantı: dosyayı da klasörü de gösterebilir
 
     static Oge OgeYap(FileSystemInfo f, string? ad = null, string? tur = null)
     {
         bool k = (f.Attributes & FileAttributes.Directory) != 0;
-        string uz = k ? "" : f.Extension.TrimStart('.').ToUpperInvariant();
-        return new Oge { Yol = f.FullName, Ad = ad ?? f.Name, Klasor = k, Tarih = f.LastWriteTime, Boyut = k ? -1 : ((FileInfo)f).Length, Tur = tur ?? (k ? "Klasör" : uz == "" ? "Dosya" : uz + " dosyası") };
+        return new Oge { Yol = f.FullName, Ad = ad ?? f.Name, Klasor = k, Tarih = f.LastWriteTime, Boyut = k ? -1 : ((FileInfo)f).Length, Tur = tur ?? (k ? "Klasör" : TurAd(f.Name)) };
     }
 
     static List<Oge> Oku(string yol, bool gizli)
@@ -372,6 +494,13 @@ public partial class Dosya : Window
             return DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => new Oge
             {
                 Yol = d.Name, Ad = SurucuAd(d), Klasor = true, Surucu = true, Boyut = d.TotalSize, Tur = BoyutYaz(d.AvailableFreeSpace) + " boş",
+            }).ToList();
+        if (yol == Ag) return AgOku();
+        if (Sunucu(yol)) return Paylasimlar(yol, gizli);
+        if (Ftp.Mi(yol))
+            return Ftp.Listele(yol).Where(g => gizli || !g.Ad.StartsWith('.')).Select(g => new Oge
+            {
+                Yol = Ftp.Birlestir(yol, g.Ad), Ad = g.Ad, Klasor = g.Klasor, Tarih = g.Tarih, Boyut = g.Klasor ? -1 : g.Boyut, Tur = g.Bag ? BagTur : g.Klasor ? "Klasör" : TurAd(g.Ad),
             }).ToList();
         return new DirectoryInfo(yol).EnumerateFileSystemInfos()
             .Where(f => gizli || (f.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0).Select(f => OgeYap(f)).ToList();
@@ -382,7 +511,7 @@ public partial class Dosya : Window
     {
         b.Izle?.Dispose();
         b.Izle = null;
-        if (b.Yol == Bilgisayar) return;
+        if (b.Yol == Bilgisayar || Sanal(b.Yol)) return;
         try
         {
             var w = b.Izle = new FileSystemWatcher(b.Yol) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite, EnableRaisingEvents = true };
@@ -431,9 +560,14 @@ public partial class Dosya : Window
         string m = b.Aranan != null ? $"\u201C{b.Aranan}\u201D için {n} sonuç" + (n >= AramaSiniri ? $" (ilk {AramaSiniri})" : "") + "  ·  Esc: klasöre dön"
             : $"{n} öğe" + (n != b.Hepsi.Count ? $" (toplam {b.Hepsi.Count})" : "");
         if (sec > 0) m += $"  ·  {sec} seçili" + (boyut > 0 ? ", " + BoyutYaz(boyut) : "");
-        try { if (b.Yol != Bilgisayar && Path.GetPathRoot(b.Yol) is { Length: > 0 } kok && !kok.StartsWith(@"\\")) m += $"  ·  {kok.TrimEnd('\\')} {BoyutYaz(new DriveInfo(kok).AvailableFreeSpace)} boş"; } catch { }
+        if (b.Bos != "") m += "  ·  " + b.Bos;
+        if (bildirim is var (yazi, bitis) && DateTime.Now < bitis) m = yazi + "   ·   " + m;
         Durum.Text = m;
     }
+
+    /// Durum çubuğunda birkaç saniye öne çıkan bildirim (işlem sonucu, hata).
+    (string Yazi, DateTime Bitis)? bildirim;
+    void Bildir(string yazi) { bildirim = (yazi, DateTime.Now.AddSeconds(8)); DurumYaz(); }
 
     void SiraDegis(ListView l, string a)
     {
@@ -446,7 +580,7 @@ public partial class Dosya : Window
 
     void GeriTikla(object? s, RoutedEventArgs? e) { var b = B(aktif); if (b.Geri.Count > 0) { b.Ileri.Push(b.Yol); Git(aktif, b.Geri.Pop(), false); } }
     void IleriTikla(object? s, RoutedEventArgs? e) { var b = B(aktif); if (b.Ileri.Count > 0) { b.Geri.Push(b.Yol); Git(aktif, b.Ileri.Pop(), false); } }
-    void YukariTikla(object? s, RoutedEventArgs? e) { var b = B(aktif); if (b.Aranan != null) Git(aktif, b.Yol, false); else if (b.Yol != Bilgisayar) Git(aktif, Path.GetDirectoryName(b.Yol.TrimEnd('\\')) ?? Bilgisayar); }
+    void YukariTikla(object? s, RoutedEventArgs? e) { var b = B(aktif); if (b.Aranan != null) Git(aktif, b.Yol, false); else if (b.Yol != Bilgisayar) Git(aktif, Ust(b.Yol)); }
     void YenileTikla(object? s, RoutedEventArgs? e) { Git(L1, B(L1).Yol, false); if (CiftDugme.IsChecked == true) Git(L2, ikinci.Yol, false); YerleriDoldur(); }
 
     // ---------- süzme ve alt klasörlerde arama
@@ -498,7 +632,9 @@ public partial class Dosya : Window
     async void Ara(ListView l, string terim)
     {
         var b = B(l);
-        if (b.Yol == Bilgisayar || terim == "") return;
+        if (terim == "") return;
+        if (Islemsiz(b.Yol) || Ftp.Mi(b.Yol)) { Bildir("Alt klasör araması yalnız yerel ve ağ klasörlerinde yapılır; burada yazdıkça süzebilirsin"); return; }
+        b.Istek++; // süren bir klasör okuması sonuçların üstüne yazmasın
         b.Ara?.Cancel();
         var iptal = b.Ara = new CancellationTokenSource();
         b.Aranan = terim;
@@ -563,6 +699,7 @@ public partial class Dosya : Window
     void MedyaBitti(object s, RoutedEventArgs e) { Medya.Stop(); oynuyor = false; OynatDugme.Content = "\uE768"; }
 
     /// Seçili tek öğeyi gösterir: resim, metin (ilk 200 KB), ses / video; diğerlerinde Windows'un küçük resmi (PDF, Office…) ya da simgesi.
+    /// FTP'deki resim ve metin dosyaları (8 MB'a kadar) önce geçici klasöre indirilir.
     async void Onizle()
     {
         int sira = ++onizSira;
@@ -570,16 +707,32 @@ public partial class Dosya : Window
         (oynuyor, OynatDugme.Content, OnizResim.Source, OnizMetin.Text) = (false, "\uE768", null, "");
         (OnizResim.Visibility, OnizMetin.Visibility, OnizMedya.Visibility) = (Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed);
         if (OnizDugme.IsChecked != true) return;
-        if (aktif.SelectedItems.Count != 1) { OnizBilgi.Text = aktif.SelectedItems.Count > 1 ? $"{aktif.SelectedItems.Count} öğe seçili" : "Önizleme için bir öğe seç"; return; }
+        if (aktif.SelectedItems.Count != 1) { OnizBilgi.Text = aktif.SelectedItems.Count > 1 ? $"{aktif.SelectedItems.Count} öğe seçili" : "Önizleme için bir dosyaya tıkla"; return; }
         var o = (Oge)aktif.SelectedItem;
-        string uz = Path.GetExtension(o.Yol), bilgi = Path.GetFileName(o.Yol.TrimEnd('\\')) is { Length: > 0 } a ? a : o.Ad;
+        string uz = Path.GetExtension(o.Yol), yol = o.Yol, bilgi = AdAl(o.Yol) is { Length: > 0 } a ? a : o.Ad;
         bilgi += "\n" + o.Tur + (o.Boyut >= 0 && !o.Surucu ? "  ·  " + BoyutYaz(o.Boyut) : "") + (o.Tarih == default ? "" : "\n" + o.TarihYazi);
         OnizBilgi.Text = bilgi;
         try
         {
+            if (Sanal(yol))
+            {
+                bool inebilir = Ftp.Mi(yol) && !o.Klasor && o.Boyut is >= 0 and <= 8 * 1024 * 1024 && (ResimUz.Contains(uz) || MetinUz.Contains(uz));
+                if (!inebilir)
+                {
+                    var simge = await Task.Run(() => Sistem.Simge(SimgeKaynak(o), 256));
+                    if (sira == onizSira) OnizResim.Source = simge;
+                    return;
+                }
+                await Task.Delay(250); // seçim hızla değişirken her dosya inmesin
+                if (sira != onizSira) return;
+                OnizBilgi.Text = bilgi + "\nİndiriliyor\u2026";
+                yol = await FtpGecici(o);
+                if (sira != onizSira) return;
+                OnizBilgi.Text = bilgi;
+            }
             if (o.Klasor)
             {
-                var (resim, adet) = await Task.Run(() => (Sistem.Simge(o.Yol, 256), o.Surucu ? -1 : Directory.EnumerateFileSystemEntries(o.Yol).Take(100000).Count()));
+                var (resim, adet) = await Task.Run(() => (Sistem.Simge(yol, 256), o.Surucu ? -1 : Directory.EnumerateFileSystemEntries(yol).Take(100000).Count()));
                 if (sira != onizSira) return;
                 OnizResim.Source = resim;
                 if (adet >= 0) OnizBilgi.Text = bilgi + $"\n{adet} öğe";
@@ -589,11 +742,11 @@ public partial class Dosya : Window
                 var (resim, en, boy) = await Task.Run(() =>
                 {
                     int w, h;
-                    using (var akis = File.OpenRead(o.Yol)) { var kare = BitmapDecoder.Create(akis, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0]; (w, h) = (kare.PixelWidth, kare.PixelHeight); }
+                    using (var akis = File.OpenRead(yol)) { var kare = BitmapDecoder.Create(akis, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0]; (w, h) = (kare.PixelWidth, kare.PixelHeight); }
                     var r = new BitmapImage();
                     r.BeginInit();
                     r.CacheOption = BitmapCacheOption.OnLoad; // dosya kilitli kalmasın
-                    r.UriSource = new Uri(o.Yol);
+                    r.UriSource = new Uri(yol);
                     if (w > 1400) r.DecodePixelWidth = 1400; // dev fotoğrafı küçülterek çöz
                     r.EndInit();
                     r.Freeze();
@@ -607,7 +760,7 @@ public partial class Dosya : Window
             {
                 string metin = await Task.Run(() =>
                 {
-                    using var okur = new StreamReader(o.Yol, true);
+                    using var okur = new StreamReader(yol, true);
                     var tampon = new char[200_000];
                     int n = okur.ReadBlock(tampon, 0, tampon.Length);
                     return new string(tampon, 0, n) + (okur.EndOfStream ? "" : "\n\u2026");
@@ -619,12 +772,12 @@ public partial class Dosya : Window
             else if (MedyaUz.Contains(uz))
             {
                 (OnizMedya.Visibility, OnizResim.Visibility) = (Visibility.Visible, Visibility.Collapsed);
-                Medya.Source = new Uri(o.Yol);
+                Medya.Source = new Uri(yol);
                 Medya.Play(); Medya.Pause(); // ilk kareyi göster, oynatmayı kullanıcı başlatsın
             }
             else
             {
-                var resim = await Task.Run(() => Sistem.Simge(o.Yol, 512, true));
+                var resim = await Task.Run(() => Sistem.Simge(yol, 512, true));
                 if (sira != onizSira) return;
                 OnizResim.Source = resim;
             }
@@ -634,63 +787,94 @@ public partial class Dosya : Window
 
     // ---------- işlemler
     List<Oge> Secili => aktif.SelectedItems.Cast<Oge>().ToList();
-    bool Kokte => B(aktif).Yol == Bilgisayar;
+    bool Kokte => Islemsiz(B(aktif).Yol);
 
     void CiftTik(object s, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && e.OriginalSource is DependencyObject d && ItemsControl.ContainerFromElement((ListView)s, d) is ListViewItem { DataContext: Oge o }) Calistir(o);
+        if (e.ChangedButton != MouseButton.Left || e.OriginalSource is not DependencyObject d) return;
+        if (ItemsControl.ContainerFromElement((ListView)s, d) is ListViewItem { DataContext: Oge o }) { Calistir(o); return; }
+        // Boş alana çift tık: geri (geçmiş yoksa üst klasör). Sütun başlığı ve kaydırma çubuğu boş alan sayılmaz.
+        for (var u = d; u != null && u != s; u = u is Visual ? VisualTreeHelper.GetParent(u) : LogicalTreeHelper.GetParent(u))
+            if (u is GridViewColumnHeader or ScrollBar) return;
+        Odakla((ListView)s, false);
+        if (B(aktif).Geri.Count > 0) GeriTikla(null, null); else YukariTikla(null, null);
     }
 
-    void Calistir(Oge o) { if (o.Klasor) Git(aktif, o.Yol); else Uygulamalar.Ac(o.Yol); }
+    async void Calistir(Oge o)
+    {
+        if (o.Klasor) { Git(aktif, o.Yol); return; }
+        if (!Ftp.Mi(o.Yol)) { Uygulamalar.Ac(o.Yol); return; }
+        var l = aktif;
+        // FTP bağlantısı klasörü de gösterebilir: listelenebiliyorsa klasör gibi aç.
+        if (o.Tur == BagTur && await Task.Run(() => { try { Ftp.Listele(o.Yol); return true; } catch { return false; } })) { Git(l, o.Yol); return; }
+        FtpAc(o);
+    }
+
+    void GeriAlTikla(object s, RoutedEventArgs e) => GeriAl();
 
     static readonly Dictionary<string, string> menuSimge = new()
     {
         ["Aç"] = "\uE8E5", ["Yeni sekmede aç"] = "\uE8A7", ["Kes"] = "\uE8C6", ["Kopyala"] = "\uE8C8", ["Yapıştır"] = "\uE77F",
-        ["Yeniden adlandır"] = "\uE8AC", ["Toplu yeniden adlandır\u2026"] = "\uE8AC", ["Sil (geri dönüşüm kutusu)"] = "\uE74D",
+        ["Yeniden adlandır"] = "\uE8AC", ["Toplu yeniden adlandır\u2026"] = "\uE8AC", ["Sil (geri dönüşüm kutusu)"] = "\uE74D", ["Sil"] = "\uE74D",
         ["Zip'e sıkıştır"] = "\uF012", ["Klasöre çıkar"] = "\uF012", ["Özellikler"] = "\uE946", ["Yeni klasör"] = "\uE8F4", ["Yeni metin belgesi"] = "\uE7C3",
         ["Burada PowerShell aç"] = "\uE756", ["Yolu kopyala"] = "\uE71B", ["Tümünü seç"] = "\uE8B3", ["Sırala"] = "\uE8CB",
         ["Sık kullanılanlara ekle"] = "\uE734", ["Sık kullanılanlardan kaldır"] = "\uE8D9", ["Diğer seçenekler"] = "\uE712",
+        ["İndirilenler'e indir"] = "\uE896", ["Sunucuya bağlan\u2026"] = "\uE968", ["Ağ sürücüsü bağla\u2026"] = "\uE8CE", ["Geri al"] = "\uE7A7", ["Yinele"] = "\uE7A6",
     };
 
     static MenuItem MenuOge(string baslik, Action is_, string kisayol = "")
     {
         var m = new MenuItem { Header = baslik, InputGestureText = kisayol };
-        if (menuSimge.TryGetValue(baslik, out var g)) m.Icon = new TextBlock { Text = g, FontFamily = (FontFamily)Application.Current.FindResource("Simge"), FontSize = 14 };
+        if (menuSimge.TryGetValue(baslik.Split(':')[0], out var g)) m.Icon = new TextBlock { Text = g, FontFamily = (FontFamily)Application.Current.FindResource("Simge"), FontSize = 14 };
         m.Click += (_, _) => is_();
         return m;
     }
 
-    /// Windows kabuk eklentilerinin komutları (WinRAR, antivirüs, Gönder…) kendi menümüzün içinde: alt menü ilk açıldığında yüklenir,
-    /// böylece sağ tık anında açılır. Shift+sağ tık kabuğun ek komutlarını da getirir.
+    /// Windows kabuk eklentilerinin komutları (WinRAR, antivirüs, Gönder…) kendi menümüzün içinde. Alt menü ilk açıldığında,
+    /// kabuğun kendi iş parçacığında yüklenir: sağ tık anında açılır ve yavaş bir eklenti pencereyi dondurmaz.
+    /// Shift+sağ tık kabuğun ek komutlarını da getirir.
     MenuItem KabukAltMenu(ContextMenu menu, List<string> yollar, string klasor)
     {
         var ust = MenuOge("Diğer seçenekler", () => { });
         ust.Items.Add(new MenuItem { Header = "Yükleniyor\u2026", IsEnabled = false });
         KabukMenu.Oturum? oturum = null;
-        bool genis = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        ust.SubmenuOpened += (_, e) =>
+        bool genis = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), istendi = false, kapandi = false;
+        IntPtr hwnd = Hwnd;
+        ust.SubmenuOpened += async (_, e) =>
         {
-            if (e.OriginalSource != ust || oturum != null) return;
-            oturum = KabukMenu.Ac(this, yollar, klasor, genis);
+            if (e.OriginalSource != ust || istendi) return;
+            istendi = true;
+            var o = await Sistem.Kabukta(() => KabukMenu.Ac(hwnd, yollar, klasor, genis));
+            if (kapandi) { if (o != null) _ = Sistem.Kabukta(() => { o.Dispose(); return 0; }); return; } // yüklenirken menü kapandı
+            oturum = o;
             ust.Items.Clear();
-            if (oturum == null || oturum.Kalemler.Count == 0) ust.Items.Add(new MenuItem { Header = "Başka komut yok", IsEnabled = false });
-            else KabukDoldur(ust.Items, oturum.Kalemler, oturum);
+            if (o == null || o.Kalemler.Count == 0) ust.Items.Add(new MenuItem { Header = "Başka komut yok", IsEnabled = false });
+            else KabukDoldur(ust.Items, o.Kalemler, o);
         };
-        RoutedEventHandler? kapandi = null;
-        // Tıklama, menü kapandıktan sonra (Render önceliğinde) çalışır: kabuk nesnesini ondan sonra bırak.
-        kapandi = (_, _) => { menu.Closed -= kapandi; var o = oturum; Dispatcher.BeginInvoke(() => o?.Dispose(), System.Windows.Threading.DispatcherPriority.ApplicationIdle); };
-        menu.Closed += kapandi;
+        RoutedEventHandler? kapat = null;
+        // Tıklanan komut menü kapandıktan sonra çalışır: kabuk nesnesi ondan sonra, aynı iş parçacığının sırasında bırakılır.
+        kapat = (_, _) =>
+        {
+            menu.Closed -= kapat;
+            kapandi = true;
+            Dispatcher.BeginInvoke(() => { if (oturum is { } o) _ = Sistem.Kabukta(() => { o.Dispose(); return 0; }); }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        };
+        menu.Closed += kapat;
         return ust;
     }
 
-    static void KabukDoldur(ItemCollection hedef, List<KabukMenu.Kalem> kalemler, KabukMenu.Oturum oturum)
+    /// Menü gruplarını ayıran ince çizgi (temanınkinden biraz belirgin).
+    Separator Cizgi() => new() { Template = (ControlTemplate)FindResource("CizgiSablon") };
+
+    void KabukDoldur(ItemCollection hedef, List<KabukMenu.Kalem> kalemler, KabukMenu.Oturum oturum)
     {
         foreach (var k in kalemler)
         {
-            if (k.Ayrac) { hedef.Add(new Separator()); continue; }
+            if (k.Ayrac) { hedef.Add(Cizgi()); continue; }
             var m = new MenuItem { Header = k.Ad, IsEnabled = k.Etkin, IsChecked = k.Isaretli };
             if (k.Simge != null) m.Icon = new Image { Source = k.Simge, Width = 16, Height = 16 };
-            if (k.Alt != null) KabukDoldur(m.Items, k.Alt, oturum); else m.Click += (_, _) => oturum.Calistir(k.Komut);
+            if (k.Alt != null) KabukDoldur(m.Items, k.Alt, oturum);
+            else m.Click += (_, _) => _ = Sistem.Kabukta(() => { oturum.Calistir(k.Komut); return 0; });
             hedef.Add(m);
         }
     }
@@ -705,71 +889,88 @@ public partial class Dosya : Window
         var sec = Secili;
         var b = B(l);
         string yol = b.Yol;
-        bool kok = yol == Bilgisayar;
+        // liste: içinde dosya işlemi olmayan görünüm (sürücüler, ağ, paylaşımlar)
+        bool liste = Islemsiz(yol), ftp = Ftp.Mi(yol), ara = b.Aranan != null, cift = CiftDugme.IsChecked == true, yazilir = !liste && !ara;
         if (sec.Count > 0)
         {
             m.Add(MenuOge("Aç", () => sec.ForEach(Calistir), "Enter"));
-            if (sec.Count == 1 && !sec[0].Klasor) m.Add(MenuOge("Birlikte aç\u2026", () => System.Diagnostics.Process.Start("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {sec[0].Yol}")));
+            if (sec.Count == 1 && !sec[0].Klasor && !ftp) m.Add(MenuOge("Birlikte aç\u2026", () => System.Diagnostics.Process.Start("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {sec[0].Yol}")));
             if (sec.Count == 1 && sec[0].Klasor)
             {
                 m.Add(MenuOge("Yeni sekmede aç", () => SekmeAc(sec[0].Yol)));
-                if (CiftDugme.IsChecked == true) m.Add(MenuOge("Diğer bölmede aç", () => Git(Diger, sec[0].Yol)));
+                if (cift) m.Add(MenuOge("Diğer bölmede aç", () => Git(Diger, sec[0].Yol)));
                 m.Add(MenuOge(SikOku().Contains(sec[0].Yol) ? "Sık kullanılanlardan kaldır" : "Sık kullanılanlara ekle", () => SikDegistir(sec[0].Yol)));
+                if (yol == Ag && AgKayitli().Contains(sec[0].Yol, StringComparer.OrdinalIgnoreCase))
+                    m.Add(MenuOge(Ftp.Mi(sec[0].Yol) ? "Listeden kaldır ve parolayı unut" : "Listeden kaldır", () => { AgUnut(sec[0].Yol); YenileTikla(null, null); }));
+                if (sec[0].Surucu && AgSurucuHedef(sec[0].Yol) != "") m.Add(MenuOge("Ağ sürücüsünün bağlantısını kes", () => SurucuKes(sec[0].Yol)));
             }
-            if (b.Aranan != null && sec.Count == 1) m.Add(MenuOge("Bulunduğu klasöre git", () => Git(aktif, Path.GetDirectoryName(sec[0].Yol)!)));
-            if (!kok)
+            if (ara && sec.Count == 1) m.Add(MenuOge("Bulunduğu klasöre git", () => Git(aktif, Path.GetDirectoryName(sec[0].Yol)!)));
+            if (!liste)
             {
-                m.Add(new Separator());
+                m.Add(Cizgi());
                 m.Add(MenuOge("Kes", () => Panoya(true), "Ctrl+X"));
                 m.Add(MenuOge("Kopyala", () => Panoya(false), "Ctrl+C"));
             }
         }
-        if (!kok && b.Aranan == null && Clipboard.ContainsFileDropList()) m.Add(MenuOge("Yapıştır", Yapistir, "Ctrl+V"));
-        if (sec.Count > 0 && !kok)
+        if (yazilir && (Clipboard.ContainsFileDropList() || ftpPano != null)) m.Add(MenuOge("Yapıştır", Yapistir, "Ctrl+V"));
+        if (sec.Count > 0 && !liste)
         {
-            if (CiftDugme.IsChecked == true && B(Diger).Yol != Bilgisayar)
+            if (ftp) m.Add(MenuOge("İndirilenler'e indir", () => Islem(2, sec.Select(o => o.Yol), Indirilenler)));
+            if (cift && !Islemsiz(B(Diger).Yol))
             {
                 m.Add(MenuOge("Diğer bölmeye kopyala", () => Islem(2, sec.Select(o => o.Yol), B(Diger).Yol)));
                 m.Add(MenuOge("Diğer bölmeye taşı", () => Islem(1, sec.Select(o => o.Yol), B(Diger).Yol)));
             }
-            m.Add(new Separator());
+            m.Add(Cizgi());
             m.Add(MenuOge(sec.Count == 1 ? "Yeniden adlandır" : "Toplu yeniden adlandır\u2026", YenidenAdlandir, "F2"));
-            m.Add(MenuOge("Sil (geri dönüşüm kutusu)", () => Sil(false), "Del"));
-            m.Add(MenuOge("Kalıcı olarak sil", () => Sil(true), "Shift+Del"));
-            m.Add(new Separator());
-            m.Add(MenuOge("Zip'e sıkıştır", () => Sikistir(sec)));
-            if (sec.Count == 1 && Path.GetExtension(sec[0].Yol).Equals(".zip", StringComparison.OrdinalIgnoreCase)) m.Add(MenuOge("Klasöre çıkar", () => Cikar(sec[0])));
-            if (sec.Any(o => o.Klasor)) m.Add(MenuOge("Klasör boyutunu hesapla", () => BoyutHesapla(sec.Where(o => o.Klasor).ToList())));
-            m.Add(new Separator());
+            if (ftp) m.Add(MenuOge("Sil", () => Sil(true), "Del"));
+            else
+            {
+                m.Add(MenuOge("Sil (geri dönüşüm kutusu)", () => Sil(false), "Del"));
+                m.Add(MenuOge("Kalıcı olarak sil", () => Sil(true), "Shift+Del"));
+                m.Add(Cizgi());
+                m.Add(MenuOge("Zip'e sıkıştır", () => Sikistir(sec)));
+                if (sec.Count == 1 && Path.GetExtension(sec[0].Yol).Equals(".zip", StringComparison.OrdinalIgnoreCase)) m.Add(MenuOge("Klasöre çıkar", () => Cikar(sec[0])));
+                if (sec.Any(o => o.Klasor)) m.Add(MenuOge("Klasör boyutunu hesapla", () => BoyutHesapla(sec.Where(o => o.Klasor).ToList())));
+            }
+            m.Add(Cizgi());
             m.Add(MenuOge("Yolu kopyala", () => Clipboard.SetText(string.Join("\r\n", sec.Select(o => o.Yol))), "Ctrl+Shift+C"));
-            m.Add(MenuOge("Adı kopyala", () => Clipboard.SetText(string.Join("\r\n", sec.Select(o => Path.GetFileName(o.Yol))))));
-            m.Add(MenuOge("Windows Gezgini'nde göster", () => System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{sec[0].Yol}\"")));
+            m.Add(MenuOge("Adı kopyala", () => Clipboard.SetText(string.Join("\r\n", sec.Select(o => AdAl(o.Yol))))));
+            if (!ftp) m.Add(MenuOge("Windows Gezgini'nde göster", () => System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{sec[0].Yol}\"")));
         }
-        if (sec.Count == 1) m.Add(MenuOge("Özellikler", () => Ozellikler(sec[0].Yol), "Alt+Enter"));
+        if (sec.Count == 1 && !Sanal(sec[0].Yol)) m.Add(MenuOge("Özellikler", () => Ozellikler(sec[0].Yol), "Alt+Enter"));
         if (sec.Count == 0)
         {
-            if (!kok && b.Aranan == null)
+            if (yazilir)
             {
                 m.Add(MenuOge("Yeni klasör", () => YeniKlasorTikla(null, null), "Ctrl+Shift+N"));
-                m.Add(MenuOge("Yeni metin belgesi", YeniDosya));
-                m.Add(new Separator());
-                m.Add(MenuOge("Burada PowerShell aç", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = yol, UseShellExecute = true })));
+                if (!ftp)
+                {
+                    m.Add(MenuOge("Yeni metin belgesi", YeniDosya));
+                    m.Add(Cizgi());
+                    m.Add(MenuOge("Burada PowerShell aç", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe") { WorkingDirectory = yol, UseShellExecute = true })));
+                }
                 m.Add(MenuOge("Yolu kopyala", () => Clipboard.SetText(yol), "Ctrl+Shift+C"));
-                m.Add(MenuOge("Özellikler", () => Ozellikler(yol)));
+                if (!ftp) m.Add(MenuOge("Özellikler", () => Ozellikler(yol)));
             }
+            if (liste)
+            {
+                m.Add(MenuOge("Sunucuya bağlan\u2026", SunucuyaBaglan));
+                m.Add(MenuOge("Ağ sürücüsü bağla\u2026", SurucuBagla));
+            }
+            if (geriYigin.Count > 0) m.Add(MenuOge("Geri al: " + geriYigin.Peek().Ad, () => GeriAl(), "Ctrl+Z"));
+            if (ileriYigin.Count > 0) m.Add(MenuOge("Yinele: " + ileriYigin.Peek().Ad, () => GeriAl(true), "Ctrl+Y"));
             var sira = new MenuItem { Header = "Sırala" };
             foreach (var (ad, anahtar) in new[] { ("Ad", "Ad"), ("Değiştirilme", "Tarih"), ("Tür", "Tur"), ("Boyut", "Boyut") })
-            {
-                var oge = MenuOge(ad + (b.Sira == anahtar ? b.Azalan ? "  \u2193" : "  \u2191" : ""), () => SiraDegis(l, anahtar));
-                sira.Items.Add(oge);
-            }
+                sira.Items.Add(MenuOge(ad + (b.Sira == anahtar ? b.Azalan ? "  \u2193" : "  \u2191" : ""), () => SiraDegis(l, anahtar)));
             m.Add(sira);
             m.Add(MenuOge("Tümünü seç", l.SelectAll, "Ctrl+A"));
         }
         else m.Add(MenuOge("Seçimi ters çevir", SecimiCevir, "Ctrl+I"));
-        if (sec.Count > 0 || !kok && b.Aranan == null)
+        // Windows eklentilerinin komutları: gerçek dosya ve klasörler için (FTP ve "Ağ" listesinde yok).
+        if (!ftp && yol != Ag && (sec.Count > 0 ? sec.All(o => !Ftp.Mi(o.Yol)) : yazilir))
         {
-            m.Add(new Separator());
+            m.Add(Cizgi());
             m.Add(KabukAltMenu(l.ContextMenu, sec.Select(o => o.Yol).ToList(), yol));
         }
         return m.Count > 0;
@@ -785,32 +986,55 @@ public partial class Dosya : Window
     }
 
     // Pano Windows Gezgini ile ortak: dosya listesi + "kes mi kopyala mı" bilgisi.
+    const string FtpBicim = "WinBarDesktop.Ftp"; // bölmeler arası sürüklenen FTP adresleri
+
     void Panoya(bool kes)
     {
         var sec = Secili;
         if (sec.Count == 0 || Kokte) return;
-        var d = new DataObject();
-        var l = new StringCollection();
-        l.AddRange(sec.Select(o => o.Yol).ToArray());
-        d.SetFileDropList(l);
-        d.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(kes ? 2 : 5)));
-        Clipboard.SetDataObject(d, true);
-        Durum.Text = $"{sec.Count} öğe {(kes ? "kesildi" : "kopyalandı")}";
+        if (Ftp.Mi(sec[0].Yol))
+        {
+            // Windows panosu FTP adresi taşıyamaz: kendi içimizde tutulur, panoya adresler yazı olarak konur.
+            ftpPano = (sec.Select(o => o.Yol).ToList(), kes);
+            Clipboard.SetText(string.Join("\r\n", sec.Select(o => o.Yol)));
+        }
+        else
+        {
+            ftpPano = null;
+            var d = new DataObject();
+            var l = new StringCollection();
+            l.AddRange(sec.Select(o => o.Yol).ToArray());
+            d.SetFileDropList(l);
+            d.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(kes ? 2 : 5)));
+            Clipboard.SetDataObject(d, true);
+        }
+        Bildir($"{sec.Count} öğe {(kes ? "kesildi" : "kopyalandı")}");
     }
 
     void Yapistir()
     {
-        if (Kokte || B(aktif).Aranan != null || !Clipboard.ContainsFileDropList()) return;
-        bool tasi = Clipboard.GetData("Preferred DropEffect") is MemoryStream m && m.Length >= 4 && (m.ToArray()[0] & 2) != 0;
-        Islem(tasi ? 1 : 2, Clipboard.GetFileDropList().Cast<string>(), B(aktif).Yol);
+        if (Kokte || B(aktif).Aranan != null) return;
+        string hedef = B(aktif).Yol;
+        if (Clipboard.ContainsFileDropList())
+        {
+            bool tasi = Clipboard.GetData("Preferred DropEffect") is MemoryStream m && m.Length >= 4 && (m.ToArray()[0] & 2) != 0;
+            Islem(tasi ? 1 : 2, Clipboard.GetFileDropList().Cast<string>(), hedef);
+        }
+        else if (ftpPano is var (yollar, kes))
+        {
+            if (yollar.Any(y => Ftp.Ust(y).Equals(hedef, StringComparison.OrdinalIgnoreCase))) { Bildir("Öğeler zaten bu klasörde"); return; }
+            if (kes) ftpPano = null;
+            Islem(kes ? 1 : 2, yollar, hedef);
+        }
     }
 
     void Sil(bool kalici) { var sec = Secili; if (sec.Count > 0 && !Kokte) Islem(3, sec.Select(o => o.Yol), null, kalici); }
 
-    static void Tasi(Oge o, string yeniAd)
+    static (string, string) Tasi(Oge o, string yeniAd)
     {
         string yeni = Path.Combine(Path.GetDirectoryName(o.Yol)!, yeniAd);
         if (o.Klasor) Directory.Move(o.Yol, yeni); else File.Move(o.Yol, yeni);
+        return (o.Yol, yeni);
     }
 
     /// Toplu ad: "#" sıra numarasıdır ("Tatil #" → Tatil 01, Tatil 02…); uzantılar korunur.
@@ -825,34 +1049,53 @@ public partial class Dosya : Window
     {
         var sec = Secili;
         if (sec.Count == 0 || Kokte) return;
+        if (Ftp.Mi(sec[0].Yol)) { FtpAdlandir(sec); return; }
+        var yapilan = new List<(string Kaynak, string Hedef)>(); // geri almak için
         try
         {
             if (sec.Count == 1)
             {
                 string eski = Path.GetFileName(sec[0].Yol);
-                if (Ayarlar.Sor("Yeni ad", eski) is { } ad && ad != eski) Tasi(sec[0], ad);
+                if (Ayarlar.Sor("Yeni ad", eski) is { } ad && ad != eski) yapilan.Add(Tasi(sec[0], ad));
             }
             else if (Ayarlar.Sor($"{sec.Count} öğe için ad (# = sıra numarası)", Path.GetFileNameWithoutExtension(sec[0].Yol) + " #") is { } desen)
             {
                 var yeni = TopluAd(desen, sec.Select(o => o.Yol).ToList(), sec.Select(o => o.Klasor).ToList());
-                for (int i = 0; i < sec.Count; i++) Tasi(sec[i], yeni[i]);
+                for (int i = 0; i < sec.Count; i++) yapilan.Add(Tasi(sec[i], yeni[i]));
             }
         }
         catch (Exception h) { MessageBox.Show(this, h.Message, "Yeniden adlandırılamadı"); }
+        if (yapilan.Count > 0)
+        {
+            var ters = yapilan.Select(c => (c.Hedef, c.Kaynak)).Reverse().ToList();
+            GeriEkle(yapilan.Count == 1 ? "yeniden adlandırma" : $"yeniden adlandırma ({yapilan.Count} öğe)", () => TasiHepsi(ters), () => TasiHepsi(yapilan));
+        }
         if (B(aktif).Aranan != null) YenileTikla(null, null);
     }
 
-    void YeniKlasorTikla(object? s, RoutedEventArgs? e)
+    /// Yeni oluşturulan öğe: geri alınınca geri dönüşüm kutusuna gider, yinelenince oradan döner.
+    void YeniyiKaydet(string ad, string yol) => GeriEkle(ad, () => Cop(new[] { yol }), () => CopGeri(new[] { yol }));
+
+    async void YeniKlasorTikla(object? s, RoutedEventArgs? e)
     {
         if (Kokte || Ayarlar.Sor("Yeni klasör", "Yeni klasör") is not { } ad) return;
-        try { Directory.CreateDirectory(Path.Combine(B(aktif).Yol, ad)); }
+        string klasor = B(aktif).Yol;
+        try
+        {
+            if (Ftp.Mi(klasor)) { await Task.Run(() => Ftp.KlasorYap(Ftp.Birlestir(klasor, ad))); YenileTikla(null, null); return; }
+            string yol = Path.Combine(klasor, ad);
+            if (Var(yol)) { MessageBox.Show(this, "Bu adda bir öğe zaten var.", "Klasör oluşturulamadı"); return; }
+            Directory.CreateDirectory(yol);
+            YeniyiKaydet("yeni klasör", yol);
+        }
         catch (Exception h) { MessageBox.Show(this, h.Message, "Klasör oluşturulamadı"); }
     }
 
     void YeniDosya()
     {
-        if (Kokte || Ayarlar.Sor("Yeni metin belgesi", "Yeni metin belgesi.txt") is not { } ad) return;
-        try { using var _ = new FileStream(Path.Combine(B(aktif).Yol, ad), FileMode.CreateNew); } // var olanın üstüne yazmaz
+        if (Kokte || Ftp.Mi(B(aktif).Yol) || Ayarlar.Sor("Yeni metin belgesi", "Yeni metin belgesi.txt") is not { } ad) return;
+        string yol = Path.Combine(B(aktif).Yol, ad);
+        try { using (new FileStream(yol, FileMode.CreateNew)) { } YeniyiKaydet("yeni dosya", yol); } // var olanın üstüne yazmaz
         catch (Exception h) { MessageBox.Show(this, h.Message, "Dosya oluşturulamadı"); }
     }
 
@@ -882,7 +1125,8 @@ public partial class Dosya : Window
                         foreach (var f in Directory.EnumerateFiles(o.Yol, "*", SearchOption.AllDirectories))
                             z.CreateEntryFromFile(f, Path.GetRelativePath(Path.GetDirectoryName(o.Yol)!, f).Replace('\\', '/'));
             });
-            Durum.Text = "Sıkıştırıldı: " + Path.GetFileName(hedef);
+            YeniyiKaydet("zip", hedef);
+            Bildir("Sıkıştırıldı: " + Path.GetFileName(hedef));
         }
         catch (Exception h) { try { File.Delete(hedef); } catch { } MessageBox.Show(this, h.Message, "Sıkıştırılamadı"); }
     }
@@ -891,7 +1135,7 @@ public partial class Dosya : Window
     {
         string hedef = Benzersiz(Path.Combine(Path.GetDirectoryName(o.Yol)!, Path.GetFileNameWithoutExtension(o.Yol)));
         Durum.Text = "Çıkarılıyor\u2026";
-        try { await Task.Run(() => ZipFile.ExtractToDirectory(o.Yol, hedef)); Durum.Text = "Çıkarıldı: " + Path.GetFileName(hedef); }
+        try { await Task.Run(() => ZipFile.ExtractToDirectory(o.Yol, hedef)); YeniyiKaydet("zip çıkarma", hedef); Bildir("Çıkarıldı: " + Path.GetFileName(hedef)); }
         catch (Exception h) { MessageBox.Show(this, h.Message, "Çıkarılamadı"); }
     }
 
@@ -931,10 +1175,11 @@ public partial class Dosya : Window
     void Suruk(object s, MouseEventArgs e)
     {
         var l = (ListView)s;
-        if (e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(this) - surukBas).Length < 12 || B(l).Yol == Bilgisayar) return;
+        if (e.LeftButton != MouseButtonState.Pressed || (e.GetPosition(this) - surukBas).Length < 12 || Islemsiz(B(l).Yol)) return;
         if (e.OriginalSource is not DependencyObject d || ItemsControl.ContainerFromElement(l, d) is not ListViewItem { IsSelected: true }) return; // kaydırma çubuğu, başlık, boş alan değil
         var yollar = l.SelectedItems.Cast<Oge>().Select(o => o.Yol).ToArray();
-        DragDrop.DoDragDrop(l, new DataObject(DataFormats.FileDrop, yollar), DragDropEffects.Copy | DragDropEffects.Move);
+        // FTP öğeleri Windows'un dosya biçimiyle taşınamaz: yalnız gezginin kendi bölmeleri arasında sürüklenir.
+        DragDrop.DoDragDrop(l, new DataObject(Ftp.Mi(yollar[0]) ? FtpBicim : DataFormats.FileDrop, yollar), DragDropEffects.Copy | DragDropEffects.Move);
     }
 
     void Birak(object s, DragEventArgs e)
@@ -944,33 +1189,13 @@ public partial class Dosya : Window
         // Klasörün üstüne bırakılan onun içine gider.
         if (e.OriginalSource is DependencyObject d && ItemsControl.ContainerFromElement(l, d) is ListViewItem { DataContext: Oge { Klasor: true } k }) hedef = k.Yol;
         else if (B(l).Aranan != null) return;
-        if (hedef == Bilgisayar || e.Data.GetData(DataFormats.FileDrop) is not string[] yollar || yollar.Length == 0) return;
-        if (yollar.Any(y => string.Equals(Path.GetDirectoryName(y), hedef.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || string.Equals(y, hedef, StringComparison.OrdinalIgnoreCase))) return; // aynı yere ya da kendi içine
-        // Gezgin'deki kural: Ctrl kopyalar, Shift taşır; yoksa aynı sürücüde taşı, başka sürücüye kopyala.
-        bool tasi = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0 || (e.KeyStates & DragDropKeyStates.ControlKey) == 0 && string.Equals(Path.GetPathRoot(yollar[0]), Path.GetPathRoot(hedef), StringComparison.OrdinalIgnoreCase);
+        if (Islemsiz(hedef) || (e.Data.GetData(FtpBicim) ?? e.Data.GetData(DataFormats.FileDrop)) is not string[] yollar || yollar.Length == 0) return;
+        if (yollar.Any(y => string.Equals(Ust(y).TrimEnd('\\'), hedef.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || string.Equals(y, hedef, StringComparison.OrdinalIgnoreCase))) return; // aynı yere ya da kendi içine
+        // Gezgin'deki kural: Ctrl kopyalar, Shift taşır; yoksa aynı sürücüde taşı, başka sürücüye (ve FTP'ye / FTP'den) kopyala.
+        bool ftp = Ftp.Mi(hedef) || Ftp.Mi(yollar[0]);
+        bool tasi = (e.KeyStates & DragDropKeyStates.ShiftKey) != 0 || (e.KeyStates & DragDropKeyStates.ControlKey) == 0 && !ftp && string.Equals(Path.GetPathRoot(yollar[0]), Path.GetPathRoot(hedef), StringComparison.OrdinalIgnoreCase);
         e.Effects = tasi ? DragDropEffects.Move : DragDropEffects.Copy;
         Dispatcher.BeginInvoke(() => Islem(tasi ? 1 : 2, yollar, hedef)); // bırakma bitsin, sonra işlem penceresi
-    }
-
-    // ---------- Windows'un dosya işlemi: 1 taşı, 2 kopyala, 3 sil
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct SHFILEOPSTRUCT
-    {
-        public IntPtr hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
-        public int fAnyOperationsAborted; public IntPtr hNameMappings; public string? lpszProgressTitle;
-    }
-    [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
-
-    void Islem(int tur, IEnumerable<string> yollar, string? hedef, bool kalici = false)
-    {
-        var op = new SHFILEOPSTRUCT
-        {
-            hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle, wFunc = (uint)tur,
-            pFrom = string.Join("\0", yollar) + "\0\0", pTo = hedef == null ? null : hedef + "\0\0",
-            fFlags = (ushort)(kalici ? 0 : 0x40), // FOF_ALLOWUNDO: silinen geri dönüşüm kutusuna. Onay ve çakışma sorularını Windows sorar.
-        };
-        SHFileOperation(ref op);
-        YenileTikla(null, null);
     }
 
     // ---------- klavye ve fare
@@ -1000,15 +1225,18 @@ public partial class Dosya : Window
         else if (alt && k == Key.Up) YukariTikla(null, null);
         else if (k == Key.F5) YenileTikla(null, null);
         else if (k == Key.F6) { CiftDugme.IsChecked = CiftDugme.IsChecked != true; CiftDegis(null, null); }
+        else if (k == Key.Escape && ftpIptal != null) ftpIptal.Cancel();
         else if (k == Key.Escape && yazi) { if (Keyboard.FocusedElement == Suz) Suz.Text = ""; aktif.Focus(); }
         else if (yazi) islendi = false; // metin kutusundayken gerisi yazıya ait
         else if (k == Key.Escape && B(aktif).Aranan != null) Git(aktif, B(aktif).Yol, false);
-        else if (alt && k == Key.Enter) { if (Secili is [var o]) Ozellikler(o.Yol); else if (!Kokte) Ozellikler(B(aktif).Yol); }
+        else if (ctrl && (k == Key.Y || shift && k == Key.Z)) GeriAl(true);
+        else if (ctrl && k == Key.Z) GeriAl();
+        else if (alt && k == Key.Enter) { if (Secili is [var o]) { if (!Sanal(o.Yol)) Ozellikler(o.Yol); } else if (!Kokte && !Ftp.Mi(B(aktif).Yol)) Ozellikler(B(aktif).Yol); }
         else if (k == Key.Enter) Secili.ForEach(Calistir);
         else if (k == Key.Back) YukariTikla(null, null);
         else if (k == Key.Delete) Sil(shift);
         else if (k == Key.F2) YenidenAdlandir();
-        else if (ctrl && shift && k == Key.C) { if (Secili is { Count: > 0 } sec) Clipboard.SetText(string.Join("\r\n", sec.Select(o => o.Yol))); else if (!Kokte) Clipboard.SetText(B(aktif).Yol); }
+        else if (ctrl && shift && k == Key.C) { if (Secili is { Count: > 0 } sec) Clipboard.SetText(string.Join("\r\n", sec.Select(o => o.Yol))); else if (B(aktif).Yol is not (Bilgisayar or Ag)) Clipboard.SetText(B(aktif).Yol); }
         else if (ctrl && k == Key.C) Panoya(false);
         else if (ctrl && k == Key.X) Panoya(true);
         else if (ctrl && k == Key.V) Yapistir();
