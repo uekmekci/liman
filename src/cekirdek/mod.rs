@@ -1,0 +1,21 @@
+//! Arayüz çekirdeği: küçük, anlık kipli bir araç takımı. Dışarıya yalnız buradaki adlar görünür.
+pub mod aygit; pub mod ayar; pub mod bilesen; pub mod ciz; pub mod dongu; pub mod girdi; mod golge; mod ipucu; pub mod kaydir; pub mod menu; pub mod metin; pub mod pano; pub mod pencere; pub mod resim; pub mod sahne; pub mod simge; mod svg; pub mod tema; pub mod tur;
+
+pub use ciz::{Ciz, Resim, Yol, Yz, olc, olc_sarili, yz};
+pub use dongu::{Sta, birazdan, etiket, is, is_sonra, kilit, kipli, ui, zaman};
+pub use menu::Menu;
+pub use simge::Simge;
+pub use girdi::{Dugme, Etki, Girdi, Imlec, Rol};
+pub use pencere::{Ayar, Gorunum, Olay, Pencere, Posta, SistemOlay, Tur, bul_tur, hepsini_yenile, pencereler};
+pub use tema::{Tema, t};
+pub use tur::{Hiza, Kutu, Renk, kimlik, kutu, n};
+
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+static SINAMA: AtomicU32 = AtomicU32::new(0);
+/// Sınama kipi: hiçbir pencere ekrana açılmaz, pano ve canlandırma sahtedir.
+pub fn sinama_kur(olcek: f32) { SINAMA.store(olcek.to_bits(), Relaxed) }
+pub fn sinamada() -> bool { SINAMA.load(Relaxed) != 0 }
+pub(crate) fn sinama_olcek() -> f32 { f32::from_bits(SINAMA.load(Relaxed)) }
+/// `cargo test` arayüz sınamalarının başı (tek iş parçacığında, sırayla koşarlar).
+#[cfg(test)]
+pub fn sinama_baslat() { sinama_kur(1.5); unsafe { std::env::set_var("WBD_KLASOR", concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama-klasor")) }; dongu::baslat() }

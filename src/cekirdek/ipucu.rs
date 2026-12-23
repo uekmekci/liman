@@ -1,0 +1,63 @@
+//! İpucu balonu: fare bir öğenin üstünde durunca küçük, tıklama almayan bir pencere.
+use super::{ciz::*, pencere::*, tema, tur::*};
+use std::cell::RefCell;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+struct Balon { yazi: String }
+impl Gorunum for Balon {
+    fn ciz(&mut self, c: &mut Ciz) {
+        let k = c.alan.ic(6.0);
+        c.golge(k, 8.0, 6.0, Renk::SIYAH.alfa(0.45));
+        c.dolgu(k, 8.0, tema::t().panel);
+        c.cerceve(k, 8.0, tema::t().cizgi.alfa(1.6), c.ince());
+        c.yazi(k.ic2(10.0, 0.0), &self.yazi, yz(12.0).renk(tema::t().yazi).sar(16.0));
+    }
+}
+#[derive(Default)]
+struct Durum { balon: Option<Pencere>, sahip: isize, bekleyen: Option<(u64, String, Kutu)>, gosterilen: u64 }
+thread_local! { static D: RefCell<Durum> = Default::default(); }
+
+/// Kare sonunda: üzerinde durulan öğe değiştiyse süreyi baştan başlat.
+pub(super) fn guncelle(p: &Pencere, i: Option<(u64, String, Kutu)>) {
+    if super::sinamada() { return }
+    let h = p.no();
+    let eylem = D.with(|d| {
+        let mut d = d.borrow_mut();
+        match i {
+            Some(y) => {
+                if d.sahip == h && (d.gosterilen == y.0 || d.bekleyen.as_ref().is_some_and(|b| b.0 == y.0)) { return 0 }
+                d.sahip = h; d.gosterilen = 0; d.bekleyen = Some(y); 1
+            }
+            None => if d.sahip == h && (d.bekleyen.take().is_some() || d.gosterilen != 0) { d.gosterilen = 0; 2 } else { 0 },
+        }
+    });
+    match eylem {
+        1 => { kapat_balon(); unsafe { SetTimer(Some(p.hwnd()), Z_IPUCU, 480, None); } }
+        2 => { unsafe { let _ = KillTimer(Some(p.hwnd()), Z_IPUCU); } kapat_balon() }
+        _ => {}
+    }
+}
+fn kapat_balon() { if let Some(b) = D.with(|d| d.borrow().balon.clone()) { b.gizle_sessiz() } }
+pub(super) fn gizle(p: &Pencere) {
+    let h = p.no();
+    let bizim = D.with(|d| { let mut d = d.borrow_mut(); let b = d.sahip == h && (d.bekleyen.is_some() || d.gosterilen != 0); if b { d.bekleyen = None; d.gosterilen = 0; } b });
+    if bizim { kapat_balon() }
+}
+/// Süre doldu: balonu öğenin üstünde (sığmazsa altında) göster.
+pub(super) fn goster(p: &Pencere) {
+    let Some((id, yazi, k)) = D.with(|d| d.borrow_mut().bekleyen.take()) else { return };
+    let s = yz(12.0).sar(16.0);
+    let en = olc(&yazi, yz(12.0)).0.min(360.0) + 1.0;
+    let boy = olc_sarili(&yazi, s, en);
+    let (w, h) = (en + 32.0, boy + 24.0);
+    let b = match D.with(|d| d.borrow().balon.clone()) { Some(b) => b, None => { let Ok(b) = Pencere::ac(Ayar::yeni(Tur::Katman, "", w, h), Balon { yazi: String::new() }) else { return }; D.with(|d| d.borrow_mut().balon = Some(b.clone())); b } };
+    b.ile::<Balon, _>(|v, _| v.yazi = yazi);
+    let (x, y, bw, bh) = p.ekranda(k);
+    let (o, e) = (p.olcek(), p.ekran_px());
+    let (pw, ph) = ((w * o) as i32, (h * o) as i32);
+    let bx = (x + bw / 2 - pw / 2).clamp(e.0 + 4, (e.0 + e.2 - pw - 4).max(e.0 + 4));
+    let ust = y - ph - (2.0 * o) as i32;
+    b.yerlestir(bx, if ust >= e.1 { ust } else { y + bh + (2.0 * o) as i32 }, pw, ph);
+    b.goster();
+    D.with(|d| { let mut d = d.borrow_mut(); d.gosterilen = id; });
+}

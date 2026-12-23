@@ -1,0 +1,7 @@
+# Tek dosya: C çalışma kitaplığı exe'nin içinde (VC++ paketi gerekmez).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-Ctarget-feature=+crt-static"]
+
+# Arayüz sınamaları tek arayüz iş parçacığı ister.
+[env]
+RUST_TEST_THREADS = "1"

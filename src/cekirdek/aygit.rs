@@ -1,0 +1,143 @@
+//! Çizim aygıtı: D3D11 (WARP) → Direct2D → DirectComposition, yanında DirectWrite.
+//!
+//! WARP (Windows'un yazılımsal çizicisi) bilinçli seçim: ekran kartı sürücüsüne bağımlılık yok, kurulumu ~20 ms, belleği ~5 MB
+//! (sürücüyle ~350 ms / 53 MB). `--gpu` ile ekran kartı denenebilir. Aygıt arayüz iş parçacığına özeldir.
+use super::tur::Renk;
+use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
+use windows::{
+    Win32::{
+        Foundation::HMODULE,
+        Graphics::{Direct2D::{Common::*, *}, Direct3D::*, Direct3D11::*, DirectComposition::*, DirectWrite::*, Dxgi::*, Imaging::*},
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+    },
+    core::*,
+};
+
+/// Aygıttan bağımsız, süreç boyunca yaşayan fabrikalar.
+pub struct Fabrika {
+    pub d2: ID2D1Factory1,
+    pub dw: IDWriteFactory5,
+    pub yuvarlak: ID2D1StrokeStyle1, // yuvarlak uçlu çizgi
+    pub aile: IDWriteFontCollection1, // gömülü yazı tipleri
+    sistem: IDWriteFontCollection,
+    bicim: RefCell<HashMap<(u8, u32, u16, bool), IDWriteTextFormat>>,
+}
+
+/// Aygıta bağlı nesneler; aygıt kaybolursa toptan yenilenir.
+pub struct Aygit {
+    pub d3d: ID3D11Device,
+    pub fab: IDXGIFactory2,
+    pub g: ID2D1DeviceContext1,
+    pub firca: ID2D1SolidColorBrush,
+    pub dc: IDCompositionDevice,
+    duraklar: RefCell<HashMap<Vec<u32>, ID2D1GradientStopCollection>>,
+}
+
+/// Yazı ailesi. `Baslik`: gömülü geometrik yazı (büyük rakamlar, başlıklar); `Govde`: sistemin arayüz yazısı.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Aile { Govde = 0, Baslik = 1, Kod = 2 }
+
+/// Gömülü yazı tipi (OFL): `varlik/` altında.
+static YAZI_TIPLERI: &[&[u8]] = &[include_bytes!("../../varlik/Outfit.ttf")];
+pub const BASLIK_AILE: PCWSTR = w!("Outfit");
+
+thread_local! {
+    static FABRIKA: Rc<Fabrika> = Rc::new(Fabrika::kur().expect("Direct2D / DirectWrite açılamadı"));
+    static AYGIT: RefCell<Option<Rc<Aygit>>> = const { RefCell::new(None) };
+    static NESIL: Cell<u32> = const { Cell::new(0) };
+}
+
+pub fn fabrika() -> Rc<Fabrika> { FABRIKA.with(|f| f.clone()) }
+/// Aygıtın kaçıncı kez kurulduğu: önbellekler eski aygıtın nesnesini kullanmasın.
+pub fn nesil() -> u32 { NESIL.get() }
+
+pub fn aygit() -> Result<Rc<Aygit>> {
+    AYGIT.with(|a| {
+        if let Some(v) = &*a.borrow() { return Ok(v.clone()) }
+        let v = Rc::new(Aygit::kur()?);
+        NESIL.set(NESIL.get() + 1);
+        *a.borrow_mut() = Some(v.clone());
+        Ok(v)
+    })
+}
+
+/// Aygıt kaybında (DWM yeniden başladı, sürücü güncellendi) çağrılır; bir sonraki çizim yenisini kurar.
+pub fn aygit_birak() { AYGIT.with(|a| *a.borrow_mut() = None); }
+
+impl Fabrika {
+    fn kur() -> Result<Fabrika> {
+        unsafe {
+            let d2: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let dw: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let yuvarlak = d2.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
+            // gömülü yazı tipleri: bellekten yüklenir, kuruluma gerek yok
+            let yukleyici = dw.CreateInMemoryFontFileLoader()?;
+            dw.RegisterFontFileLoader(&yukleyici)?;
+            let kurucu: IDWriteFontSetBuilder1 = dw.CreateFontSetBuilder()?;
+            for v in YAZI_TIPLERI {
+                let d = yukleyici.CreateInMemoryFontFileReference(&dw, v.as_ptr() as _, v.len() as u32, None::<&IUnknown>)?;
+                kurucu.AddFontFile(&d)?;
+            }
+            let aile = dw.CreateFontCollectionFromFontSet(&kurucu.CreateFontSet()?)?;
+            let mut sistem = None;
+            dw.GetSystemFontCollection(false, &mut sistem as *mut _ as _, false)?;
+            Ok(Fabrika { d2, dw, yuvarlak, aile, sistem: sistem.ok_or_else(Error::empty)?, bicim: Default::default() })
+        }
+    }
+
+    fn var(&self, ad: PCWSTR) -> bool { unsafe { let (mut i, mut v) = (0, BOOL(0)); self.sistem.FindFamilyName(ad, &mut i, &mut v).is_ok() && v.as_bool() } }
+
+    /// Yazı biçimi (önbellekli). Windows 10'da "Segoe UI Variable" yoktur, "Segoe UI" kullanılır.
+    pub fn bicim(&self, aile: Aile, boyut: f32, kalin: u16, italik: bool) -> Result<IDWriteTextFormat> {
+        let anahtar = (aile as u8, boyut.to_bits(), kalin, italik);
+        if let Some(b) = self.bicim.borrow().get(&anahtar) { return Ok(b.clone()) }
+        let sec = |adlar: &[PCWSTR]| adlar.iter().copied().find(|a| self.var(*a)).unwrap_or(w!("Segoe UI"));
+        let (ad, kol): (PCWSTR, Option<IDWriteFontCollection>) = match aile {
+            Aile::Baslik => (BASLIK_AILE, Some(self.aile.cast()?)),
+            Aile::Kod => (sec(&[w!("Cascadia Mono"), w!("Consolas")]), None),
+            Aile::Govde => (if boyut >= 20.0 { sec(&[w!("Segoe UI Variable Display")]) } else { sec(&[w!("Segoe UI Variable Text")]) }, None),
+        };
+        let stil = if italik { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+        let b = unsafe { self.dw.CreateTextFormat(ad, kol.as_ref(), DWRITE_FONT_WEIGHT(kalin as i32), stil, DWRITE_FONT_STRETCH_NORMAL, boyut, w!("tr-TR"))? };
+        self.bicim.borrow_mut().insert(anahtar, b.clone());
+        Ok(b)
+    }
+}
+
+impl Aygit {
+    fn kur() -> Result<Aygit> {
+        unsafe {
+            let bayrak = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED;
+            let dene = |tur| {
+                let mut d: Option<ID3D11Device> = None;
+                D3D11CreateDevice(None::<&IDXGIAdapter>, tur, HMODULE::default(), bayrak, None, D3D11_SDK_VERSION, Some(&mut d), None, None).ok()?;
+                d
+            };
+            let gpu = std::env::args().any(|a| a == "--gpu");
+            let d3d = if gpu { dene(D3D_DRIVER_TYPE_HARDWARE).or_else(|| dene(D3D_DRIVER_TYPE_WARP)) } else { dene(D3D_DRIVER_TYPE_WARP).or_else(|| dene(D3D_DRIVER_TYPE_HARDWARE)) }.ok_or_else(Error::from_thread)?;
+            let dxgi: IDXGIDevice1 = d3d.cast()?;
+            let _ = dxgi.SetMaximumFrameLatency(1);
+            let fab: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            let g: ID2D1DeviceContext1 = fabrika().d2.CreateDevice(&dxgi)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?.cast()?;
+            g.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); // saydam zeminde ClearType çizilemez
+            let firca = g.CreateSolidColorBrush(&Renk::BEYAZ.d2(), None)?;
+            let dc = DCompositionCreateDevice(&dxgi.cast::<IDXGIDevice>()?)?;
+            Ok(Aygit { d3d, fab, g, firca, dc, duraklar: Default::default() })
+        }
+    }
+
+    /// Renk durakları (önbellekli). (konum 0-1, renk)
+    pub fn duraklar(&self, d: &[(f32, Renk)]) -> Result<ID2D1GradientStopCollection> {
+        let anahtar: Vec<u32> = d.iter().flat_map(|(k, r)| [k.to_bits(), r.r.to_bits(), r.g.to_bits(), r.b.to_bits(), r.a.to_bits()]).collect();
+        if let Some(v) = self.duraklar.borrow().get(&anahtar) { return Ok(v.clone()) }
+        let s: Vec<D2D1_GRADIENT_STOP> = d.iter().map(|(k, r)| D2D1_GRADIENT_STOP { position: *k, color: r.d2() }).collect();
+        let v: ID2D1GradientStopCollection = unsafe { self.g.CreateGradientStopCollection(&s, D2D1_COLOR_SPACE_SRGB, D2D1_COLOR_SPACE_SRGB, D2D1_BUFFER_PRECISION_8BPC_UNORM, D2D1_EXTEND_MODE_CLAMP, D2D1_COLOR_INTERPOLATION_MODE_PREMULTIPLIED)? }.into();
+        let mut o = self.duraklar.borrow_mut();
+        if o.len() > 400 { o.clear() } // canlandırılan renkler önbelleği şişirmesin
+        o.insert(anahtar, v.clone());
+        Ok(v)
+    }
+}
+
+/// Windows'un resim çözücüsü. Her iş parçacığı kendi örneğini açar (COM açık olmalı).
+pub fn wic() -> Result<IWICImagingFactory> { unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) } }
