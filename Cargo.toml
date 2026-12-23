@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 # Bilinçli olarak az bağımlılık: arayüz, çizim ve sistem erişimi için yalnız Microsoft'un kendi `windows` paketi.
 [dependencies]
+windows-core = "0.101" # `implement` makrosu ister; zaten windows ile gelir
 windows-numerics = "0.101"
 
 [dependencies.windows]

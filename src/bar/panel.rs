@@ -172,7 +172,7 @@ pub fn pencere<I: Icerik>(i: I) -> Pencere {
 #[cfg(test)]
 pub mod sinama {
     use super::*;
-    use crate::bar::gorunum::{BarGorunum, PAY as BAR_PAY, UC, sinama::{ornek, saatte}};
+    use crate::bar::gorunum::sinama::{ornek, saatte};
     use crate::cekirdek::{sahne::*, sinama_baslat};
     use std::path::Path;
     struct Bos(f32, f32);
@@ -191,7 +191,6 @@ pub mod sinama {
         let (x, y) = match konum { 0 => ((m.0 - pw) / 2, m.1 - ph), 1 => ((m.0 - pw) / 2, 0), 2 => (0, (m.1 - ph) / 2), _ => (m.0 - pw, (m.1 - ph) / 2) };
         s.p.yerlestir(x, y, pw, ph); s.durul();
         let yer = BarYeri { yon: Yon::yeni(konum), kok: (x + (kok.x * o).round() as i32, y + (kok.y * o).round() as i32), uzun, olcek: o };
-        let _ = (BAR_PAY, UC);
         (s, yer)
     }
     fn masa(m: (i32, i32)) -> Masa { let g = crate::gok::simdi(); Masa::yeni(m.0 as u32, m.1 as u32, [g.ust, g.orta, g.ufuk], Renk::h(0x2A2440)) }

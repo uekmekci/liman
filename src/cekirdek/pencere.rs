@@ -227,7 +227,7 @@ impl Pencere {
         birazdan(move || {
             PENCERELER.with(|m| m.borrow_mut().remove(&p.0.h));
             p.yuzey_birak();
-            if !p.0.kagit { unsafe { let _ = DestroyWindow(p.hwnd()); } }
+            if !p.0.kagit { super::erisim::birak(p.hwnd()); unsafe { let _ = DestroyWindow(p.hwnd()); } }
             let g = p.0.gorunum.try_borrow_mut().ok().and_then(|mut g| g.take());
             drop(g);
         });
@@ -495,7 +495,7 @@ impl Pencere {
                 if metin { self.ciz_kare(); self.yenile(); return }
                 if self.gorunum_olay(&o) { self.yenile(); return }
                 let v = VIRTUAL_KEY(*tus);
-                if v == VK_TAB && !*ctrl && !*alt { if let Ok(mut g) = i.girdi.try_borrow_mut() { g.odak_ilerle(*shift) } self.yenile() }
+                if v == VK_TAB && !*ctrl && !*alt { if let Ok(mut g) = i.girdi.try_borrow_mut() { g.odak_ilerle(*shift) } super::erisim::odak_degisti(self); self.yenile() }
                 else if (v == VK_RETURN || v == VK_SPACE) && !*tekrar && !*ctrl && !*alt && i.girdi.try_borrow_mut().is_ok_and(|mut g| g.klavyeyle && g.odak_tikla()) { self.ciz_kare(); self.yenile() }
             }
             Olay::Yazi(k) => {
@@ -669,6 +669,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_ACTIVATE => { at(Olay::Etkin(w.0 & 0xFFFF != 0)); return DefWindowProcW(h, m, w, l) }
             WM_MOUSEACTIVATE if matches!(i.tur, Tur::Katman | Tur::Masaustu) => return LRESULT(MA_NOACTIVATE as isize),
             WM_SETCURSOR => { if (l.0 & 0xFFFF) as u32 == HTCLIENT { imlec_kur(i.imlec.get()); return LRESULT(1) } return DefWindowProcW(h, m, w, l) }
+            WM_GETOBJECT if l.0 as i32 == windows::Win32::UI::Accessibility::UiaRootObjectId => return super::erisim::yanitla(h, w, l),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
                 let _ = ValidateRect(Some(h), None);

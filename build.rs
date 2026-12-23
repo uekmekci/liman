@@ -65,7 +65,7 @@ fn main() {
     println!("cargo:rustc-link-arg-bins={}", y.display());
     println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
     // yalnız gerektiğinde yüklenen kitaplıklar: her süreç hepsini açılışta yüklemesin
-    for d in ["winhttp", "wlanapi", "mpr", "netapi32", "setupapi", "cfgmgr32", "mf", "mfplat", "propsys", "wtsapi32", "powrprof", "imm32", "crypt32", "secur32", "bluetoothapis", "dxva2"] { println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{d}.dll") }
+    for d in ["winhttp", "wlanapi", "mpr", "netapi32", "setupapi", "cfgmgr32", "mf", "mfplat", "propsys", "wtsapi32", "powrprof", "imm32", "crypt32", "secur32", "bluetoothapis", "dxva2", "uiautomationcore"] { println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{d}.dll") }
     println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
