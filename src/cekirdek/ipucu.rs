@@ -14,7 +14,7 @@ impl Gorunum for Balon {
     }
 }
 #[derive(Default)]
-struct Durum { balon: Option<Pencere>, sahip: isize, bekleyen: Option<(u64, String, Kutu)>, gosterilen: u64 }
+struct Durum { balon: Option<Pencere>, sahip: isize, bekleyen: Option<(u64, String, Kutu)>, gosterilen: u64, yazi: String }
 thread_local! { static D: RefCell<Durum> = Default::default(); }
 
 /// Kare sonunda: üzerinde durulan öğe değiştiyse süreyi baştan başlat.
@@ -25,6 +25,7 @@ pub(super) fn guncelle(p: &Pencere, i: Option<(u64, String, Kutu)>) {
         let mut d = d.borrow_mut();
         match i {
             Some(y) => {
+                if d.sahip == h && d.gosterilen == y.0 && d.yazi != y.1 { d.bekleyen = Some(y); return 3 }
                 if d.sahip == h && (d.gosterilen == y.0 || d.bekleyen.as_ref().is_some_and(|b| b.0 == y.0)) { return 0 }
                 d.sahip = h; d.gosterilen = 0; d.bekleyen = Some(y); 1
             }
@@ -33,6 +34,7 @@ pub(super) fn guncelle(p: &Pencere, i: Option<(u64, String, Kutu)>) {
     });
     match eylem {
         1 => { kapat_balon(); unsafe { SetTimer(Some(p.hwnd()), Z_IPUCU, 480, None); } }
+        3 => goster(p),
         2 => { unsafe { let _ = KillTimer(Some(p.hwnd()), Z_IPUCU); } kapat_balon() }
         _ => {}
     }
@@ -51,6 +53,7 @@ pub(super) fn goster(p: &Pencere) {
     let boy = olc_sarili(&yazi, s, en);
     let (w, h) = (en + 32.0, boy + 24.0);
     let b = match D.with(|d| d.borrow().balon.clone()) { Some(b) => b, None => { let Ok(b) = Pencere::ac(Ayar::yeni(Tur::Katman, "", w, h), Balon { yazi: String::new() }) else { return }; D.with(|d| d.borrow_mut().balon = Some(b.clone())); b } };
+    D.with(|d| d.borrow_mut().yazi = yazi.clone());
     b.ile::<Balon, _>(|v, _| v.yazi = yazi);
     let (x, y, bw, bh) = p.ekranda(k);
     let (o, e) = (p.olcek(), p.ekran_px());

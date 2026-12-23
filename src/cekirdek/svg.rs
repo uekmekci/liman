@@ -61,6 +61,17 @@ pub(super) fn yol(d: &str, y: &mut YolKurucu) {
 #[cfg(test)]
 mod sinama {
     use super::*;
+    /// Bütün simgeler tek görüntüde: gözle denetim (target/simgeler.png).
+    #[test] fn simge_tablosu() {
+        use crate::cekirdek::{Ciz, Gorunum, Simge, kutu, sahne::Sahne, sinama_baslat, t, yz};
+        struct S(Vec<(&'static str, &'static str)>);
+        impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { c.dolgu(c.alan, 0.0, t().panel); for (i, (ad, y)) in self.0.iter().enumerate() { let k = kutu(8.0 + (i % 16) as f32 * 68.0, 8.0 + (i / 16) as f32 * 58.0, 64.0, 54.0); c.simge(kutu(k.x + 20.0, k.y + 4.0, 24.0, 24.0), Simge(y), t().yazi); c.yazi(kutu(k.x, k.y + 32.0, k.w, 16.0), ad, yz(9.0).orta().renk(t().soluk)); } } }
+        sinama_baslat();
+        let l: Vec<_> = include_str!("simge.rs").lines().filter_map(|s| { let s = s.strip_prefix("pub const ")?; let (ad, r) = s.split_once(':')?; Some((ad, r.split('"').nth(1)?)) }).collect();
+        assert!(l.len() > 170);
+        let h = l.len().div_ceil(16) as f32 * 58.0 + 16.0;
+        Sahne::yeni(S(l), 1104.0, h).kaydet(std::path::Path::new("target/simgeler.png"), None);
+    }
     #[test] fn sayilar() {
         let mut o = Okur { b: b"-1.5.5-2e1,3", i: 0 };
         assert_eq!([o.sayi(), o.sayi(), o.sayi(), o.sayi(), o.sayi()], [Some(-1.5), Some(0.5), Some(-20.0), Some(3.0), None]);

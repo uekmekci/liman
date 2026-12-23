@@ -23,10 +23,10 @@ pub struct BarYeri {
 }
 thread_local! {
     /// Açık panelin çizgideki aralığı ve ne kadar yükseldiği: bar o aralıkta çizgisini çizmez, gövdesini opaklaştırır.
-    static ACIK: Cell<Option<(f32, f32, f32)>> = const { Cell::new(None) };
+    static ACIK: Cell<Option<(isize, f32, f32, f32)>> = const { Cell::new(None) };
 }
 /// (baş, son, yükseliş 0-1)
-pub fn acik() -> Option<(f32, f32, f32)> { ACIK.get() }
+pub fn acik() -> Option<(f32, f32, f32)> { ACIK.get().map(|a| (a.1, a.2, a.3)) }
 
 pub trait Icerik: 'static {
     /// Panelin gövde boyutu (DIP).
@@ -47,12 +47,13 @@ pub struct Panel<I: Icerik> {
     /// Çizgide panelin açıldığı yer (u) ve panelin başı.
     capa: f32, bas: f32,
     acik: bool,
-    pub kapaninca: Option<Box<dyn FnMut(&Pencere)>>,
+    /// Panel kendi kendine kapanmaya başladı (Esc, başka pencereye geçiş).
+    pub kapandiginda: Option<std::rc::Rc<dyn Fn()>>,
     pub yenilenen: Option<Box<dyn Fn()>>,
 }
 
 impl<I: Icerik> Panel<I> {
-    pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon { konum: 0 }, kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, bas: 0.0, acik: false, kapaninca: None, yenilenen: None } }
+    pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon::yeni(0), kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, bas: 0.0, acik: false, kapandiginda: None, yenilenen: None } }
     /// Panelin çizgi boyunca eni ve çizgiden uzaklığı.
     fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); if self.yer.yon.dikey() { (h, w) } else { (w, h) } }
     pub fn acik_mi(&self) -> bool { self.acik }
@@ -83,7 +84,15 @@ pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
     p.yenile();
 }
 /// Paneli kapatır (çizgiye geri iner).
-pub fn kapat<I: Icerik>(p: &Pencere) { if p.ile::<Panel<I>, _>(|v, p| { let a = v.acik; if a { v.acik = false; v.i.kapandi(p) } a }) == Some(true) { p.yenile() } }
+pub fn kapat<I: Icerik>(p: &Pencere) { if p.ile::<Panel<I>, _>(|v, p| { let a = v.acik; if a { v.acik = false; v.i.kapandi(p); if let Some(f) = v.kapandiginda.clone() { f() } } a }) == Some(true) { p.yenile() } }
+
+/// Canlandırmadan kapatır: başka bir panel açılırken.
+pub fn hemen_kapat<I: Icerik>(p: &Pencere) {
+    if !p.gorunur() { return }
+    p.ile::<Panel<I>, _>(|v, p| if std::mem::take(&mut v.acik) { v.i.kapandi(p) });
+    if ACIK.get().is_some_and(|a| a.0 == p.no()) { ACIK.set(None) }
+    p.gizle();
+}
 
 impl<I: Icerik> Gorunum for Panel<I> {
     fn ciz(&mut self, c: &mut Ciz) {
@@ -92,14 +101,13 @@ impl<I: Icerik> Gorunum for Panel<I> {
         let (en, d) = self.olcu();
         let yon = self.yer.yon;
         if !self.acik && s <= 0.004 {
-            ACIK.set(None);
+            if ACIK.get().is_some_and(|a| a.0 == c.p.no()) { ACIK.set(None) }
             if let Some(f) = &self.yenilenen { f() }
             let p = c.p.clone();
             birazdan(move || p.gizle());
-            if let Some(mut f) = self.kapaninca.take() { let p = c.p.clone(); birazdan(move || f(&p)) }
             return;
         }
-        ACIK.set(Some((self.bas, self.bas + en, s)));
+        if self.acik || ACIK.get().is_none_or(|a| a.0 == c.p.no()) { ACIK.set(Some((c.p.no(), self.bas, self.bas + en, s))) }
         if let Some(f) = &self.yenilenen { f() }
 
         // (u, v): u panelin başından, v çizgiden dışarı artı
@@ -174,15 +182,15 @@ pub mod sinama {
     }
     /// Barı alt ortaya yerleştirip yerini verir.
     pub fn bar_kur(m: (i32, i32), konum: u8) -> (Sahne, BarYeri) {
-        let mut v = ornek(|_, _| {}); v.yon = Yon { konum };
+        let mut v = ornek(|_, _| {}); v.yon = Yon::yeni(konum);
         let (w, h) = v.boyut();
-        let (kok, uzun) = v.cizgi_yeri();
+        let (kok, uzun) = v.cizgi_yeri(if konum >= 2 { h } else { w });
         let s = crate::bar::gorunum::sinama::ac(v);
         let o = s.p.olcek();
         let (pw, ph) = ((w * o) as i32, (h * o) as i32);
         let (x, y) = match konum { 0 => ((m.0 - pw) / 2, m.1 - ph), 1 => ((m.0 - pw) / 2, 0), 2 => (0, (m.1 - ph) / 2), _ => (m.0 - pw, (m.1 - ph) / 2) };
         s.p.yerlestir(x, y, pw, ph); s.durul();
-        let yer = BarYeri { yon: Yon { konum }, kok: (x + (kok.x * o).round() as i32, y + (kok.y * o).round() as i32), uzun, olcek: o };
+        let yer = BarYeri { yon: Yon::yeni(konum), kok: (x + (kok.x * o).round() as i32, y + (kok.y * o).round() as i32), uzun, olcek: o };
         let _ = (BAR_PAY, UC);
         (s, yer)
     }

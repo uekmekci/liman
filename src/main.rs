@@ -25,5 +25,5 @@ fn main() {
     if var("--hesap").is_some() { kimlik(".Hesap"); hesap::calistir() }
     if var("--yakala").is_some() { kimlik(".Yakala"); yakala::calistir() }
     kimlik("");
-    println!("kabuk henüz bağlanmadı");
+    kabuk::calistir(&a)
 }

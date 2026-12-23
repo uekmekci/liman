@@ -8,6 +8,8 @@ pub struct Uyg {
     pub yol: String,
     /// Programın tam yolu; bilinmiyorsa boş. Açık pencereler bununla eşleşir.
     pub exe: String,
+    /// AppUserModelID; bilinmiyorsa boş.
+    pub kimlik: String,
     pub simge: Option<Resim>,
     /// Klasörün içindekiler.
     pub uyeler: Vec<Uyg>,
@@ -24,8 +26,13 @@ pub fn kisayol(yol: &str) -> Option<&'static (&'static str, &'static str, Simge,
 impl Uyg {
     pub fn yeni(ad: &str, yol: &str) -> Uyg { Uyg { ad: kisayol(yol).map_or(ad, |k| k.1).to_string(), yol: yol.into(), ..Default::default() } }
     pub fn klasor(&self) -> bool { self.yol.starts_with(KLASOR) }
-    /// Aynı uygulama mı: yol aynıysa ya da ikisinin de programı aynıysa.
-    pub fn ayni(&self, o: &Uyg) -> bool { self.yol == o.yol || !self.exe.is_empty() && self.exe.to_lowercase() == o.exe.to_lowercase() }
+    /// Aynı uygulama mı: yol aynıysa, kimlik aynıysa ya da programı aynıysa. Tarayıcıya kurulan web uygulamaları (`_crx_`) tarayıcıya karışmaz.
+    pub fn ayni(&self, o: &Uyg) -> bool {
+        if self.yol == o.yol { return true }
+        let (a, b) = (self.kimlik.to_lowercase(), o.kimlik.to_lowercase());
+        if !a.is_empty() && a == b { return true }
+        !self.exe.is_empty() && self.exe.to_lowercase() == o.exe.to_lowercase() && !a.contains("_crx_") && !b.contains("_crx_")
+    }
 }
 
 /// sabit.txt → öğeler. Bilinmeyen / bozuk satır atlanır; üyesiz klasör düşer.
@@ -113,5 +120,6 @@ mod sinama {
         klasorden(&mut l, &k, None); assert_eq!(d(&l), "Klasör 2cb");
         klasore(&mut l, &u("z"), Some("wbd:klasor:yok")); assert_eq!(d(&l), "Klasör 2cbz"); // kaybolmaz
     }
+    #[test] fn web_uygulamasi() { let e = |k: &str| Uyg { yol: k.into(), exe: r"C:\chrome.exe".into(), kimlik: k.into(), ..Default::default() }; assert!(!e("Chrome").ayni(&e("Chrome._crx_abc"))); assert!(e("Chrome").ayni(&Uyg { yol: "x.lnk".into(), ..e("") })); }
     #[test] fn ayni_uygulama() { let e = |y: &str, x: &str| Uyg { yol: y.into(), exe: x.into(), ..Default::default() }; assert!(e("a.lnk", r"C:\X.exe").ayni(&e("b.lnk", r"c:\x.EXE"))); assert!(!e("a", "").ayni(&e("b", ""))); }
 }

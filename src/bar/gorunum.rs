@@ -39,11 +39,13 @@ pub enum Eylem {
     GorevCubugu, Acilis, KlasorAdi(String),
     /// Gizliyken kenara dokunuldu / bar üstünden çıkıldı.
     Belir, Cekil,
+    /// İmleç göstergede: en çok tüketenler sorulsun.
+    GostergeSor,
 }
 
 /// 0 alt, 1 üst, 2 sol, 3 sağ.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Yon { pub konum: u8 }
+pub struct Yon { pub konum: u8, /** çizginin pencere içinde başladığı yer */ pub bas: f32 }
 /// Çizginin dışında (kabarma, sürüklenen simge), ekran kenarında ve barın iki ucunda bırakılan pay.
 pub const PAY: f32 = 34.0;
 pub const KENAR: f32 = 8.0;
@@ -55,16 +57,17 @@ const HUCRE: f32 = 50.0;
 const SIMGE: f32 = 34.0;
 
 impl Yon {
+    pub fn yeni(konum: u8) -> Yon { Yon { konum, bas: UC } }
     pub fn dikey(self) -> bool { self.konum >= 2 }
     /// Pencere boyutu: bar uzunluğu ve kalınlığından.
     pub fn pencere(self, l: f32, t: f32) -> (f32, f32) { let (a, b) = (l + 2.0 * UC, t + PAY + KENAR); if self.dikey() { (b, a) } else { (a, b) } }
     pub fn xy(self, t: f32, u: f32, v: f32) -> Vector2 {
-        let u = u + UC;
+        let u = u + self.bas;
         match self.konum { 0 => n(u, PAY + v), 1 => n(u, KENAR + t - v), 2 => n(KENAR + t - v, u), _ => n(PAY + v, u) }
     }
     fn kutu(self, t: f32, u: f32, v: f32, du: f32, dv: f32) -> Kutu { let (a, b) = (self.xy(t, u, v), self.xy(t, u + du, v + dv)); kutu(a.x.min(b.x), a.y.min(b.y), (a.x - b.x).abs(), (a.y - b.y).abs()) }
     /// Pencere noktasından (u, v).
-    fn uv(self, t: f32, p: Vector2) -> (f32, f32) { match self.konum { 0 => (p.x - UC, p.y - PAY), 1 => (p.x - UC, KENAR + t - p.y), 2 => (p.y - UC, KENAR + t - p.x), _ => (p.y - UC, p.x - PAY) } }
+    fn uv(self, t: f32, p: Vector2) -> (f32, f32) { let b = self.bas; match self.konum { 0 => (p.x - b, p.y - PAY), 1 => (p.x - b, KENAR + t - p.y), 2 => (p.y - b, KENAR + t - p.x), _ => (p.y - b, p.x - PAY) } }
     /// Çizgiden dışarı doğru birim yön.
     fn disari(self) -> (f32, f32) { match self.konum { 0 => (0.0, -1.0), 1 => (0.0, 1.0), 2 => (1.0, 0.0), _ => (-1.0, 0.0) } }
 }
@@ -97,7 +100,7 @@ pub struct BarGorunum {
     surukle: Option<Surukle>,
     bekleyen: Option<(usize, f64)>, onizlenen: Option<usize>,
     /// Güneş çekiliyor: başladığı andaki masa saati farkı.
-    cekiliyor: bool, icerde: bool,
+    cekiliyor: bool, icerde: bool, soruldu: f64,
 }
 
 /// Bar üzerindeki parçaların u konumları.
@@ -105,7 +108,7 @@ struct Yerlesim { o: f32, uzun: f32, ogeler: f32, medya: f32, medya_en: f32, gos
 
 impl BarGorunum {
     pub fn yeni(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
-        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon { konum: 0 }, kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, icerde: false }
+        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, icerde: false, soruldu: -9.0 }
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
@@ -123,13 +126,11 @@ impl BarGorunum {
     }
     /// İçeriğe göre pencere boyutu (DIP).
     pub fn boyut(&self) -> (f32, f32) { let y = self.yerlesim(); self.yon.pencere(y.uzun, KALIN * y.o) }
-    /// Çizgi uzunluğu ve başlangıcı (pencere içinde): paneller buna bağlanır.
-    pub fn cizgi_yeri(&self) -> (Vector2, f32) { let y = self.yerlesim(); (self.yon.xy(KALIN * y.o, 0.0, 0.0), y.uzun) }
-    /// Görünen gövde (pencere içinde): ekran kenarına kadar uzanır ki imleç kenara yapışınca da tıklasın.
-    pub fn govde(&self) -> Kutu { let y = self.yerlesim(); let t = KALIN * y.o; self.yon.kutu(t, 0.0, 0.0, y.uzun, t + KENAR) }
+    /// Çizginin başlangıcı (`uz` uzunluğundaki pencerede) ve uzunluğu: paneller buna bağlanır.
+    pub fn cizgi_yeri(&self, pencere_uz: f32) -> (Vector2, f32) { let y = self.yerlesim(); (Yon { bas: (pencere_uz - y.uzun) / 2.0, ..self.yon }.xy(KALIN * y.o, 0.0, 0.0), y.uzun) }
 
     fn yap(&mut self, e: Eylem, p: &Pencere) { let mut f = std::mem::replace(&mut self.eylem, Box::new(|_, _| {})); f(e, p); self.eylem = f }
-    fn sabitler(&self) -> Vec<Uyg> { self.ogeler.iter().filter(|o| o.sabitli).map(|o| o.u.clone()).collect() }
+    pub fn sabitler(&self) -> Vec<Uyg> { self.ogeler.iter().filter(|o| o.sabitli).map(|o| o.u.clone()).collect() }
     /// Sabitlenenleri değiştirir, öğeleri hemen günceller, kaydı ister.
     fn sabit_degis(&mut self, p: &Pencere, f: impl FnOnce(&mut Vec<Uyg>)) {
         let mut l = self.sabitler();
@@ -158,7 +159,7 @@ impl BarGorunum {
         // araya bırakma: sıradaki öğenin yerine
         let sira: Vec<Uyg> = self.ogeler.iter().enumerate().filter(|(i, o)| o.sabitli && Some(*i) != s.kaynak).map(|(_, o)| o.u.clone()).collect();
         let once = self.ogeler.iter().enumerate().filter(|(i, o)| o.sabitli && Some(*i) != s.kaynak && *i < s.ara).count();
-        self.sabit_degis(p, |l| { *l = sira; l.retain(|x| !x.ayni(&s.u)); let i = once.min(l.len()); l.insert(i, s.u) });
+        self.sabit_degis(p, |l| { *l = sira; l.retain(|x| !x.ayni(&s.u)); let i = once.min(l.len()); for k in l.iter_mut() { k.uyeler.retain(|x| !x.ayni(&s.u)) } l.insert(i, s.u); l.retain(|x| !x.klasor() || !x.uyeler.is_empty()) });
     }
 
     fn oge_menusu(&self, i: usize) -> Menu<BarGorunum> {
@@ -255,8 +256,12 @@ fn sure(s: f32) -> String { let s = s.max(0.0) as u32; format!("{}:{:02}", s / 6
 
 impl Gorunum for BarGorunum {
     fn ciz(&mut self, c: &mut Ciz) {
-        let (y, yon) = (self.yerlesim(), self.yon);
-        let (o, tk, uz) = (y.o, KALIN * y.o, y.uzun);
+        let y = self.yerlesim();
+        // bar pencerenin ortasındadır; program açılıp kapandıkça iki yana yumuşakça uzar, kısalır (pencere boyutu değişmez)
+        let uz = c.yaylan(kimlik("uzun"), y.uzun, 420.0);
+        self.yon.bas = c.px((if self.yon.dikey() { c.alan.h } else { c.alan.w } - uz) / 2.0);
+        let yon = self.yon;
+        let (o, tk) = (y.o, KALIN * y.o);
         let p = c.p.clone();
         let z = c.zaman;
         c.fareyi_izle();
@@ -275,7 +280,7 @@ impl Gorunum for BarGorunum {
         let kay = n(-dx * in_, -dy * in_);
 
         // ---------- dalga
-        let govde = self.govde();
+        let govde = yon.kutu(tk, 0.0, 0.0, uz, tk + KENAR); // ekran kenarına kadar: imleç kenara yapışınca da tıklasın
         let yer = c.fare().map(|f| yon.uv(tk, f));
         let icerde = yer.is_some_and(|(u, v)| u > 0.0 && u < uz && v > -10.0) && self.surukle.is_none() && !self.cekili;
         let (hu, _) = yer.unwrap_or((uz / 2.0, 0.0));
@@ -467,13 +472,14 @@ impl Gorunum for BarGorunum {
             let m = simge_yeri(c, y.gosterge + b(HUCRE / 2.0), b(36.0));
             kure(c, m.orta(), m.w / 2.0, &gs, kimlik("kure"));
             c.ipucu(&e, &gs.ipucu);
+            if e.uzerinde { c.sonra(2000); if z - self.soruldu > 1.9 { self.soruldu = z; self.yap(Eylem::GostergeSor, &p) } }
         }
         if self.saat {
             let k = kut(y.saat, 0.0, y.denetim - y.saat, tk);
             c.yazi(k, &gok::saat_yaz(gok::unix()), yz(b(if yon.dikey() { 13.0 } else { 16.0 })).baslik().kalin(500).esit().orta());
             c.sonra(1000 * (60 - gok::unix().rem_euclid(60)) as u32 + 50);
         }
-        let en = uz - b(8.0) - y.denetim;
+        let en = y.uzun - b(8.0) - y.denetim;
         let e = c.bolge_ayrinti(kimlik("denetim"), hucre(y.denetim, en), Imlec::El, true, "Denetim merkezi", Rol::Dugme);
         let q = c.gec(kimlik("denetim-g"), e.uzerinde);
         let ic = kut(y.denetim + b(2.0), tk * 0.5 - b(19.0), en - b(4.0), b(38.0));
@@ -526,7 +532,13 @@ impl Gorunum for BarGorunum {
         false
     }
 }
-impl BarGorunum { fn halkala(&mut self, u: f32, z: f64) { if self.halkalar.len() >= 2 { self.halkalar.remove(0); } self.halkalar.push((u, z)) } }
+impl BarGorunum {
+    /// Öğenin çizgideki yeri (paneli oradan yükseltmek için).
+    pub fn oge_yeri(&self, i: usize) -> f32 { let y = self.yerlesim(); y.ogeler + HUCRE * y.o * (i as f32 + 0.5) }
+    /// İmleç önizlenen simgenin üstünde mi?
+    pub fn onizleniyor(&self) -> bool { self.onizlenen.is_some() }
+    fn halkala(&mut self, u: f32, z: f64) { if self.halkalar.len() >= 2 { self.halkalar.remove(0); } self.halkalar.push((u, z)) }
+}
 
 #[cfg(test)]
 pub mod sinama {
@@ -561,7 +573,7 @@ pub mod sinama {
         }
         for (ad, konum, kip, cekili) in [("sag", 3, 0, false), ("ust", 1, 0, false), ("seffaf", 0, 1, false), ("cizgi", 0, 0, true)] {
             saatte(16.2, 0x5B3A6E);
-            let mut v = ornek(|_, _| {}); v.yon = Yon { konum }; v.kip = kip; v.cekili = cekili;
+            let mut v = ornek(|_, _| {}); v.yon = Yon::yeni(konum); v.kip = kip; v.cekili = cekili;
             let sh = ac(v);
             sh.kaydet(Path::new(&format!("target/bar-{ad}.png")), Some((Renk::h(0x5B3A6E), Renk::h(0xE58A52))));
             sh.p.kapat(); sh.durul();
@@ -605,7 +617,7 @@ pub mod sinama {
         sinama_baslat();
         saatte(12.0, 0x5B3A6E);
         let s = ac(ornek(|_, _| {}));
-        let (k, uz) = s.p.ile::<BarGorunum, _>(|v, _| v.cizgi_yeri()).unwrap();
+        let (k, uz) = s.p.ile::<BarGorunum, _>(|v, p| v.cizgi_yeri(p.boyut().0)).unwrap();
         let x = k.x + 20.0 + (uz - 40.0) * gok::simdi().yol;
         s.bas(Dugme::Sol, x, k.y - 1.0);
         s.fare(x + 40.0, k.y); s.fare(x + 200.0, k.y);
