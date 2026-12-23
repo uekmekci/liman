@@ -77,7 +77,7 @@ impl YolKurucu {
 struct YaziKayit { l: IDWriteTextLayout, w: f32, h: f32, kare: u64 }
 struct ResimKayit { b: ID2D1Bitmap1, kare: u64 }
 #[derive(Default)]
-struct Onbellek { nesil: u32, kare: u64, yazi: HashMap<u64, YaziKayit>, resim: HashMap<u64, ResimKayit>, uc_nokta: HashMap<u64, IDWriteInlineObject>, simge_yol: HashMap<usize, Yol>, simge: HashMap<(usize, u32, u32), ID2D1GeometryRealization> }
+struct Onbellek { nesil: u32, kare: u64, yazi: HashMap<u64, YaziKayit>, resim: HashMap<u64, ResimKayit>, uc_nokta: HashMap<u64, IDWriteInlineObject>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, kucuk_kare: u64, kucuk_adet: u32, simge_yol: HashMap<usize, Yol>, simge: HashMap<(usize, u32, u32), ID2D1GeometryRealization> }
 thread_local! { static ONBELLEK: RefCell<Onbellek> = Default::default(); }
 
 /// Her kare başında: eski aygıtın resimlerini at, uzun süredir kullanılmayan yazı ve resimleri bırak.
@@ -88,7 +88,7 @@ pub(super) fn onbellek_kare() {
         if o.nesil != nesil() { o.nesil = nesil(); o.resim.clear(); o.simge.clear(); }
         if o.simge.len() > 800 { o.simge.clear() } // canlandırılan boyutlar birikmesin
         let k = o.kare;
-        if k % 120 == 0 { o.yazi.retain(|_, v| k - v.kare < 600); o.resim.retain(|_, v| k - v.kare < 600); }
+        if k % 120 == 0 { o.yazi.retain(|_, v| k - v.kare < 600); o.resim.retain(|_, v| k - v.kare < 600); o.kucuk.retain(|_, v| k - v.1 < 600); }
         if o.yazi.len() > 6000 { o.yazi.retain(|_, v| k - v.kare < 4); }
     })
 }
@@ -151,6 +151,10 @@ pub struct Ciz<'a> {
     kirpma: Vec<Kutu>,
     donusum: Matrix3x2,
 }
+
+/// Kırpma / katman, içindeki çizim çökse bile kapanır (yoksa çizim aygıtı bozuldu sanılır).
+struct Kapat(ID2D1DeviceContext1, bool);
+impl Drop for Kapat { fn drop(&mut self) { unsafe { if self.1 { self.0.PopLayer() } else { self.0.PopAxisAlignedClip() } } } }
 
 const BIRIM: Matrix3x2 = Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 0.0, m32: 0.0 };
 
@@ -269,16 +273,28 @@ impl<'a> Ciz<'a> {
             Some(b)
         })
     }
-    /// Resmi kutuya yayarak çizer.
-    pub fn resim(&self, k: Kutu, r: &Resim, opak: f32) { self.resim_parca(k, r, None, opak) }
+    /// Resmi kutuya yayarak çizer. Küçültülecekse tam ekran pikseli boyutunda kopyası bir kez üretilir (kare içinde pahalı ölçekleme yok).
+    pub fn resim(&self, k: Kutu, r: &Resim, opak: f32) {
+        let (w, h) = ((k.w * self.olcek).round() as u32, (k.h * self.olcek).round() as u32);
+        if w == 0 || h == 0 || w * 8 > r.en * 7 || h * 8 > r.boy * 7 { return self.resim_parca(k, r, None, opak) }
+        let kucuk = ONBELLEK.with(|o| {
+            let mut o = o.borrow_mut();
+            let kare = o.kare;
+            if let Some(x) = o.kucuk.get_mut(&(r.kimlik, w, h)) { x.1 = kare; return x.0.clone() }
+            // canlanan boyutlar her karede yeni kopya üretmesin
+            let yeni = o.kucuk_kare == kare && o.kucuk_adet >= 24;
+            if o.kucuk_kare != kare { (o.kucuk_kare, o.kucuk_adet) = (kare, 0) }
+            if yeni { return None }
+            o.kucuk_adet += 1;
+            let y = super::resim::kucult(r, w, h).ok();
+            o.kucuk.insert((r.kimlik, w, h), (y.clone(), kare));
+            y
+        });
+        match kucuk { Some(y) => self.resim_parca(k, &y, None, opak), None => self.resim_parca(k, r, None, opak) }
+    }
     /// Resmin `kaynak` parçasını (piksel) çizer.
     pub fn resim_parca(&self, k: Kutu, r: &Resim, kaynak: Option<Kutu>, opak: f32) {
-        if let Some(b) = self.bitmap(r) {
-            let kn = kaynak.map(|x| x.d2());
-            // küçültürken yumuşak, birebirde keskin
-            let kip = if (k.w * self.olcek) < kaynak.map_or(r.en as f32, |x| x.w) * 0.75 { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC } else { D2D1_INTERPOLATION_MODE_LINEAR };
-            unsafe { self.g.DrawBitmap(&b, Some(&k.d2()), opak, kip, kn.as_ref().map(|x| x as *const _), None) }
-        }
+        if let Some(b) = self.bitmap(r) { let kn = kaynak.map(|x| x.d2()); unsafe { self.g.DrawBitmap(&b, Some(&k.d2()), opak, D2D1_INTERPOLATION_MODE_LINEAR, kn.as_ref().map(|x| x as *const _), None) } }
     }
     /// Oranını koruyarak kutunun ortasına sığdırır; büyütmez. Çizilen yeri verir.
     pub fn resim_sigdir(&self, k: Kutu, r: &Resim, opak: f32) -> Kutu {
@@ -300,11 +316,11 @@ impl<'a> Ciz<'a> {
     // ---------- kırpma, saydamlık, dönüşüm
     pub fn icinde<T>(&mut self, k: Kutu, f: impl FnOnce(&mut Self) -> T) -> T {
         unsafe { self.g.PushAxisAlignedClip(&k.d2(), D2D1_ANTIALIAS_MODE_ALIASED) };
+        let _kapat = Kapat(self.g.clone(), false);
         let e = self.kirpma.last().copied().unwrap_or(self.alan);
         self.kirpma.push(e.kesisim(&self.disari(k)));
         let s = f(self);
         self.kirpma.pop();
-        unsafe { self.g.PopAxisAlignedClip() };
         s
     }
     /// Yuvarlak köşeli kırpma ve / veya grup saydamlığı (katman açar; ucuz değil, küçük alanlarda kullan).
@@ -315,11 +331,11 @@ impl<'a> Ciz<'a> {
             self.g.PushLayer(&p, None::<&ID2D1Layer>);
             ManuallyDrop::drop(&mut p.geometricMask);
         }
+        let _kapat = Kapat(self.g.clone(), true);
         let e = self.kirpma.last().copied().unwrap_or(self.alan);
         self.kirpma.push(e.kesisim(&self.disari(k)));
         let s = f(self);
         self.kirpma.pop();
-        unsafe { self.g.PopLayer() };
         s
     }
     /// İçeriği `merkez` etrafında ölçekler ve kaydırır (etkileşim bölgeleri de birlikte taşınır).

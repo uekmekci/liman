@@ -12,6 +12,8 @@ pub struct Gok {
     /// Gündüzse gün doğumundan batımına, geceyse batımdan doğuma ne kadar yol alındığı (0-1): ışığın bardaki yeri.
     pub yol: f32,
     pub gunduz: bool,
+    /// Işığın gökteki yüksekliği (0 ufukta, 1 günün en tepesinde).
+    pub tirmanis: f32,
     /// Bugünün doğuş ve batış anı (Unix sn). Kutup günü / gecesinde yok.
     pub dogus: Option<i64>, pub batis: Option<i64>,
     /// Gök renkleri: tepe, orta, ufuk; ışığın (güneş / ay) rengi.
@@ -76,33 +78,72 @@ impl Gok {
         let i = l.iter().rposition(|k| k.0 <= y).unwrap_or(0).min(l.len() - 2);
         let o = ((y - l[i].0) / (l[i + 1].0 - l[i].0)).clamp(0.0, 1.0);
         let k = |j: usize| l[i].1[j].karis(l[i + 1].1[j], o);
-        Gok { yukseklik: y, yol, gunduz, dogus: bugun.map(|x| x.0), batis: bugun.map(|x| x.1), ust: k(0), orta: k(1), ufuk: k(2), isik: k(3) }
+        // güneş öğlen ne kadar yükselirse o günün tepesi orasıdır; ay için aynı yay
+        let tirmanis = if gunduz && bugun.is_none() { 0.7 } else { (yol * std::f32::consts::PI).sin().max(0.0) };
+        Gok { yukseklik: y, yol, gunduz, tirmanis, dogus: bugun.map(|x| x.0), batis: bugun.map(|x| x.1), ust: k(0), orta: k(1), ufuk: k(2), isik: k(3) }
     }
     /// Kapalı havada renkler griye çekilir (bulut 0-1).
     pub fn bulutlu(self, b: f32) -> Gok {
         let g = |r: Renk, k: f32| { let p = r.parlaklik(); r.karis(Renk { r: p * 0.95, g: p, b: p * 1.08, a: 1.0 }, b * k) };
         Gok { ust: g(self.ust, 0.7), orta: g(self.orta, 0.8), ufuk: g(self.ufuk, 0.75), isik: g(self.isik, 0.35), ..self }
     }
-    /// Arayüz temasının renkleri: hep koyu ve okunur, gökten tonlanmış.
-    pub fn tema(&self) -> Tema {
-        let taban = Renk::h(0x0C0D15);
-        // gündüz göğü parlaktır: panele az karışır, ton kalır
-        let ton = self.ust.karis(self.orta, 0.35);
-        let panel = taban.karis(ton, if ton.parlaklik() > 0.25 { 0.16 } else { 0.42 });
-        Tema { panel, vurgu: self.isik, ..Tema::koyu() }
+    /// Arayüz teması: gövde rengi duvar kâğıdından (ya da kullanıcının seçiminden), vurgu ışığın tonundan.
+    pub fn tema(&self, govde: Renk) -> Tema {
+        let (_, c, h) = self.isik.oklch();
+        Tema { panel: govde, vurgu: Renk::oklch_den(0.80, c.max(0.11), h), ..Tema::koyu() }
     }
 }
+
+/// Duvar kâğıdının renginden okunur koyu gövde: ton onun, açıklık ve doygunluk bizim.
+pub fn govde_rengi(duvar: Renk) -> Renk {
+    let (l, c, h) = duvar.oklch();
+    if c < 0.02 { return Renk::oklch_den(if l > 0.6 { 0.31 } else { 0.25 }, 0.012, 260.0) }
+    Renk::oklch_den(if l > 0.6 { 0.31 } else { 0.25 }, (c * 0.6).clamp(0.028, 0.050), h)
+}
+/// Ayın evresi (0 yeni ay, 0.5 dolunay). Yanılma en çok ~14 saat, bu boyda görünmez.
+pub fn ay_evresi(t: i64) -> f32 { (((t as f64 / 86_400.0) - 10_962.76) / 29.530_588).rem_euclid(1.0) as f32 }
 
 thread_local! {
     static KONUM: Cell<(f64, f64)> = const { Cell::new(VARSAYILAN) };
     static BULUT: Cell<f32> = const { Cell::new(0.0) };
     static AN: Cell<Option<i64>> = const { Cell::new(None) };
+    static KAYMA: Cell<i64> = const { Cell::new(0) };
     static ONBELLEK: Cell<Option<(i64, Gok)>> = const { Cell::new(None) };
 }
-pub fn unix() -> i64 { AN.get().unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)) }
+/// Masanın saati (Unix sn). Güneş elle çekilirken gerçek saatten kayar; saat, hava ve ışık hep bunu okur.
+pub fn unix() -> i64 { KAYMA.get() + AN.get().unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)) }
 pub fn konum() -> (f64, f64) { KONUM.get() }
 /// Konum ya da bulutluluk öğrenilince çağrılır.
 pub fn kur(konum: (f64, f64), bulut: f32) { KONUM.set(konum); BULUT.set(bulut); ONBELLEK.set(None); }
+/// Güneşi çek: masanın saatini `sn` kaydırır (0: şimdi). Bütün pencereler o ana göre yeniden çizilir.
+pub fn kaydir(sn: i64) { if KAYMA.replace(sn) != sn { ONBELLEK.set(None); hepsini_yenile() } }
+pub fn kayma() -> i64 { KAYMA.get() }
+/// Yerel saat: (yıl, ay, gün, haftanın günü 0 pazar, saat, dakika, saniye)
+pub fn yerel(u: i64) -> (u16, u16, u16, u16, u16, u16, u16) {
+    use windows::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::*};
+    let f = ((u + 11_644_473_600) * 10_000_000) as u64;
+    let (f, mut a, mut b) = (FILETIME { dwLowDateTime: f as u32, dwHighDateTime: (f >> 32) as u32 }, SYSTEMTIME::default(), SYSTEMTIME::default());
+    unsafe { let _ = FileTimeToSystemTime(&f, &mut a); let _ = SystemTimeToTzSpecificLocalTime(None, &a, &mut b); }
+    (b.wYear, b.wMonth, b.wDay, b.wDayOfWeek, b.wHour, b.wMinute, b.wSecond)
+}
+pub fn saat_yaz(u: i64) -> String { let t = yerel(u); format!("{:02}:{:02}", t.4, t.5) }
+/// "1 sa 12 dk", "8 dk"
+pub fn kalan(sn: i64) -> String { let d = (sn.max(0) + 30) / 60; if d >= 60 { format!("{} sa {} dk", d / 60, d % 60) } else { format!("{d} dk") } }
+/// "Gün batımına 2 sa 14 dk (17:39)"
+pub fn gunes_yazisi() -> String {
+    let (g, t) = (simdi(), unix());
+    match (g.gunduz, g.dogus, g.batis) {
+        (true, _, Some(b)) => format!("Gün batımına {} ({})", kalan(b - t), saat_yaz(b)),
+        (false, Some(d), Some(_)) => { let d = if d < t { d + 86_400 } else { d }; format!("Gün doğumuna {} ({})", kalan(d - t), saat_yaz(d)) }
+        (true, ..) => "Bugün güneş batmıyor".into(), _ => "Bugün güneş doğmuyor".into(),
+    }
+}
+/// Işığın yolunun `oran` noktasındaki an: güneşi çekerken kullanılır.
+pub fn yoldaki_an(g: &Gok, simdi: i64, oran: f32) -> i64 {
+    let (Some(d), Some(b)) = (g.dogus, g.batis) else { return simdi };
+    let (a, z) = if g.gunduz { (d, b) } else if simdi < d { (b - 86_400, d) } else { (b, d + 86_400) };
+    a + ((z - a) as f64 * oran.clamp(0.002, 0.998) as f64) as i64
+}
 /// Sınama ve tanıtım: saati sabitle.
 pub fn ani_sabitle(t: Option<i64>) { AN.set(t); ONBELLEK.set(None); }
 /// Şu anki gök (30 sn'lik önbellek).
@@ -137,5 +178,15 @@ mod sinama {
         assert!(Gok::hesapla(69.6, 18.9, G + 11 * 3600).dogus.is_none()); // Tromsø: kutup gecesi
         for sa in 0..24 { for (e, b) in [(0.0, 0.0), (-33.9, 151.2), (64.1, -21.9), (90.0, 0.0), (41.0, 179.9)] { let g = Gok::hesapla(e, b, G + sa * 3600); assert!((0.0..=1.0).contains(&g.yol) && g.yukseklik.is_finite()); } }
     }
-    #[test] fn tema_hep_okunur() { for d in 0..288 { let t = Gok::hesapla(41.0, 29.0, G + d * 300).tema(); assert!(t.panel.parlaklik() < 0.13, "{d}: {}", t.panel.yaz()); assert!(t.vurgu.parlaklik() > 0.45); } }
+    #[test] fn ay() { assert!((ay_evresi(1_704_067_200 + 25 * 86_400) - 0.5).abs() < 0.04, "25-26 Ocak 2024 dolunay"); assert!(ay_evresi(1_704_067_200 + 40 * 86_400).min(1.0 - ay_evresi(1_704_067_200 + 40 * 86_400)) < 0.05, "9-10 Şubat 2024 yeni ay"); }
+    #[test] fn tema_hep_okunur() {
+        for d in [0xFFFFFF, 0x000000, 0x808080, 0xE8A58C, 0x2E7D32, 0x1565C0, 0xFFEB3B, 0xB71C1C] {
+            let g = govde_rengi(Renk::h(d));
+            for s in 0..48 {
+                let t = Gok::hesapla(41.0, 29.0, G + s * 1800).tema(g);
+                assert!(t.yazi.ustune(g).karsitlik(g) >= 7.0, "{d:06X} yazı"); assert!(t.soluk.ustune(g).karsitlik(g) >= 4.5, "{d:06X} soluk {}", t.soluk.ustune(g).karsitlik(g));
+                assert!(t.vurgu.karsitlik(g) >= 4.5 && Tema::VURGU_YAZI.karsitlik(t.vurgu) >= 7.0, "{d:06X} vurgu {}", t.vurgu.yaz());
+            }
+        }
+    }
 }

@@ -37,6 +37,12 @@ pub fn yazi_koy(s: &str) {
     koy(CF_UNICODETEXT.0 as u32, &u);
     unsafe { let _ = CloseClipboard(); }
 }
+/// Panodaki yazıyı arka planda okur, sonucu arayüzde verir: kopyalayan program yavaşsa bile pencere donmaz.
+pub fn yazi_iste(f: impl FnOnce(Option<String>) + Send + 'static) {
+    if super::sinamada() { let y = yazi_al(); return super::birazdan(move || f(y)) }
+    super::is_sonra(yazi_al, f)
+}
+/// Bekletebilir: arayüzde değil, arka planda çağır.
 pub fn yazi_al() -> Option<String> {
     if super::sinamada() { return SAHTE.with(|p| p.borrow().clone()) }
     if !ac(HWND::default()) { return None }

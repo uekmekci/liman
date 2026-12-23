@@ -9,8 +9,10 @@ pub struct Tema {
     pub cizgi: Renk, pub yazi: Renk, pub soluk: Renk, pub vurgu: Renk, pub uyari: Renk,
 }
 impl Tema {
+    /// Vurgu rengiyle dolu yüzeyin üstündeki yazı.
+    pub const VURGU_YAZI: Renk = Renk::h(0x14110E);
     pub const fn koyu() -> Tema {
-        Tema { panel: Renk::h(0x12131C), kart: Renk { a: 0.055, ..Renk::BEYAZ }, uzeri: Renk { a: 0.09, ..Renk::BEYAZ }, secili: Renk { a: 0.14, ..Renk::BEYAZ }, cizgi: Renk { a: 0.10, ..Renk::BEYAZ }, yazi: Renk { a: 0.94, ..Renk::BEYAZ }, soluk: Renk { a: 0.60, ..Renk::BEYAZ }, vurgu: Renk::h(0xFFB86B), uyari: Renk::h(0xF2777A) }
+        Tema { panel: Renk::h(0x232734), kart: Renk { a: 0.055, ..Renk::BEYAZ }, uzeri: Renk { a: 0.09, ..Renk::BEYAZ }, secili: Renk { a: 0.14, ..Renk::BEYAZ }, cizgi: Renk { a: 0.10, ..Renk::BEYAZ }, yazi: Renk { a: 0.94, ..Renk::BEYAZ }, soluk: Renk { a: 0.74, ..Renk::BEYAZ }, vurgu: Renk::h(0xFFB86B), uyari: Renk::h(0xF2777A) }
     }
 }
 thread_local! { static T: Cell<Tema> = const { Cell::new(Tema::koyu()) }; }

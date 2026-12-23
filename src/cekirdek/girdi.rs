@@ -60,13 +60,16 @@ pub struct Girdi {
     /// Bu karedeki kaydırma alanları (iç içe olanlarda sonuncusu tekeri alır).
     pub(super) kaydirma_alan: Vec<(u64, Kutu)>,
     pub(super) metinler: HashMap<u64, MetinDurum>,
+    /// Yazı imlecinin yeri (IME aday listesi için) ve pencere klavye odağında mı.
+    pub(super) imlec_yeri: Option<Kutu>,
+    pub(super) pencere_odakta: bool,
     hafiza: HashMap<u64, Box<dyn Any>>,
     /// Değişmezse canlandırmasız (Windows'ta "animasyon efektleri" kapalı ya da sınama).
     pub sakin: bool,
 }
 
 impl Girdi {
-    pub(super) fn yeni(sakin: bool) -> Girdi { Girdi { sakin, ..Default::default() } }
+    pub(super) fn yeni(sakin: bool) -> Girdi { Girdi { sakin, pencere_odakta: true, ..Default::default() } }
     pub(super) fn basla(&mut self) {
         std::mem::swap(&mut self.onceki, &mut self.bolgeler);
         self.bolgeler.clear();
@@ -74,6 +77,7 @@ impl Girdi {
         self.kaydirma_alan.clear();
         self.fareyi_izle = false;
         self.ipucu = None;
+        self.imlec_yeri = None;
         self.kare += 1;
     }
     /// Kare bitti: tek seferlik işaretler silinir, üzerinde olunan bölge yeni düzene göre bulunur. Değiştiyse true (yeniden çiz).
@@ -173,16 +177,21 @@ impl Girdi {
         let y = self.yaylar.entry(id).or_insert(Yay { deger: hedef, hiz: 0.0, son: kare });
         y.son = kare;
         if sakin { (y.deger, y.hiz) = (hedef, 0.0); return (hedef, false) }
-        // yarı örtük Euler, küçük adımlarla: düşük kare hızında da kararlı
-        let (w, adim) = (sertlik.sqrt(), (dt / 0.004).ceil().clamp(1.0, 16.0));
-        let h = dt / adim;
-        for _ in 0..adim as u32 {
-            let ivme = -sertlik * (y.deger - hedef) - 2.0 * sonum * w * y.hiz;
-            y.hiz += ivme * h;
-            y.deger += y.hiz * h;
+        // kapalı biçim: her dt için kesin, düşük kare hızında da kararlı
+        let (w, a, t) = (sertlik.sqrt(), y.deger - hedef, dt);
+        if sonum >= 1.0 {
+            let (b, e) = (y.hiz + w * a, (-w * t).exp());
+            y.deger = hedef + (a + b * t) * e;
+            y.hiz = (b - w * (a + b * t)) * e;
+        } else {
+            let d = w * (1.0 - sonum * sonum).sqrt();
+            let (b, e, (s, c)) = ((y.hiz + sonum * w * a) / d, (-sonum * w * t).exp(), (d * t).sin_cos());
+            y.deger = hedef + e * (a * c + b * s);
+            y.hiz = e * ((b * d - sonum * w * a) * c - (a * d + sonum * w * b) * s);
         }
-        let esik = (hedef.abs() * 0.0005).max(0.002);
-        if (y.deger - hedef).abs() < esik && y.hiz.abs() < esik * 12.0 { (y.deger, y.hiz) = (hedef, 0.0); return (hedef, false) }
+        // görünür birimde durul: konumda çeyrek piksel, 0-1 değerlerde bir renk basamağı
+        let esik = if hedef.abs().max(y.deger.abs()) > 2.0 { 0.17 } else { 0.004 };
+        if (y.deger - hedef).abs() < esik && y.hiz.abs() < esik * 16.0 { (y.deger, y.hiz) = (hedef, 0.0); return (hedef, false) }
         (y.deger, true)
     }
     /// Yayı verilen değerden başlatır (açılış canlandırması).

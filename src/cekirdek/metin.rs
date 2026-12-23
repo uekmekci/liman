@@ -24,10 +24,13 @@ impl Girdi {
     /// Tuş metin kutusuna aitse alır. Enter, Esc, yukarı/aşağı, işlev tuşları görünüme kalır.
     pub(super) fn metne_tus(&mut self, t: u16, ctrl: bool, shift: bool, alt: bool) -> bool {
         let v = VIRTUAL_KEY(t);
-        let bizim = !alt && (matches!(v, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_BACK | VK_DELETE) || (v == VK_INSERT && (ctrl || shift)) || (ctrl && !shift && matches!(v, VK_A | VK_C | VK_X | VK_V | VK_Z | VK_Y)));
+        let bizim = !alt && (matches!(v, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_BACK | VK_DELETE) || (v == VK_INSERT && ctrl) || (ctrl && !shift && matches!(v, VK_A | VK_C | VK_X | VK_Z | VK_Y)));
         if !bizim { return false }
         match self.metin_odakta() { Some(m) => { m.tuslar.push((t, ctrl, shift)); true } None => false }
     }
+    /// Ctrl+V / Shift+Insert bir metin kutusuna mı basıldı? (Pano arka planda okunur.)
+    pub(super) fn yapistirma_mi(&mut self, t: u16, ctrl: bool, shift: bool, alt: bool) -> bool { let v = VIRTUAL_KEY(t); !alt && (ctrl && !shift && v == VK_V || shift && !ctrl && v == VK_INSERT) && self.metin_odakta().is_some() }
+    pub(super) fn metne_yapistir(&mut self, s: &str) { if let Some(m) = self.metin_odakta() { m.yazilan.push_str(s.trim_end_matches(['\r', '\n'])); m.yazilan = m.yazilan.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ") } }
     pub(super) fn metne_yazi(&mut self, k: char) -> bool { match self.metin_odakta() { Some(m) => { m.yazilan.push(k); true } None => false } }
     /// Kutudaki yazının tamamını seçili getirir (yeniden adlandırma, adres çubuğu).
     pub fn metin_sec(&mut self, id: u64) { self.metinler.entry(id).or_default().hepsini_sec = true; self.odak = id }
@@ -74,7 +77,6 @@ impl MetinDurum {
                 VK_C => if secili && !parola { pano::yazi_koy(&s[a..b]) },
                 VK_INSERT if ctrl => if secili && !parola { pano::yazi_koy(&s[a..b]) },
                 VK_X => if secili && !parola { pano::yazi_koy(&s[a..b]); self.kaydet(s); self.yerine(s, "") },
-                VK_V | VK_INSERT => if let Some(y) = pano::yazi_al() { self.kaydet(s); let y: String = y.chars().map(|c| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c }).collect(); self.yerine(s, y.trim_end()) },
                 VK_Z => if let Some((g, i)) = self.gecmis.pop() { self.ileri.push((s.clone(), self.imlec)); *s = g; (self.imlec, self.uc) = (i, i) },
                 VK_Y => if let Some((g, i)) = self.ileri.pop() { self.gecmis.push((s.clone(), self.imlec)); *s = g; (self.imlec, self.uc) = (i, i) },
                 _ => {}
@@ -122,14 +124,17 @@ impl Ciz<'_> {
             let (a, b) = m.aralik();
             let kay = m.kay;
             let secili = (a != b).then(|| (xy(a).0, xy(b).0));
+            // imleç: pencere öndeyken yanıp söner, 15 sn dokunulmazsa sabit kalır (boşta çizim yok)
+            let yanar = self.gi.pencere_odakta && (zaman - m.son_etki > 15.0 || (zaman - m.son_etki) % 1.06 < 0.53);
+            if odakta { let k = self.disari(kutu(k.x + ix - kay, k.y + iy, 1.0, ih)); self.gi.imlec_yeri = Some(k) }
             self.icinde(k, |c| {
                 if let Some((x1, x2)) = secili { c.dolgu(kutu(k.x + x1 - kay, k.y + iy, x2 - x1, ih), 3.0, Renk { a: if odakta { 0.55 } else { 0.25 }, ..Renk::h(0x3D6FE0) }) }
                 if gosterilen.is_empty() { c.yazi(k, ipucu, Yz { renk: y.renk.alfa(0.45), yatay: Hiza::Bas, ..y }); }
                 else { unsafe { c.ay.firca.SetColor(&y.renk.d2()); c.g.DrawTextLayout(n(k.x - kay, k.y), &l, &c.ay.firca, D2D1_DRAW_TEXT_OPTIONS_CLIP) } }
-                if odakta && ((zaman - m.son_etki) % 1.06) < 0.53 { c.dolgu(kutu(c.px(k.x + ix - kay), k.y + iy + 1.0, c.ince() * 1.5, ih - 2.0), 0.0, y.renk) }
+                if odakta && yanar { c.dolgu(kutu(c.px(k.x + ix - kay), k.y + iy + 1.0, c.ince() * 1.5, ih - 2.0), 0.0, y.renk) }
             });
         }
-        if odakta { self.sonra(530) }
+        if odakta && self.gi.pencere_odakta && zaman - m.son_etki < 15.0 { self.sonra(530) }
         self.gi.metinler.insert(id, m);
         MetinEtki { degisti, odakta }
     }

@@ -1,8 +1,8 @@
 //! Hazır bileşenler. Hepsi klavyeyle kullanılabilir ve ekran okuyucuya adıyla görünür.
 use super::{ciz::*, girdi::*, simge::Simge, tema, tur::*};
 
-/// Klavye odağı halkası.
-pub fn halka(c: &Ciz, e: &Etki, r: f32) { if e.halka { c.cerceve(e.kutu.ic(-2.0), r + 2.0, tema::t().vurgu, 1.5) } }
+/// Klavye odağı halkası: dışı açık, içi koyu; her zeminde görünür.
+pub fn halka(c: &Ciz, e: &Etki, r: f32) { if e.halka { c.cerceve(e.kutu.ic(-3.0), r + 3.0, Renk::BEYAZ.alfa(0.95), 2.0); c.cerceve(e.kutu.ic(-1.0), r + 1.0, Renk::SIYAH.alfa(0.7), 1.0) } }
 
 impl Ciz<'_> {
     /// Yalnız simgeli düğme; adı ipucu olarak görünür.
@@ -30,7 +30,7 @@ impl Ciz<'_> {
         let e = self.bolge_ayrinti(id, k, Imlec::El, true, ad, Rol::Dugme);
         let g = self.gec(kimlik((id, "g")), e.uzerinde);
         let r = 10.0;
-        let yazi = if ana { self.dolgu(k, r, t.vurgu.karis(Renk::BEYAZ, 0.14 * g)); Renk::h(0x1A1208) } else { self.dolgu(k, r, t.kart.karis(t.secili, g)); self.cerceve(k, r, t.cizgi, self.ince()); t.yazi };
+        let yazi = if ana { self.dolgu(k, r, t.vurgu.karis(Renk::BEYAZ, 0.14 * g)); tema::Tema::VURGU_YAZI } else { self.dolgu(k, r, t.kart.karis(t.secili, g)); self.cerceve(k, r, t.cizgi, self.ince()); t.yazi };
         if e.basili { self.dolgu(k, r, Renk::SIYAH.alfa(0.12)) }
         let y = yz(13.0).kalin(if ana { 600 } else { 500 }).renk(yazi);
         let w = olc(ad, y).0;
@@ -51,7 +51,7 @@ impl Ciz<'_> {
         let y = k.ortala(40.0, 22.0);
         self.dolgu(y, 11.0, t.secili.karis(t.vurgu, g));
         let r = 8.0 + if e.basili { 0.8 } else { 0.0 };
-        self.daire(n(y.x + 11.0 + 18.0 * g, y.my()), r, Renk::BEYAZ.karis(Renk::h(0x1A1208), g * 0.85));
+        self.daire(n(y.x + 11.0 + 18.0 * g, y.my()), r, Renk::BEYAZ.karis(tema::Tema::VURGU_YAZI, g * 0.85));
         halka(self, &e, 11.0);
         e.tik
     }

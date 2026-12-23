@@ -1,0 +1,117 @@
+//! Bardaki öğeler: sabitlenenler, bar klasörleri, `wbd:` kısayolları. Dosya biçimi eski sürümle aynı (sabit.txt).
+use crate::cekirdek::*;
+
+#[derive(Clone, Debug, Default)]
+pub struct Uyg {
+    pub ad: String,
+    /// `wbd:klasor:<no>`, `wbd:<kimlik>`, .lnk, program dosyası ya da `shell:AppsFolder\…`
+    pub yol: String,
+    /// Programın tam yolu; bilinmiyorsa boş. Açık pencereler bununla eşleşir.
+    pub exe: String,
+    pub simge: Option<Resim>,
+    /// Klasörün içindekiler.
+    pub uyeler: Vec<Uyg>,
+}
+const KLASOR: &str = "wbd:klasor:";
+
+/// Yerleşik kısayollar: (kimlik, ad, simge, karo rengi).
+pub const KISAYOLLAR: [(&str, &str, Simge, u32); 8] = [
+    ("wbd:kilit", "Kilitle", simge::KILIT, 0x5E6B7D), ("wbd:ekran", "Ekran görüntüsü", simge::KAMERA, 0x0A84FF), ("wbd:hesap", "Hesap Makinesi", simge::HESAP, 0xF2700F), ("wbd:yansit", "Yansıt", simge::EKRAN, 0x2A9D8F),
+    ("wbd:gece", "Gece ışığı", simge::AY, 0x7B5BD6), ("wbd:ayar", "Ayarlar", simge::AYAR, 0x6C757D), ("wbd:tekrar", "Son komutu tekrarla", simge::TEKRAR, 0x34A853), ("wbd:dosya", "Dosyalar", simge::KLASOR, 0xE0A32E),
+];
+pub fn kisayol(yol: &str) -> Option<&'static (&'static str, &'static str, Simge, u32)> { KISAYOLLAR.iter().find(|k| k.0 == yol) }
+
+impl Uyg {
+    pub fn yeni(ad: &str, yol: &str) -> Uyg { Uyg { ad: kisayol(yol).map_or(ad, |k| k.1).to_string(), yol: yol.into(), ..Default::default() } }
+    pub fn klasor(&self) -> bool { self.yol.starts_with(KLASOR) }
+    /// Aynı uygulama mı: yol aynıysa ya da ikisinin de programı aynıysa.
+    pub fn ayni(&self, o: &Uyg) -> bool { self.yol == o.yol || !self.exe.is_empty() && self.exe.to_lowercase() == o.exe.to_lowercase() }
+}
+
+/// sabit.txt → öğeler. Bilinmeyen / bozuk satır atlanır; üyesiz klasör düşer.
+pub fn oku(m: &str) -> Vec<Uyg> {
+    let mut l: Vec<Uyg> = Vec::new();
+    for s in m.lines() {
+        let s = s.replace("liman:", "wbd:");
+        let uye = s.starts_with('>');
+        let Some((ad, yol)) = s.trim_start_matches('>').split_once('|') else { continue };
+        if yol.trim().is_empty() { continue }
+        let u = Uyg::yeni(ad, yol.trim());
+        if !uye { l.push(u) } else if let Some(k) = l.last_mut().filter(|k| k.klasor()) { k.uyeler.push(u) }
+    }
+    l.retain(|u| !u.klasor() || !u.uyeler.is_empty());
+    l
+}
+pub fn yaz(l: &[Uyg]) -> String {
+    let s = |u: &Uyg| format!("{}|{}\r\n", u.ad.replace(['|', '\r', '\n'], " "), u.yol);
+    l.iter().map(|u| s(u) + &u.uyeler.iter().map(|x| format!(">{}", s(x))).collect::<String>()).collect()
+}
+
+fn yeri(l: &[Uyg], u: &Uyg) -> Option<usize> { l.iter().position(|x| x.ayni(u)) }
+pub fn sabitli(l: &[Uyg], u: &Uyg) -> bool { yeri(l, u).is_some() }
+/// Sabitle / kaldır.
+pub fn degistir(l: &mut Vec<Uyg>, u: &Uyg) { if sabitli(l, u) { l.retain(|x| !x.ayni(u)) } else { l.push(u.clone()) } }
+/// `u`yu `hedef`in yerine koyar: soldan gelen sağına, sağdan gelen soluna düşer. Hedef yoksa / sabitli değilse sona.
+pub fn tasi(l: &mut Vec<Uyg>, u: &Uyg, hedef: Option<&Uyg>) {
+    let (t, i) = (hedef.and_then(|h| yeri(l, h)), yeri(l, u));
+    if i.is_some() && i == t { return }
+    let u = i.map_or_else(|| u.clone(), |i| l.remove(i));
+    let t = t.unwrap_or(l.len()).min(l.len());
+    l.insert(t, u);
+}
+/// Klasöre koyar. `klasor` yoksa öğenin yerinde yeni klasör açılır.
+pub fn klasore(l: &mut Vec<Uyg>, u: &Uyg, klasor: Option<&str>) {
+    if u.klasor() { return }
+    let i = yeri(l, u);
+    let u = i.map_or_else(|| u.clone(), |i| l.remove(i));
+    match klasor {
+        Some(k) => if let Some(k) = l.iter_mut().find(|x| x.yol == k) { if !sabitli(&k.uyeler, &u) { k.uyeler.push(u) } } else { l.insert(i.unwrap_or(l.len()), u) },
+        None => {
+            let n = (1..).find(|n| !l.iter().any(|x| x.yol == format!("{KLASOR}{n}"))).unwrap_or(1);
+            l.insert(i.unwrap_or(l.len()), Uyg { ad: format!("Klasör {n}"), yol: format!("{KLASOR}{n}"), uyeler: vec![u], ..Default::default() });
+        }
+    }
+}
+/// Klasörden çıkarır (`u` yoksa klasörü dağıtır); çıkanlar klasörün sağına dizilir. Boşalan klasör kalkar.
+pub fn klasorden(l: &mut Vec<Uyg>, klasor: &str, u: Option<&Uyg>) {
+    let Some(i) = l.iter().position(|x| x.yol == klasor) else { return };
+    let cikan: Vec<Uyg> = match u { None => std::mem::take(&mut l[i].uyeler), Some(u) => { let k = &mut l[i].uyeler; yeri(k, u).map(|j| k.remove(j)).into_iter().collect() } };
+    let bos = l[i].uyeler.is_empty();
+    for (j, c) in cikan.into_iter().enumerate() { l.insert(i + 1 + j, c) }
+    if bos { l.remove(i); }
+}
+pub fn klasor_adi(l: &mut [Uyg], klasor: &str, ad: &str) { if let Some(k) = l.iter_mut().find(|x| x.yol == klasor) { k.ad = ad.replace('|', " ").trim().to_string() } }
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    fn u(a: &str) -> Uyg { Uyg { ad: a.into(), yol: a.into(), ..Default::default() } }
+    fn d(l: &[Uyg]) -> String { l.iter().map(|x| x.ad.as_str()).collect() }
+    #[test] fn tasima() {
+        let mut l = vec![u("a"), u("b"), u("c")];
+        tasi(&mut l, &u("c"), Some(&u("a"))); assert_eq!(d(&l), "cab");
+        tasi(&mut l, &u("c"), Some(&u("b"))); assert_eq!(d(&l), "abc");
+        tasi(&mut l, &u("d"), Some(&u("c"))); assert_eq!(d(&l), "abdc");
+        tasi(&mut l, &u("a"), None); assert_eq!(d(&l), "bdca");
+        tasi(&mut l, &u("b"), Some(&u("b"))); assert_eq!(d(&l), "bdca");
+        degistir(&mut l, &u("d")); assert_eq!(d(&l), "bca"); degistir(&mut l, &u("d")); assert_eq!(d(&l), "bcad");
+    }
+    #[test] fn dosya_bicimi() {
+        let m = "Kilitle|wbd:kilit\r\nKlasör|wbd:klasor:sinama\r\n>Ekran görüntüsü|wbd:ekran\r\n>Hesap Makinesi|wbd:hesap\r\nAyarlar|wbd:ayar\r\n";
+        let l = oku(m);
+        assert_eq!((l.len(), l[1].uyeler.len()), (3, 2)); assert_eq!(yaz(&l), m);
+        assert_eq!(oku("Boş|wbd:klasor:sinama\nAyarlar|liman:ayar\nbozuk satır\n>sahipsiz|x\n").len(), 1);
+        assert_eq!(oku("Eski ad|wbd:kilit")[0].ad, "Kilitle");
+    }
+    #[test] fn klasorler() {
+        let mut l = vec![u("a"), u("b"), u("c")];
+        klasore(&mut l, &u("b"), None); assert_eq!(l[1].ad, "Klasör 1");
+        let k = l[1].yol.clone();
+        klasore(&mut l, &u("c"), Some(&k)); klasore(&mut l, &u("c"), Some(&k)); assert_eq!((l.len(), l[1].uyeler.len()), (2, 2));
+        klasorden(&mut l, &k, Some(&u("b"))); assert_eq!(d(&l), "aKlasör 1b");
+        klasore(&mut l, &u("a"), None); assert_eq!(l[0].ad, "Klasör 2");
+        klasorden(&mut l, &k, None); assert_eq!(d(&l), "Klasör 2cb");
+        klasore(&mut l, &u("z"), Some("wbd:klasor:yok")); assert_eq!(d(&l), "Klasör 2cbz"); // kaybolmaz
+    }
+    #[test] fn ayni_uygulama() { let e = |y: &str, x: &str| Uyg { yol: y.into(), exe: x.into(), ..Default::default() }; assert!(e("a.lnk", r"C:\X.exe").ayni(&e("b.lnk", r"c:\x.EXE"))); assert!(!e("a", "").ayni(&e("b", ""))); }
+}

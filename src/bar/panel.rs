@@ -1,0 +1,227 @@
+//! Çizgiden yükselen panel: başlatıcı, denetim merkezi, bar klasörü ve pencere önizlemesi barın çizgisi kabararak açılır.
+//!
+//! Panel kendi penceresindedir ama barla aynı çizgiyi, gövdeyi ve ışığı paylaşır. Tek bir yay (0-1) biçimi, kırpmayı ve saydamlığı
+//! sürer; yarıda geri çevrilebilir. İçerik son yerinde durur, çizgi üstünden geçince görünür.
+use super::gorunum::Yon;
+use crate::{cekirdek::*, gok};
+use std::cell::Cell;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_numerics::Vector2;
+
+/// Köşe, etek ve gölge payı.
+pub const KOSE: f32 = 24.0;
+const ETEK: f32 = 16.0;
+pub const PAY: f32 = 22.0;
+
+/// Barın ekrandaki yeri ve ölçüleri: panel buna göre yerleşir.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BarYeri {
+    pub yon: Yon,
+    /// Çizginin başladığı nokta (barın u = 0, v = 0 köşesi; ekran pikseli) ve uzunluğu (DIP).
+    pub kok: (i32, i32), pub uzun: f32,
+    pub olcek: f32,
+}
+thread_local! {
+    /// Açık panelin çizgideki aralığı ve ne kadar yükseldiği: bar o aralıkta çizgisini çizmez, gövdesini opaklaştırır.
+    static ACIK: Cell<Option<(f32, f32, f32)>> = const { Cell::new(None) };
+}
+/// (baş, son, yükseliş 0-1)
+pub fn acik() -> Option<(f32, f32, f32)> { ACIK.get() }
+
+pub trait Icerik: 'static {
+    /// Panelin gövde boyutu (DIP).
+    fn boyut(&self) -> (f32, f32);
+    /// İçeriği `k`ye çizer (gövdenin tamamı; iç boşluk içeriğin işi).
+    fn ciz(&mut self, c: &mut Ciz, k: Kutu);
+    fn olay(&mut self, _o: &Olay, _p: &Pencere) -> bool { false }
+    /// Panel açıldı / kapandı.
+    fn acildi(&mut self, _p: &Pencere) {}
+    fn kapandi(&mut self, _p: &Pencere) {}
+    /// Klavye alır mı (önizleme almaz).
+    fn etkinlesir(&self) -> bool { true }
+}
+
+pub struct Panel<I: Icerik> {
+    pub i: I,
+    yer: BarYeri,
+    /// Çizgide panelin açıldığı yer (u) ve panelin başı.
+    capa: f32, bas: f32,
+    acik: bool,
+    pub kapaninca: Option<Box<dyn FnMut(&Pencere)>>,
+    pub yenilenen: Option<Box<dyn Fn()>>,
+}
+
+impl<I: Icerik> Panel<I> {
+    pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon { konum: 0 }, kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, bas: 0.0, acik: false, kapaninca: None, yenilenen: None } }
+    /// Panelin çizgi boyunca eni ve çizgiden uzaklığı.
+    fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); if self.yer.yon.dikey() { (h, w) } else { (w, h) } }
+    pub fn acik_mi(&self) -> bool { self.acik }
+}
+/// Paneli çizgide `capa`ya (barın u ekseni) bağlı açar. `hiza`: panel çapanın neresinde dursun (0 baş, 0.5 orta, 1 son).
+pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
+    let b = p.ile::<Panel<I>, _>(|v, p| {
+        (v.yer, v.capa, v.acik) = (yer, capa, true);
+        let (en, d) = v.olcu();
+        // eteği çizgiye otursun: köşe yaylarına taşma; bar panelden kısaysa ortala
+        let (enaz, encok) = (20.0 + ETEK, yer.uzun - 20.0 - ETEK - en);
+        v.bas = if encok < enaz { (yer.uzun - en) / 2.0 } else { (capa - en * hiza).clamp(enaz, encok) };
+        // çizgi ekran pikseline otursun
+        v.bas = (v.bas * yer.olcek).round() / yer.olcek;
+        v.i.acildi(p);
+        (en, d)
+    });
+    let Some((en, d)) = b else { return };
+    let bas = p.ile::<Panel<I>, _>(|v, _| v.bas).unwrap_or(0.0);
+    let o = yer.olcek;
+    let px = |v: f32| (v * o).round() as i32;
+    // pencere: gövde + çevresinde gölge payı; çizgi kenarı tam barın çizgisinde biter
+    let (u0, en_px, d_px) = (px(bas - PAY), px(en + 2.0 * PAY), px(d + PAY));
+    let (x, y, w, h) = match yer.yon.konum { 0 => (yer.kok.0 + u0, yer.kok.1 - d_px, en_px, d_px), 1 => (yer.kok.0 + u0, yer.kok.1, en_px, d_px), 2 => (yer.kok.0, yer.kok.1 + u0, d_px, en_px), _ => (yer.kok.0 - d_px, yer.kok.1 + u0, d_px, en_px) };
+    if !p.gorunur() { p.girdi(|g| g.yay_kur(kimlik("panel-s"), 0.0)); }
+    p.yerlestir(x, y, w, h);
+    p.goster();
+    p.yenile();
+}
+/// Paneli kapatır (çizgiye geri iner).
+pub fn kapat<I: Icerik>(p: &Pencere) { if p.ile::<Panel<I>, _>(|v, p| { let a = v.acik; if a { v.acik = false; v.i.kapandi(p) } a }) == Some(true) { p.yenile() } }
+
+impl<I: Icerik> Gorunum for Panel<I> {
+    fn ciz(&mut self, c: &mut Ciz) {
+        let id = kimlik("panel-s");
+        let s = if self.acik { c.yaylan_sonum(id, 1.0, 900.0, 0.86) } else { c.yaylan(id, 0.0, 2600.0) }.max(0.0);
+        let (en, d) = self.olcu();
+        let yon = self.yer.yon;
+        if !self.acik && s <= 0.004 {
+            ACIK.set(None);
+            if let Some(f) = &self.yenilenen { f() }
+            let p = c.p.clone();
+            birazdan(move || p.gizle());
+            if let Some(mut f) = self.kapaninca.take() { let p = c.p.clone(); birazdan(move || f(&p)) }
+            return;
+        }
+        ACIK.set(Some((self.bas, self.bas + en, s)));
+        if let Some(f) = &self.yenilenen { f() }
+
+        // (u, v): u panelin başından, v çizgiden dışarı artı
+        let derin = d + PAY;
+        let xy = |u: f32, v: f32| -> Vector2 { let u = u + PAY; match yon.konum { 0 => n(u, derin - v), 1 => n(u, v), 2 => n(v, u), _ => n(derin - v, u) } };
+        let kut = |u: f32, v: f32, du: f32, dv: f32| { let (a, b) = (xy(u, v), xy(u + du, v + dv)); kutu(a.x.min(b.x), a.y.min(b.y), (a.x - b.x).abs(), (a.y - b.y).abs()) };
+        // yükselirken genişler: dar bir kabarmadan panele
+        let e = 1.0 - (1.0 - s.min(1.0)).powi(3);
+        let cu = (self.capa - self.bas).clamp(40.0, en - 40.0);
+        let (sol, sag) = ((cu - 46.0) * (1.0 - e), en - (en - cu - 46.0) * (1.0 - e));
+        let y = d * s;
+        let kose = KOSE.min(y / 2.0).min((sag - sol) / 2.0);
+        let etek = ETEK.min(y / 2.0);
+        let saat = matches!(yon.konum, 0 | 2);
+        let (sol_etek, sag_etek) = (self.bas + sol - etek >= 0.0, self.bas + sag + etek <= self.yer.uzun);
+        let bicim = |kapali: bool| Yol::kur(|k| {
+            let g = |k: &mut ciz::YolKurucu, u: f32, v: f32, r: f32, sa: bool| { let p = xy(u, v); k.yay(r, r, 0.0, false, sa, p.x, p.y) };
+            let l = |k: &mut ciz::YolKurucu, u: f32, v: f32| { let p = xy(u, v); k.cizgi(p.x, p.y) };
+            if sol_etek { let p = xy(sol - etek, 0.0); k.git(p.x, p.y); g(k, sol, etek, etek, !saat) } else { let p = xy(sol, 0.0); k.git(p.x, p.y) }
+            l(k, sol, y - kose); g(k, sol + kose, y, kose, saat);
+            l(k, sag - kose, y); g(k, sag, y - kose, kose, saat);
+            if sag_etek { l(k, sag, etek); g(k, sag + etek, 0.0, etek, !saat) } else { l(k, sag, 0.0) }
+            if kapali { k.kapat() }
+        });
+        let (dolu, cizgi) = (bicim(true), bicim(false));
+        let (g, tm) = (gok::simdi(), t());
+        c.golge(kut(sol, 0.0, sag - sol, y), kose, 9.0, Renk::SIYAH.alfa(0.34 * s.min(1.0)));
+        c.yol_doldur(&dolu, tm.panel);
+        // ışık çizgide nerede? panelin altındaysa panelin üst kenarına çıkar
+        let gu = 20.0 + (self.yer.uzun - 40.0) * g.yol - self.bas;
+        let ustte = gu > sol && gu < sag;
+        let m = xy(gu, if ustte { y } else { 0.0 });
+        c.yol_isik(&dolu, m, 210.0, if yon.dikey() { 210.0 } else { 90.0 }, &[(0.0, g.isik.alfa(0.12)), (0.4, g.isik.alfa(0.04)), (1.0, g.isik.alfa(0.0))]);
+        super::gorunum::isikli_cizgi(c, &cizgi, m, &g);
+        if ustte { let (yr, a, b) = (26.0 + 70.0 * g.tirmanis, sol + kose, sag - kose); let (x, z) = ((gu - yr).max(a), (gu + yr).min(b)); if z > x { super::gorunum::isik_huzmesi(c, xy(x, y), xy(z, y), m, yr, &g) } }
+        // içerik: çizgi üstünden geçtikçe görünür
+        let op = ((s - 0.45) / 0.5).clamp(0.0, 1.0);
+        let k = kut(0.0, 0.0, en, d);
+        if op > 0.0 {
+            let kirp = kut(sol, 0.0, sag - sol, y);
+            let i = &mut self.i;
+            if op >= 1.0 { c.icinde(kirp, |c| i.ciz(c, k)) } else { c.icinde(kirp, |c| c.katman(k, 0.0, op, |c| i.ciz(c, k))) }
+        }
+        let gv = kut(sol, 0.0, sag - sol, y);
+        c.p.govde(&[(gv.ic(-1.0), kose), (kut(sol - etek, 0.0, sag - sol + 2.0 * etek, etek), 0.0)]);
+    }
+    fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
+        if self.i.olay(o, p) { return true }
+        match o {
+            Olay::Etkin(false) if self.i.etkinlesir() && self.acik => { let p = p.clone(); birazdan(move || kapat::<I>(&p)); true }
+            Olay::Tus { tus, .. } if VIRTUAL_KEY(*tus) == VK_ESCAPE => { let p = p.clone(); birazdan(move || kapat::<I>(&p)); true }
+            _ => false,
+        }
+    }
+}
+/// Gizli panel penceresi kurar.
+pub fn pencere<I: Icerik>(i: I) -> Pencere {
+    let tur = if i.etkinlesir() { Tur::Panel } else { Tur::Katman };
+    Pencere::ac(Ayar::yeni(tur, "Win Bar Desktop", 100.0, 100.0), Panel::yeni(i)).expect("panel penceresi")
+}
+
+#[cfg(test)]
+pub mod sinama {
+    use super::*;
+    use crate::bar::gorunum::{BarGorunum, PAY as BAR_PAY, UC, sinama::{ornek, saatte}};
+    use crate::cekirdek::{sahne::*, sinama_baslat};
+    use std::path::Path;
+    struct Bos(f32, f32);
+    impl Icerik for Bos {
+        fn boyut(&self) -> (f32, f32) { (self.0, self.1) }
+        fn ciz(&mut self, c: &mut Ciz, k: Kutu) { let mut k = k.ic(20.0); c.dolgu(k.ust(44.0), 12.0, t().kart); k.ust(16.0); for i in 0..5 { let s = k.ust(44.0); c.yazi(s, &format!("Örnek satır {i}"), yz(14.0)); } }
+    }
+    /// Barı alt ortaya yerleştirip yerini verir.
+    pub fn bar_kur(m: (i32, i32), konum: u8) -> (Sahne, BarYeri) {
+        let mut v = ornek(|_, _| {}); v.yon = Yon { konum };
+        let (w, h) = v.boyut();
+        let (kok, uzun) = v.cizgi_yeri();
+        let s = crate::bar::gorunum::sinama::ac(v);
+        let o = s.p.olcek();
+        let (pw, ph) = ((w * o) as i32, (h * o) as i32);
+        let (x, y) = match konum { 0 => ((m.0 - pw) / 2, m.1 - ph), 1 => ((m.0 - pw) / 2, 0), 2 => (0, (m.1 - ph) / 2), _ => (m.0 - pw, (m.1 - ph) / 2) };
+        s.p.yerlestir(x, y, pw, ph); s.durul();
+        let yer = BarYeri { yon: Yon { konum }, kok: (x + (kok.x * o).round() as i32, y + (kok.y * o).round() as i32), uzun, olcek: o };
+        let _ = (BAR_PAY, UC);
+        (s, yer)
+    }
+    fn masa(m: (i32, i32)) -> Masa { let g = crate::gok::simdi(); Masa::yeni(m.0 as u32, m.1 as u32, [g.ust, g.orta, g.ufuk], Renk::h(0x2A2440)) }
+    #[test] fn yukselis() {
+        sinama_baslat();
+        let m = (1920, 1080);
+        saatte(17.2, 0x5B3A6E);
+        let (b, yer) = bar_kur(m, 0);
+        let p = pencere(Bos(560.0, 480.0));
+        p.girdi(|g| g.sakin = false);
+        ac::<Bos>(&p, yer, 33.0, 0.0);
+        let s = Sahne { p: p.clone() };
+        // kare kare: yarı yolda ve sonunda görüntü al
+        for i in 0..60 {
+            crate::cekirdek::dongu::zaman_ileri(12.0); p.ciz_kare(); b.p.ciz_kare();
+            if i == 5 { let mut d = masa(m); d.koy(&b.p).koy(&p); d.kaydet(Path::new("target/panel-yarim.png")) }
+        }
+        s.durul(); b.durul();
+        let mut d = masa(m); d.koy(&b.p).koy(&p); d.kaydet(Path::new("target/panel-acik.png"));
+        assert!(acik().is_some_and(|a| (a.2 - 1.0).abs() < 0.01));
+        s.t(VK_ESCAPE);
+        for _ in 0..60 { crate::cekirdek::dongu::zaman_ileri(12.0); p.ciz_kare(); s.durul() }
+        assert!(acik().is_none() && !p.gorunur(), "Esc paneli çizgiye indirir");
+        p.kapat(); b.p.kapat(); b.durul();
+        crate::gok::ani_sabitle(None);
+    }
+    #[test] fn her_kenarda() {
+        sinama_baslat();
+        let m = (1920, 1400);
+        for konum in 1..4u8 {
+            saatte(11.0, 0x2F5D43);
+            let (b, yer) = bar_kur(m, konum);
+            let p = pencere(Bos(420.0, 360.0));
+            ac::<Bos>(&p, yer, yer.uzun - 30.0, 1.0);
+            b.durul();
+            let mut d = masa(m); d.koy(&b.p).koy(&p); d.kaydet(Path::new(&format!("target/panel-konum{konum}.png")));
+            kapat::<Bos>(&p); b.durul(); p.kapat(); b.p.kapat(); b.durul();
+        }
+        crate::gok::ani_sabitle(None);
+    }
+}

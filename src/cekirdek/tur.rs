@@ -67,6 +67,34 @@ impl Renk {
     }
     /// Algılanan parlaklık (0-1): üstüne koyu mu açık mı yazılacağına karar vermek için.
     pub fn parlaklik(self) -> f32 { 0.2126 * self.r + 0.7152 * self.g + 0.0722 * self.b }
+    /// OKLCH (algısal açıklık 0-1, doygunluk, ton derecesi).
+    pub fn oklch(self) -> (f32, f32, f32) {
+        let d = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let (r, g, b) = (d(self.r), d(self.g), d(self.b));
+        let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+        let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+        let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+        let (a, b) = (1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s);
+        (0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s, a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0))
+    }
+    /// OKLCH'den; ekranın gösteremediği doygunluk açıklık ve ton korunarak azaltılır.
+    pub fn oklch_den(l: f32, c: f32, h: f32) -> Renk {
+        let dene = |c: f32| {
+            let (a, b) = (c * h.to_radians().cos(), c * h.to_radians().sin());
+            let (x, y, z) = ((l + 0.396_337_78 * a + 0.215_803_76 * b).powi(3), (l - 0.105_561_346 * a - 0.063_854_17 * b).powi(3), (l - 0.089_484_18 * a - 1.291_485_5 * b).powi(3));
+            [4.076_741_7 * x - 3.307_711_6 * y + 0.230_969_94 * z, -1.268_438 * x + 2.609_757_4 * y - 0.341_319_4 * z, -0.004_196_086_3 * x - 0.703_418_6 * y + 1.707_614_7 * z]
+        };
+        let mut c = c;
+        while c > 0.001 && dene(c).iter().any(|v| *v < -0.0005 || *v > 1.0005) { c -= 0.004 }
+        let g = |v: f32| { let v = v.clamp(0.0, 1.0); if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 } };
+        let [r, gg, b] = dene(c.max(0.0));
+        Renk { r: g(r), g: g(gg), b: g(b), a: 1.0 }
+    }
+    /// WCAG bağıl ışıklılığı ve iki opak rengin karşıtlığı (1-21).
+    pub fn isiklilik(self) -> f32 { let d = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }; 0.2126 * d(self.r) + 0.7152 * d(self.g) + 0.0722 * d(self.b) }
+    pub fn karsitlik(self, o: Renk) -> f32 { let (a, b) = (self.isiklilik(), o.isiklilik()); (a.max(b) + 0.05) / (a.min(b) + 0.05) }
+    /// Bu rengi (alfasıyla) opak zeminin üstüne serer.
+    pub fn ustune(self, zemin: Renk) -> Renk { Renk { a: 1.0, ..zemin.karis(Renk { a: 1.0, ..self }, self.a) } }
     pub(crate) fn d2(self) -> D2D1_COLOR_F { D2D1_COLOR_F { r: self.r, g: self.g, b: self.b, a: self.a } }
 }
 
@@ -92,5 +120,8 @@ mod sinama {
         assert_eq!(Renk::coz("#0C0C0E").unwrap().yaz(), "#0C0C0E");
         assert!(Renk::coz("#XYZ").is_none());
         assert_ne!(kimlik("a"), kimlik("b"));
+        for h in [0x1F65AD, 0xFFB86B, 0x808080, 0x05060A] { let r = Renk::h(h); let (l, c, t) = r.oklch(); assert_eq!(Renk::oklch_den(l, c, t).yaz(), r.yaz()); }
+        assert!((Renk::BEYAZ.karsitlik(Renk::SIYAH) - 21.0).abs() < 0.01);
+        assert!((Renk::oklch_den(0.8, 0.4, 60.0).oklch().0 - 0.8).abs() < 0.02, "doygunluk azalır, açıklık kalır");
     }
 }

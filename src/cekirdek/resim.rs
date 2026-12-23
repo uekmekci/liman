@@ -42,6 +42,20 @@ unsafe fn kare(w: &IWICImagingFactory, k: &IWICBitmapFrameDecode, en_cok: u32) -
     }
 }
 
+/// Yüksek nitelikli küçültme (simge, kapak).
+pub fn kucult(r: &Resim, en: u32, boy: u32) -> Result<Resim> {
+    unsafe {
+        let w = wic()?;
+        let b = w.CreateBitmapFromMemory(r.en, r.boy, &GUID_WICPixelFormat32bppPBGRA, r.en * 4, &r.veri)?;
+        let s = w.CreateBitmapScaler()?;
+        s.Initialize(&b, en, boy, WICBitmapInterpolationModeHighQualityCubic)?;
+        let mut v = vec![0u8; (en * boy * 4) as usize];
+        s.CopyPixels(std::ptr::null(), en * 4, &mut v)?;
+        for p in v.chunks_exact_mut(4) { let a = p[3]; for k in &mut p[..3] { *k = (*k).min(a) } } // kübik taşma: renk alfayı aşmasın
+        Ok(Resim::yeni(en, boy, v))
+    }
+}
+
 /// PNG olarak kodlar.
 pub fn png(r: &Resim) -> Result<Vec<u8>> {
     unsafe {

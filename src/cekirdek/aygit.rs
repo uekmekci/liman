@@ -26,6 +26,7 @@ pub struct Fabrika {
 /// Aygıta bağlı nesneler; aygıt kaybolursa toptan yenilenir.
 pub struct Aygit {
     pub d3d: ID3D11Device,
+    d3c: ID3D11DeviceContext,
     pub fab: IDXGIFactory2,
     pub g: ID2D1DeviceContext1,
     pub firca: ID2D1SolidColorBrush,
@@ -110,11 +111,12 @@ impl Aygit {
             let bayrak = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED;
             let dene = |tur| {
                 let mut d: Option<ID3D11Device> = None;
-                D3D11CreateDevice(None::<&IDXGIAdapter>, tur, HMODULE::default(), bayrak, None, D3D11_SDK_VERSION, Some(&mut d), None, None).ok()?;
-                d
+                let mut c: Option<ID3D11DeviceContext> = None;
+                D3D11CreateDevice(None::<&IDXGIAdapter>, tur, HMODULE::default(), bayrak, None, D3D11_SDK_VERSION, Some(&mut d), None, Some(&mut c)).ok()?;
+                d.zip(c)
             };
-            let gpu = std::env::args().any(|a| a == "--gpu");
-            let d3d = if gpu { dene(D3D_DRIVER_TYPE_HARDWARE).or_else(|| dene(D3D_DRIVER_TYPE_WARP)) } else { dene(D3D_DRIVER_TYPE_WARP).or_else(|| dene(D3D_DRIVER_TYPE_HARDWARE)) }.ok_or_else(Error::from_thread)?;
+            let gpu = std::env::args().any(|a| a == "--gpu") || warp_cokuyor();
+            let (d3d, d3c) = if gpu { dene(D3D_DRIVER_TYPE_HARDWARE).or_else(|| dene(D3D_DRIVER_TYPE_WARP)) } else { dene(D3D_DRIVER_TYPE_WARP).or_else(|| dene(D3D_DRIVER_TYPE_HARDWARE)) }.ok_or_else(Error::from_thread)?;
             let dxgi: IDXGIDevice1 = d3d.cast()?;
             let _ = dxgi.SetMaximumFrameLatency(1);
             let fab: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
@@ -122,9 +124,12 @@ impl Aygit {
             g.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); // saydam zeminde ClearType çizilemez
             let firca = g.CreateSolidColorBrush(&Renk::BEYAZ.d2(), None)?;
             let dc = DCompositionCreateDevice(&dxgi.cast::<IDXGIDevice>()?)?;
-            Ok(Aygit { d3d, fab, g, firca, dc, duraklar: Default::default() })
+            Ok(Aygit { d3d, d3c, fab, g, firca, dc, duraklar: Default::default() })
         }
     }
+
+    /// Bırakılan yüzeylerin belleğini hemen geri ver.
+    pub fn bosalt(&self) { unsafe { let _ = self.dc.Commit(); self.d3c.ClearState(); self.d3c.Flush(); } }
 
     /// Renk durakları (önbellekli). (konum 0-1, renk)
     pub fn duraklar(&self, d: &[(f32, Renk)]) -> Result<ID2D1GradientStopCollection> {
@@ -138,6 +143,19 @@ impl Aygit {
         Ok(v)
     }
 }
+
+// Yazılımsal çizici bir Windows sürümünde ilk karede çökerse program hiç açılamaz: ilk kareden önce işaret bırakılır, başarılı karede
+// silinir. İki açılış üst üste işaretli kaldıysa ekran kartına geçilir.
+const ISARET: &str = "ilk-kare.txt";
+fn warp_cokuyor() -> bool {
+    if super::sinamada() { return false }
+    let n: u32 = super::ayar::oku(ISARET).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    super::ayar::yaz(ISARET, &(n + 1).to_string());
+    if n >= 2 { super::ayar::kaydet_satir("hata.txt", "yazılımsal çizim ilk karede çöküyor, ekran kartı kullanılıyor") }
+    n >= 2
+}
+/// İlk başarılı kareden sonra çağrılır.
+pub(super) fn acildi() { thread_local! { static ILK: Cell<bool> = const { Cell::new(true) }; } if ILK.replace(false) { super::dongu::is(|| { let _ = std::fs::remove_file(super::ayar::yol(ISARET)); }) } }
 
 /// Windows'un resim çözücüsü. Her iş parçacığı kendi örneğini açar (COM açık olmalı).
 pub fn wic() -> Result<IWICImagingFactory> { unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) } }

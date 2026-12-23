@@ -2,11 +2,11 @@
 pub mod aygit; pub mod ayar; pub mod bilesen; pub mod ciz; pub mod dongu; pub mod girdi; mod golge; mod ipucu; pub mod kaydir; pub mod menu; pub mod metin; pub mod pano; pub mod pencere; pub mod resim; pub mod sahne; pub mod simge; mod svg; pub mod tema; pub mod tur;
 
 pub use ciz::{Ciz, Resim, Yol, Yz, olc, olc_sarili, yz};
-pub use dongu::{Sta, birazdan, etiket, is, is_sonra, kilit, kipli, ui, zaman};
+pub use dongu::{SistemOlay, Sta, birazdan, etiket, is, is_sonra, is_yolda, kilit, kipli, sistem_dinle, sonra, sonra_iptal, ui, zaman};
 pub use menu::Menu;
 pub use simge::Simge;
 pub use girdi::{Dugme, Etki, Girdi, Imlec, Rol};
-pub use pencere::{Ayar, Gorunum, Olay, Pencere, Posta, SistemOlay, Tur, bul_tur, hepsini_yenile, pencereler};
+pub use pencere::{Ayar, Gorunum, Olay, Pencere, Posta, Tur, bul_tur, hepsini_yenile, pencereler};
 pub use tema::{Tema, t};
 pub use tur::{Hiza, Kutu, Renk, kimlik, kutu, n};
 
@@ -19,3 +19,14 @@ pub(crate) fn sinama_olcek() -> f32 { f32::from_bits(SINAMA.load(Relaxed)) }
 /// `cargo test` arayüz sınamalarının başı (tek iş parçacığında, sırayla koşarlar).
 #[cfg(test)]
 pub fn sinama_baslat() { sinama_kur(1.5); unsafe { std::env::set_var("WBD_KLASOR", concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama-klasor")) }; dongu::baslat() }
+/// Windows yapı numarası (ör. 26100). Uyumluluk kipinden etkilenmez.
+pub fn surum() -> u32 {
+    static S: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *S.get_or_init(|| unsafe {
+        use windows::{Win32::System::{LibraryLoader::*, SystemInformation::OSVERSIONINFOW}, core::*};
+        type F = unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32;
+        let mut v = OSVERSIONINFOW { dwOSVersionInfoSize: size_of::<OSVERSIONINFOW>() as u32, ..Default::default() };
+        if let Some(f) = GetModuleHandleW(w!("ntdll.dll")).ok().and_then(|m| GetProcAddress(m, s!("RtlGetVersion"))) { std::mem::transmute::<_, F>(f)(&mut v); }
+        v.dwBuildNumber
+    })
+}

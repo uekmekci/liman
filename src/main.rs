@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod cekirdek;
+mod bar;
 mod gok;
+mod sistem;
 use cekirdek::*;
 
 struct Dene { sayi: u32, metin: String }

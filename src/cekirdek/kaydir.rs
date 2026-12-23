@@ -40,12 +40,13 @@ impl Ciz<'_> {
         (d.gorunen, d.en_cok, d.yatay, d.son) = (gorunen, (icerik - gorunen).max(0.0), yatay, kare);
         d.hedef = d.hedef.clamp(0.0, d.en_cok);
         let fark = d.hedef - d.konum;
-        if sakin || fark.abs() < 0.4 { d.konum = d.hedef } else { d.konum += fark * (1.0 - (-self.dt * 18.0).exp()); self.surdur() }
-        d.konum = self.px(d.konum.clamp(0.0, d.en_cok));
+        if sakin || (fark * self.olcek).abs() < 0.3 { d.konum = d.hedef } else { d.konum += fark * (1.0 - (-self.dt * 18.0).exp()); self.surdur() }
+        d.konum = d.konum.clamp(0.0, d.en_cok); // ham değer: yuvarlanmışı saklansa hedefe hiç varmaz
+        let ofset = self.px(d.konum);
         self.gi.kaydirmalar.insert(id, d);
         let g = self.disari(k);
         self.gi.kaydirma_alan.push((id, g));
-        let s = self.icinde(k, |c| f(c, d.konum));
+        let s = self.icinde(k, |c| f(c, ofset));
         // çubuk
         if d.en_cok > 0.5 {
             let kalin = 10.0;
@@ -72,5 +73,22 @@ impl Ciz<'_> {
             self.dolgu(t, w / 2.0, tema::t().yazi.alfa(0.22 + 0.25 * g));
         }
         s
+    }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    use crate::cekirdek::{Gorunum, sahne::Sahne, sinama_baslat};
+    struct S(f32, bool);
+    impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let k = c.alan; let mut o = 0.0; c.kaydir(9, k, 4000.0, |_, x| o = x); self.0 = o; self.1 = c.surer; } }
+    #[test] fn kaydirma_durulur() {
+        sinama_baslat();
+        let s = Sahne::yeni(S(0.0, false), 200.0, 300.0);
+        s.p.girdi(|g| g.sakin = false);
+        s.tekerle(50.0, 50.0, -1.0);
+        for _ in 0..80 { s.zaman_ileri(8.0) }
+        let (o, surer) = s.p.ile::<S, _>(|v, _| (v.0, v.1)).unwrap();
+        assert!(!surer, "tekerden sonra çizim durmuyor"); assert!((o - 66.0).abs() < 0.7, "{o}");
     }
 }

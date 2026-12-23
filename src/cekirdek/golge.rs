@@ -19,7 +19,8 @@ fn uret(r: u32, y: u32, c: [u8; 4]) -> Resim {
             // en yakın köşenin merkezine göre uzaklık (yuvarlak köşeli kutunun işaretli uzaklığı)
             let (dx, dy) = (((px - k).abs() - (k - y as i32 - r as i32)).max(0) as f32, ((py - k).abs() - (k - y as i32 - r as i32)).max(0) as f32);
             let u = (dx * dx + dy * dy).sqrt() - ic;
-            let a = (1.0 - dagilim(u / s)) * c[3] as f32 / 255.0;
+            // gövdenin altı boş: saydam gövde koyulmasın, parçaların ek yeri görünmesin
+            let a = (1.0 - dagilim(u / s)) * c[3] as f32 / 255.0 * ((u + 2.0).clamp(0.0, 1.0));
             let i = ((py as u32 * en + px as u32) * 4) as usize;
             for j in 0..3 { v[i + j] = (c[2 - j] as f32 * a) as u8 }
             v[i + 3] = (a * 255.0) as u8;
@@ -42,6 +43,7 @@ pub(super) fn ciz(c: &Ciz, k: Kutu, r: f32, yayilma: f32, renk: Renk) {
     let (xs, ys) = ([dis.x, dis.x + kx, dis.sag_x() - kx, dis.sag_x()], [dis.y, dis.y + ky, dis.alt_y() - ky, dis.alt_y()]);
     let u = [0.0, kose, en - kose, en];
     for j in 0..3 { for i in 0..3 {
+        if (i, j) == (1, 1) { continue } // orta parça boştur
         let h = kutu(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
         if h.w > 0.0 && h.h > 0.0 { c.resim_parca(h, &d, Some(kutu(u[i], u[j], u[i + 1] - u[i], u[j + 1] - u[j])), 1.0) }
     } }
@@ -54,8 +56,8 @@ mod sinama {
         let d = uret(12, 10, [0, 0, 0, 255]);
         let a = |x: u32, y: u32| d.veri[((y * d.en + x) * 4 + 3) as usize];
         let o = d.en / 2;
-        assert!(a(o, o) > 240, "ortası dolu: {}", a(o, o));
-        assert!(a(0, 0) < 4 && a(o, 0) < 16, "dışı saydam: {} {}", a(0, 0), a(o, 0));
-        assert!((1..o).all(|x| a(x, o) >= a(x - 1, o)), "içeri doğru artar");
+        assert_eq!(a(o, o), 0, "gövdenin altı boş");
+        assert!(a(0, 0) < 4 && a(o, 0) < 16, "dışı söner: {} {}", a(0, 0), a(o, 0));
+        assert!((1..10).all(|x| a(x, o) >= a(x - 1, o)) && a(9, o) > 90, "gövdeye doğru artar");
     }
 }
