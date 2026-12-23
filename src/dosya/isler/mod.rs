@@ -1,0 +1,70 @@
+//! Gezginin işleri: kopyala / taşı / sil / adlandır, geri al, zip, arama, pano, sürükle-bırak, FTP, ağ.
+//! İSKELET: imzalar arayüzle (dosya/) sözleşmedir. Hepsi hemen döner; `Bildir` ve sonuçlar arayüz iş parçacığında çağrılır.
+use super::depo::*;
+use crate::cekirdek::*;
+use std::sync::Arc;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum IsDurum { Suruyor(Ilerleme), Bitti(Sonuc) }
+pub type Bildir = Arc<dyn Fn(IsDurum) + Send + Sync>;
+fn yok(b: Bildir) -> Iptal { ui(move || b(IsDurum::Bitti(Sonuc { tamam: false, ileti: "Henüz hazır değil".into(), yeni: vec![] }))); Iptal::default() }
+
+/// Aynı adlı öğe varsa ne yapılacağı arayüzde sorulur (`Cakisma`), iş yanıtı bekler.
+#[derive(Clone, Debug)]
+pub struct Cakisma { pub kaynak: Oge, pub hedef: Oge, /** sırada kaç çakışma daha var (biliniyorsa) */ pub kalan: usize }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CakismaYanit { UzerineYaz, Atla, IkisiniDeTut, Vazgec }
+/// Arayüz kendi sorusunu buraya kaydeder: `yanitla(yanıt, hepsine_uygula)`.
+pub type CakismaSor = Arc<dyn Fn(Cakisma, Box<dyn FnOnce(CakismaYanit, bool) + Send>) + Send + Sync>;
+pub fn cakisma_soran(_f: CakismaSor) {}
+
+pub fn kopyala(_kaynaklar: Vec<String>, _hedef: String, _tasi: bool, b: Bildir) -> Iptal { yok(b) }
+/// Geri dönüşüm kutusuna; `kalici` ise tamamen (arayüz önceden sorar).
+pub fn sil(_yollar: Vec<String>, _kalici: bool, b: Bildir) -> Iptal { yok(b) }
+pub fn adlandir(_yol: String, _yeni_ad: String, b: Bildir) -> Iptal { yok(b) }
+/// (eski yol, yeni ad) çiftleri; tek geri alma adımı.
+pub fn toplu_adlandir(_l: Vec<(String, String)>, b: Bildir) -> Iptal { yok(b) }
+pub fn klasor_yap(_ust: String, _ad: String, b: Bildir) -> Iptal { yok(b) }
+pub fn dosya_yap(_ust: String, _ad: String, b: Bildir) -> Iptal { yok(b) }
+/// Kısayol (.lnk) oluşturur.
+pub fn kisayol_yap(_hedef: String, _klasor: String, b: Bildir) -> Iptal { yok(b) }
+pub fn zip(_yollar: Vec<String>, _hedef_zip: String, b: Bildir) -> Iptal { yok(b) }
+pub fn zip_ac(_zip: String, _hedef: String, b: Bildir) -> Iptal { yok(b) }
+
+/// Geri alınacak / yinelenecek işin adı ("3 öğeyi taşı"); yoksa None.
+pub fn geri_adi() -> Option<String> { None }
+pub fn yinele_adi() -> Option<String> { None }
+pub fn geri_al(b: Bildir) -> Iptal { yok(b) }
+pub fn yinele(b: Bildir) -> Iptal { yok(b) }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Arama { pub metin: String, /** dosyaların içinde de ara */ pub icerik: bool, pub gizli: bool }
+/// Alt klasörlerde arar; sonuçlar parça parça.
+pub fn ara(_kok: String, _a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sync>) { ui(move || if !iptal.edildi() { f(Parca::Bitti) }) }
+
+/// Yerel olmayan yerlerin listesi: `ftp://…`, `wbd:ag`, `\\bilgisayar` (paylaşımlar).
+pub fn uzak_listele(_yol: String, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sync>) { ui(move || if !iptal.edildi() { f(Parca::Hata("Henüz hazır değil".into())) }) }
+/// Uzaktaki dosyayı geçici klasöre indirir (açmak, önizlemek için); sonuçta `yeni[0]` yerel yol.
+pub fn uzak_indir(_yol: String, b: Bildir) -> Iptal { yok(b) }
+/// Yan paneldeki ağ yerleri: (ad, yol, ayrıntı).
+pub fn ag_yerleri(f: impl FnOnce(Vec<(String, String, String)>) + Send + 'static) { ui(move || f(Vec::new())) }
+/// FTP oturumu ister: arayüz kullanıcı adı / parola sorar. (sunucu, önceki hata) → yanıt(None: vazgeç)
+pub struct FtpGiris { pub kullanici: String, pub parola: String, pub hatirla: bool }
+pub type GirisSor = Arc<dyn Fn(String, Option<String>, Box<dyn FnOnce(Option<FtpGiris>) + Send>) + Send + Sync>;
+pub fn giris_soran(_f: GirisSor) {}
+pub fn surucu_bagla(_yol: String, b: Bildir) -> Iptal { yok(b) }
+pub fn surucu_kes(_yol: String, b: Bildir) -> Iptal { yok(b) }
+
+/// Dosyaları panoya koyar (Windows Gezgini ile ortak).
+pub fn pano_koy(_yollar: Vec<String>, _kes: bool) {}
+/// Panoda dosya var mı (beklemez).
+pub fn pano_var() -> bool { false }
+/// Panodakileri hedefe yapıştırır (kesilmişse taşır).
+pub fn yapistir(_hedef: String, b: Bildir) -> Iptal { yok(b) }
+
+/// Dosyaları pencereden dışarı sürüklemeye başlar (kendi döngüsü var: `kipli` içinde çağrılır).
+pub fn surukle(_p: &Pencere, _yollar: Vec<String>) {}
+#[derive(Clone, Debug)]
+pub enum BirakOlay { /** imleç üzerinde (DIP); dönen: buraya bırakılabilir hedef klasör */ Uzerinde(f32, f32), Ayrildi, /** bırakıldı: yollar, taşı mı, yer */ Birakildi(Vec<String>, bool, f32, f32) }
+/// Pencereyi bırakma hedefi yapar. `hedef(x, y)`: o noktadaki hedef klasör (yoksa bırakılamaz).
+pub fn birakma_kur(_p: &Pencere, _hedef: impl Fn(BirakOlay) -> Option<String> + 'static) {}
