@@ -39,6 +39,7 @@ impl Resim {
     pub fn yeni(en: u32, boy: u32, veri: Vec<u8>) -> Resim { debug_assert_eq!(veri.len(), (en * boy * 4) as usize); Resim { en, boy, veri: Arc::new(veri), kimlik: RESIM_NO.fetch_add(1, Ordering::Relaxed) } }
     pub fn kimlik(&self) -> u64 { self.kimlik }
 }
+impl PartialEq for Resim { fn eq(&self, o: &Resim) -> bool { self.kimlik == o.kimlik } }
 impl std::fmt::Debug for Resim { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "Resim({}x{})", self.en, self.boy) } }
 
 /// Hazır yol (şekil). `Yol::kur(|y| ...)` ile üretilir, istenirse saklanıp yeniden çizilir.

@@ -110,6 +110,8 @@ pub enum SistemOlay {
     Uyandi,
     /// Explorer yeniden başladı: görev çubuğu yeniden oluştu.
     GorevCubugu,
+    /// Başka bir sürecimiz ayarlar.txt'yi değiştirdi.
+    BizimAyar,
     /// Oturum kapanıyor.
     Kapaniyor,
 }
@@ -277,6 +279,7 @@ impl Drop for Mesgul { fn drop(&mut self) { if self.0 { MESGUL_BAS.store(0, Rela
 extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { catch_unwind(AssertUnwindSafe(|| islem_ic(h, m, w, l))).unwrap_or(LRESULT(0)) }
 fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     static CUBUK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    static KIM: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let yay = |o: SistemOlay| birazdan(move || sistem_yay(o));
     match m {
         WM_ISLE => { UI_BEKLEYEN.store(false, Release); isle() }
@@ -306,10 +309,14 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             return LRESULT(1);
         }
         _ if m == *CUBUK.get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }) => yay(SistemOlay::GorevCubugu),
+        _ if m == *KIM.get_or_init(ayar_iletisi) => if w.0 as u32 != std::process::id() { yay(SistemOlay::BizimAyar) },
         _ => return unsafe { DefWindowProcW(h, m, w, l) },
     }
     LRESULT(0)
 }
+fn ayar_iletisi() -> u32 { unsafe { RegisterWindowMessageW(w!("WinBarDesktop.AyarDegisti")) } }
+/// Ayar dosyası yazıldı: açık öbür süreçlerimiz yeniden okusun.
+pub fn ayar_duyur() { if !super::sinamada() { unsafe { let _ = PostMessageW(Some(HWND_BROADCAST), ayar_iletisi(), WPARAM(std::process::id() as usize), LPARAM(0)); } } }
 
 /// Bekleyen işleri çalıştırır, kirlenen pencereleri çizer. İç içe girmez.
 pub(super) fn isle() { isle_kapi(true) }

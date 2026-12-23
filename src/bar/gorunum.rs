@@ -5,6 +5,7 @@
 //! çizgi ekranın kenarında kalır. Işık tutulup çekilirse bütün masa o saate gider.
 //! Yerleşim yönden bağımsız "u, v" ile yapılır: u çizgi boyunca, v çizgiden içeri; `Yon` ekrana çevirir.
 use super::{model::{self, *}, panel};
+pub use crate::sistem::medya::MedyaDurum;
 use crate::{cekirdek::*, gok};
 use windows_numerics::Vector2;
 
@@ -20,9 +21,6 @@ pub struct Oge {
     /// Tıklandı, penceresi bekleniyor (başlama anı).
     pub aciliyor: Option<f64>,
 }
-#[derive(Clone, Debug, Default)]
-pub struct MedyaDurum { pub baslik: String, pub sanatci: String, pub kapak: Option<Resim>, pub caliyor: bool, pub konum: f32, pub sure: f32, /** `konum`un ölçüldüğü an */ pub an: f64 }
-impl MedyaDurum { pub fn simdi(&self, z: f64) -> f32 { let k = self.konum + if self.caliyor { (z - self.an) as f32 } else { 0.0 }; if self.sure > 0.0 { k.min(self.sure) } else { k } } }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gosterge { pub yuzde: u8, pub renk: Renk, /** "Pil: %62, şarj oluyor" */ pub ipucu: String }
 

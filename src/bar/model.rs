@@ -1,7 +1,7 @@
 //! Bardaki öğeler: sabitlenenler, bar klasörleri, `wbd:` kısayolları. Dosya biçimi eski sürümle aynı (sabit.txt).
 use crate::cekirdek::*;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Uyg {
     pub ad: String,
     /// `wbd:klasor:<no>`, `wbd:<kimlik>`, .lnk, program dosyası ya da `shell:AppsFolder\…`
