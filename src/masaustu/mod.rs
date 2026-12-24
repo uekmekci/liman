@@ -340,6 +340,26 @@ pub mod sinama {
         // duraklatılan bir dakika sonra çekilir
         ver(md("Radyo", "", false, false)); assert!(p.parca.gorunur()); dongu::zaman_ileri(61_000.0); dongu::pompala(5); assert!(!p.parca.gorunur()); ver(None);
     }
+    /// Masaüstünün her penceresi, her durumda (veri var / yok / hata, imleç üstünde, panel açık, parça çalarken) kısa sürede durulur: boşta kare çizilmez.
+    #[test] fn her_hal_durulur() {
+        let dur = |p: &Pencere, ne: &str| { let d = Sahne { p: p.clone() }.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ne}: {d:?}") };
+        let hepsi = |ne: &str| { let p = pencereler().unwrap(); for (x, ad) in [(&p.saat, "saat"), (&p.tutamak, "tutamak"), (&p.golge, "gölge"), (&p.kart, "kart"), (&p.tahmin_golge, "tahmin gölgesi"), (&p.tahmin, "tahmin"), (&p.parca, "parça")] { if x.gorunur() { dur(x, &format!("{ne}: {ad}")); let s = Sahne { p: x.clone() }; s.fare(40.0, 30.0); dur(x, &format!("{ne}: {ad}, imleç üstünde")); s.fare(-9.0, -9.0); x.ile::<Kart, _>(|v, p| v.olay(&Olay::FareCikti, p)); dur(x, &format!("{ne}: {ad}, imleç çekilince")) } } };
+        for stil in 0..=6u8 { for saat in [13.0, 22.0] { kur_(saat, Some(ornek(95, 90, 12.6)), KOYU, |a| a.saat_stil = stil); hepsi(&format!("biçim {stil}, saat {saat}")) } }
+        // hava: alınıyor, hata, şehir yok, eski veri, kısa kart
+        kur_(13.0, None, KOYU, |_| {}); hepsi("veri yok");
+        for h in [veri::Hata::Baglanti, veri::Hata::Sunucu, veri::Hata::SehirYok] { veri::koy(Err(h)); dongu::pompala(3); hepsi(&format!("{h:?}")) }
+        kur_(20.5, Some(ornek(2, 40, 12.6)), KOYU, |a| a.hava_dar = true); let mut h = ornek(2, 40, 12.6); h.an = G + 9 * 3600; veri::koy(Ok(h)); veri::koy(Err(veri::Hata::Baglanti)); dongu::pompala(3); hepsi("eski veri, kısa kart");
+        // tahmin paneli: açık, gün seçilince, veri yokken
+        kur_(13.0, Some(ornek(2, 40, 12.6)), AYDINLIK, |_| {}); let p = pencereler().unwrap();
+        tahmin::degistir(); dongu::pompala(5); assert!(p.tahmin.gorunur()); hepsi("tahmin açık");
+        let t = Sahne { p: p.tahmin.clone() }; t.tikla("Pazartesi, 28 Aralık"); dur(&p.tahmin, "gün seçilince"); t.t(windows::Win32::UI::Input::KeyboardAndMouse::VK_END); dur(&p.tahmin, "son gün");
+        veri::koy(Err(veri::Hata::Baglanti)); veri::sifirla(); dongu::pompala(3); hepsi("tahmin, veri yok"); tahmin::kapat(&p.tahmin); dongu::pompala(5);
+        // çalan parça: ince, açık, duraklatılmış
+        let md = |cal: bool| Some(medya::MedyaDurum { baslik: "Uzun İnce Bir Yoldayım".into(), sanatci: "Âşık Veysel".into(), kapak: None, caliyor: cal, konum: 84.0, sure: 241.0, an: zaman() });
+        kur_(17.2, Some(ornek(2, 40, 12.6)), KOYU, |_| {}); let p = pencereler().unwrap();
+        for cal in [true, false] { p.parca.ile::<Parca, _>(|v, _| v.kur(md(cal))); parca::denetle(); dongu::pompala(5); assert!(p.parca.gorunur()); dur(&p.parca, "parça ince"); let s = Sahne { p: p.parca.clone() }; s.fare(200.0, 12.0); dur(&p.parca, "parça açık"); s.fare(-50.0, -50.0); s.zaman_ileri(400.0); dur(&p.parca, "parça kapanınca") }
+        p.parca.ile::<Parca, _>(|v, _| v.kur(None)); parca::denetle(); dongu::pompala(5);
+    }
     #[test] fn sahne_kipirdar_ve_durulur() {
         kur_(13.0, Some(ornek(95, 90, 12.6)), KOYU, |_| {});
         let k = pencereler().unwrap().kart;

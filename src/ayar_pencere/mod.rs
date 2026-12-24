@@ -54,6 +54,8 @@ struct AyarGorunum {
     sehir: String, arama: Arama, arama_no: u32, zamanli: usize,
     /// None: Windows'tan okunuyor. `hata`: istenen olmadı.
     acilis: Option<bool>, gezgin: Option<bool>, hata: Option<S>,
+    /// PrtScn Windows'un aracında mı (kayıt defteri: çizimde değil, açılışta işçide okunur).
+    prtsc: Option<bool>,
     /// "Kaldır" bir kez tıklandı: emin mi diye soruluyor.
     kaldir: bool,
     son_odak: u64,
@@ -67,7 +69,7 @@ fn okunur(r: Renk) -> Renk {
 }
 
 impl AyarGorunum {
-    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, kaldir: false, son_odak: 0 } }
+    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, prtsc: None, kaldir: false, son_odak: 0 } }
     fn bolume(&mut self, g: &mut Girdi, b: Bolum) { self.bolum = b; self.kaldir = false; self.aranan.clear(); g.kaydir_kur(kimlik("icerik"), 0.0) }
     fn gorunen(&self) -> Vec<S> {
         let a = hesap::kucuk(self.aranan.trim());
@@ -81,7 +83,7 @@ impl AyarGorunum {
         if ad.chars().count() < 2 || ad == ayarlar::al().sehir { self.arama = Arama::Yok; return }
         self.arama = Arama::Suruyor;
         let (no, posta) = (self.arama_no, p.posta::<AyarGorunum>());
-        self.zamanli = sonra(500, move || is(move || { let s = if sinamada() { sahte_sehir(&ad) } else { sehir::ara_esz(&ad) }; posta.gonder(move |v, _| if v.arama_no == no { v.arama = match s { Ok(y) => Arama::Bulundu(y), Err(h) => Arama::Olmadi(h) } }) }));
+        self.zamanli = sonra(500, move || is(move || { let s = std::panic::catch_unwind(move || if sinamada() { sahte_sehir(&ad) } else { sehir::ara_esz(&ad) }).unwrap_or(Err(Hata::Ag)); posta.gonder(move |v, _| if v.arama_no == no { v.arama = match s { Ok(y) => Arama::Bulundu(y), Err(h) => Arama::Olmadi(h) } }) }));
     }
     fn sehir_kur(&mut self, ad: String) { self.sehir = ad.clone(); self.arama_no += 1; self.arama = Arama::Yok; ayarlar::degistir(|a| a.sehir = ad) }
 
@@ -279,11 +281,11 @@ impl AyarGorunum {
                 // tuş başka programdaysa söyle, Windows'unkiyse almayı öner
                 let uyari = t.uyari.karis(t.yazi, 0.45);
                 if dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) == Some(false) {
-                    if prtsc::windowsun() {
+                    if self.prtsc == Some(true) {
                         Self::not(c, a, "PrtScn tuşunu şimdi Windows'un Ekran Alıntısı Aracı kullanıyor.", uyari);
                         let d = a.ust(34.0); a.ust(14.0);
                         if c.dugme(kutu(d.x, d.y, 210.0, 34.0), None, "Bu tuşu bana ver", false).tik { kabuk::prtsc_devral() }
-                    } else { Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari) }
+                    } else if self.prtsc == Some(false) { Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari) }
                 }
                 for (ad, tus) in [("Ctrl + Alt + Boşluk", VK_SPACE), ("Ctrl + Alt + R", VK_R)] { if dongu::kisayol_bizde(tus, MOD_CONTROL | MOD_ALT) == Some(false) { Self::not(c, a, &format!("{ad} başka bir programda; o program açıkken burada çalışmaz."), uyari) } }
             }
@@ -423,7 +425,8 @@ pub fn ac() {
     p.goster();
     p.one_getir();
     let posta = p.posta::<AyarGorunum>();
-    if sinamada() { posta.gonder(|v, _| (v.acilis, v.gezgin) = (Some(false), Some(false))); return }
+    if sinamada() { posta.gonder(|v, _| (v.acilis, v.gezgin, v.prtsc) = (Some(false), Some(false), Some(false))); return }
+    let p2 = posta.clone(); is_sonra(prtsc::windowsun, move |w| p2.gonder(move |v, _| v.prtsc = Some(w)));
     acilis::oku(move |a| posta.gonder(move |v, _| v.acilis = Some(a)));
     acilis::gezgin_oku(move |a| posta.gonder(move |v, _| v.gezgin = Some(a)));
 }
@@ -475,6 +478,21 @@ mod sinama {
         dene(&s, "yok"); s.kaydet(Path::new("target/ayar-sehir-yok.png"), None); assert!(!s.var("Bu yeri kullan")); s.t(VK_RETURN); assert_eq!(ayarlar::al().sehir, "Ankara");
         dene(&s, "ağ"); s.tikla("Yine de kullan"); assert_eq!(ayarlar::al().sehir, "ağ"); s.tikla("Şehri sil"); assert_eq!(ayarlar::al().sehir, "");
         dene(&s, "anka"); s.t(VK_RETURN); assert_eq!(ayarlar::al().sehir, "Ankara", "Enter uygular");
+        kapat(s);
+    }
+    /// Her bölüm, her durumda (açık, imleç üstünde, yazarken, aranırken, hata gösterirken) kısa sürede durulur: boşta kare çizilmez.
+    #[test] fn her_hal_durulur() {
+        sinama_baslat(); sifirla(0x3A4A6B);
+        let s = sahne(900.0, 680.0);
+        let dur = |ne: &str| { let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ne}: {d:?}") };
+        dur("açılış");
+        for b in ["Görünüm", "Bar", "Saat", "Hava", "Sistem", "Hakkında"] { s.tikla(b); dur(b); let k = s.bul(b).unwrap(); s.fare(k.mx() + 300.0, k.my() + 40.0); dur(b); s.tekerle(500.0, 300.0, -3.0); dur(b); s.fare(-50.0, -50.0); dur(b) }
+        s.tikla("Görünüm"); s.tikla("Kendi rengin"); dur("renk alanı"); s.tikla("#RRGGBB"); s.yaz("#12"); dur("yarım renk kodu");
+        s.tikla("Hava"); s.tikla("Şehir ya da ilçe"); s.tus(VK_A, true, false, false); s.yaz("Ank"); dur("şehir aranırken");
+        for ad in ["Ank", "yok", "ağ"] { s.tus(VK_A, true, false, false); s.yaz(ad); s.zaman_ileri(600.0); s.bekle(2000, || s.p.ile::<AyarGorunum, _>(|v, _| v.arama != Arama::Suruyor).unwrap()); dur(ad) }
+        s.tikla("Sistem"); s.tikla("Klasörleri Dosyalar ile aç"); assert!(s.p.ile::<AyarGorunum, _>(|v, _| v.hata.is_some()).unwrap()); dur("hata gösterilirken");
+        s.tus(VK_F, true, false, false); s.yaz("saat"); dur("arama"); s.tus(VK_A, true, false, false); s.yaz("zzz"); dur("boş arama");
+        s.boyutla(460.0, 400.0); dur("en küçük boy"); s.boyutla(1366.0, 728.0); dur("1366x768");
         kapat(s);
     }
     #[test] fn arama_ve_klavye() {
