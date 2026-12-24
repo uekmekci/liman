@@ -62,6 +62,7 @@ impl Yon {
     pub fn yeni(konum: u8) -> Yon { Yon { konum, bas: UC } }
     pub fn dikey(self) -> bool { self.konum >= 2 }
     /// Pencere boyutu: bar uzunluğu ve kalınlığından.
+    #[cfg(test)]
     pub fn pencere(self, l: f32, t: f32) -> (f32, f32) { let (a, b) = (l + 2.0 * UC, t + PAY + KENAR); if self.dikey() { (b, a) } else { (a, b) } }
     pub fn xy(self, t: f32, u: f32, v: f32) -> Vector2 {
         let u = u + self.bas;
@@ -131,7 +132,8 @@ impl BarGorunum {
     }
     /// Konumlar içeriğin başına göredir; bar içerikten uzunsa (panel için uzadı) içerik ortada durur: `kay` kadar içeride başlar.
     fn kaydir(y: Yerlesim, kay: f32) -> Yerlesim { Yerlesim { ogeler: y.ogeler + kay, medya: y.medya + kay, gosterge: y.gosterge + kay, saat: y.saat + kay, denetim: y.denetim + kay, ..y } }
-    /// İçeriğe göre pencere boyutu (DIP).
+    /// İçeriğe göre pencere boyutu (DIP): sınama sahnesi barı tam boyunda açar.
+    #[cfg(test)]
     pub fn boyut(&self) -> (f32, f32) { let y = self.yerlesim(); self.yon.pencere(y.uzun, KALIN * y.o) }
     /// Çizginin başlangıcı (`uz` uzunluğundaki pencerede) ve uzunluğu: paneller buna bağlanır.
     pub fn cizgi_yeri(&self, pencere_uz: f32) -> (Vector2, f32) { let y = self.yerlesim(); (Yon { bas: (pencere_uz - y.uzun) / 2.0, ..self.yon }.xy(KALIN * y.o, 0.0, 0.0), y.uzun) }
@@ -616,6 +618,23 @@ pub mod sinama {
         let k = s.bul("Paint").unwrap();
         for (x, y) in [(k.mx(), k.my()), (k.mx() + 200.0, k.my()), (-200.0, -200.0)] { s.p.girdi(|g| g.sakin = false); s.fare(x, y); let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{d:?}") }
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
+    #[test] fn her_durumda_durulur() {
+        // barın her hali kısa sürede durulur: çekili (yalnız çizgi), saatli, dikey, açılan ve dikkat isteyen program, uzamış, şeffaf
+        sinama_baslat(); saatte(21.0, 0x2C5F7C);
+        let z = zaman();
+        let haller: [(&str, fn(&mut BarGorunum, f64)); 7] = [
+            ("çekili", |v, _| v.cekili = true), ("saatli", |v, _| v.saat = true), ("dikey", |v, _| { v.yon = Yon::yeni(2); v.saat = true }), ("açılıyor", |v, z| v.ogeler[0].aciliyor = Some(z)),
+            ("dikkat", |v, z| v.ogeler[5].dikkat = Some(z)), ("uzamış", |v, _| v.en_az = 1500.0), ("şeffaf, parçasız", |v, _| { v.kip = 1; v.medya = None; v.gosterge = None; v.ogeler.clear() }),
+        ];
+        for (ad, f) in haller {
+            let mut v = ornek(|_, _| {}); f(&mut v, z);
+            let s = Sahne::al(Pencere::ac(Ayar::yeni(Tur::Katman, "bar", 1700.0, 1100.0), v).unwrap());
+            let d = s.durulma(); assert!(d.is_some_and(|d| d < 3.0), "{ad}: {d:?}");
+            s.fare(300.0, 60.0); let d = s.durulma(); assert!(d.is_some_and(|d| d < 3.0), "{ad}, imleç üstünde: {d:?}");
+            s.p.kapat(); s.durul();
+        }
+        gok::ani_sabitle(None);
     }
     #[test] fn uzayan_bar() {
         // panel için uzayan barda içerik yerinden oynamaz (tıklanan düğme imlecin altında kalır), kümelerin arasında boşluk açılmaz

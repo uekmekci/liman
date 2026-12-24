@@ -160,7 +160,14 @@ impl Kabuk {
 
     // ---------- paneller
     fn pencere(&self, t: PanelTur) -> Option<Pencere> { match t { PanelTur::Baslatici => self.baslatici.clone(), PanelTur::Denetim => self.denetim.clone(), PanelTur::Klasor => Some(self.klasor.clone()), PanelTur::Ad => Some(self.ad.clone()), PanelTur::Onizleme => Some(self.onizleme.clone()), PanelTur::Soru => Some(self.soru.clone()) } }
+    /// Panelin kendisi de açık olduğunu söylüyor mu? Kendiliğinden kapanıp haberi ulaşmamış panel açık sayılırsa düğmesine ilk tık boşa gider.
+    fn gercekten_acik(&self, t: PanelTur) -> bool {
+        fn a<I: panel::Icerik>(p: &Pencere) -> bool { p.ile::<panel::Panel<I>, _>(|v, _| v.acik_mi()).unwrap_or(true) }
+        let Some(p) = self.pencere(t) else { return false };
+        match t { PanelTur::Baslatici => a::<BaslaticiIcerik>(&p), PanelTur::Denetim => a::<DenetimIcerik>(&p), PanelTur::Klasor => a::<KlasorIcerik>(&p), PanelTur::Ad => a::<AdIcerik>(&p), PanelTur::Onizleme => a::<OnizlemeIcerik>(&p), PanelTur::Soru => a::<SoruIcerik>(&p) }
+    }
     fn panel_ac(&mut self, t: PanelTur, u: f32) {
+        if self.acik == Some(t) && !self.gercekten_acik(t) { self.acik = None }
         if self.acik == Some(t) && !matches!(t, PanelTur::Klasor | PanelTur::Onizleme) { return self.panel_kapat(false) }
         if self.acik.is_some_and(|a| a != t) { self.panel_kapat(true) }
         // ilk açılış, açılıştan hemen sonraysa pencere henüz kurulmamış olabilir

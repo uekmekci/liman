@@ -101,6 +101,8 @@ mod sinama {
         panel::ac::<OnizlemeIcerik>(&p, yer, 400.0, 0.5);
         let s = Sahne::al(p.clone()); b.durul();
         masa(&[&b.p, &p]).kaydet(Path::new("target/onizleme.png"));
+        let dur = |s: &Sahne, ad: &str| { let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ad}: {d:?}"); let k = s.bul(ad).unwrap(); s.fare(k.mx(), k.my()); let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ad}, imleç üstünde: {d:?}") };
+        dur(&s, "Posta");
         s.tikla("Yol tarifi"); assert_eq!(*k.borrow(), 1);
         panel::kapat::<OnizlemeIcerik>(&p); s.durul(); p.kapat(); s.durul();
         // klasör
@@ -112,6 +114,7 @@ mod sinama {
         panel::ac::<KlasorIcerik>(&p, yer, 250.0, 0.5);
         let s = Sahne::al(p.clone()); b.durul();
         masa(&[&b.p, &p]).kaydet(Path::new("target/klasor.png"));
+        dur(&s, "Paint");
         s.tikla("Paint"); s.sag_tikla("Edge");
         sahne_bul::<menu::MenuGorunum>().unwrap().tikla("Klasörden çıkar"); s.durul();
         assert_eq!(*l.borrow(), ["aç Paint", "çıkar Edge"]);
@@ -123,7 +126,7 @@ mod sinama {
         panel::ac::<AdIcerik>(&p, yer, 250.0, 0.5);
         let s = Sahne::al(p.clone()); b.durul();
         masa(&[&b.p, &p]).kaydet(Path::new("target/klasor-ad.png"));
-        s.yaz("İşler"); s.t(windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN);
+        s.yaz("İşler"); dur(&s, "Tamam"); s.t(windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN);
         assert_eq!(l.borrow().last().unwrap(), "İşler");
         p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
     }
