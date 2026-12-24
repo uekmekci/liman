@@ -103,3 +103,35 @@ pub fn calistir() -> ! {
     println!("{m}");
     dongu::bitir(l.iter().any(|x| !x.2) as u32)
 }
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    /// Program simgesi: gün batımında ufuk çizgisi. `cargo test simge_uret -- --ignored` → target/simge/*.png (simge.ico bunlardan).
+    struct Simge_;
+    impl Gorunum for Simge_ {
+        fn ciz(&mut self, c: &mut Ciz) {
+            let b = c.alan.w;
+            let pay = if b >= 48.0 { b * 0.045 } else { 0.0 }; // küçükte kenar boşluğu yok
+            let k = c.alan.ic(pay);
+            let r = k.w * 0.235;
+            let ufuk = c.px(k.y + k.h * 0.635);
+            c.katman(k, r, 1.0, |c| {
+                c.gecis_dikey(kutu(k.x, k.y, k.w, ufuk - k.y), 0.0, &[(0.0, Renk::h(0x232B66)), (0.52, Renk::h(0x7C4B86)), (1.0, Renk::h(0xFF9A5C))]);
+                let (m, gr) = (n(k.mx(), ufuk), k.w * 0.235);
+                c.isik(kutu(k.x, k.y, k.w, ufuk - k.y), 0.0, m, k.w * 0.56, k.w * 0.50, &[(0.0, Renk::h(0xFFE2B0).alfa(0.85)), (0.45, Renk::h(0xFFB070).alfa(0.30)), (1.0, Renk::h(0xFFB070).alfa(0.0))]);
+                let g = Yol::kur(|p| { p.git(m.x - gr, m.y); p.yay(gr, gr, 0.0, false, true, m.x + gr, m.y); p.kapat() });
+                c.yol_gecis(&g, n(m.x, m.y - gr), m, &[(0.0, Renk::h(0xFFF6DC)), (1.0, Renk::h(0xFFCF86))]);
+                c.gecis_dikey(kutu(k.x, ufuk, k.w, k.alt_y() - ufuk), 0.0, &[(0.0, Renk::h(0x2C2147)), (1.0, Renk::h(0x15122B))]);
+                c.isik(kutu(k.x, ufuk, k.w, k.alt_y() - ufuk), 0.0, m, k.w * 0.40, k.w * 0.26, &[(0.0, Renk::h(0xFFB070).alfa(0.42)), (1.0, Renk::h(0xFFB070).alfa(0.0))]);
+                let kal = (k.w * 0.032).max(1.0);
+                c.gecis_yatay(kutu(k.x, ufuk - kal / 2.0, k.w, kal), 0.0, &[(0.0, Renk::BEYAZ.alfa(0.35)), (0.28, Renk::h(0xFFE9C8)), (0.5, Renk::BEYAZ), (0.72, Renk::h(0xFFE9C8)), (1.0, Renk::BEYAZ.alfa(0.35))]);
+            });
+        }
+    }
+    #[test] #[ignore] fn simge_uret() {
+        sinama_baslat();
+        sinama_kur(1.0);
+        for b in [16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512] { let s = sahne::Sahne::yeni(Simge_, b as f32, b as f32); s.kaydet(std::path::Path::new(&format!("target/simge/{b}.png")), None); s.p.kapat(); s.durul(); }
+    }
+}
