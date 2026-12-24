@@ -1,6 +1,6 @@
 //! Kabuktan simge ve küçük resim çıkarma. Üçüncü taraf kabuk eklentisi yükleyebilir: yalnız yardımcı süreçte (konak) ya da sınamada çağrılır.
-use crate::cekirdek::{Resim, resim};
-use std::io::Read;
+use crate::cekirdek::{Resim, kilit, resim};
+use std::{io::Read, sync::Mutex, time::{Duration, Instant}};
 use windows::{
     Win32::{
         Foundation::*, Graphics::Gdi::*, Storage::FileSystem::*,
@@ -15,7 +15,7 @@ use windows::{
 pub fn cikar(yol: &str, boyut: i32, kucuk_resim: bool) -> Option<Resim> {
     if kucuk_resim { return unsafe { kabuktan(&oge(yol)?, boyut, SIIGBF_THUMBNAILONLY) } }
     let uzanti = yol.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    if uzanti == "lnk" && let Some(r) = kisayoldan(yol, boyut) { return Some(r) }
+    if uzanti == "lnk" && let Some(r) = kisayoldan(yol, boyut) { return r }
     // doğrudan dosyadan: kabuk değişen programın eski simgesini önbelleğinden verir
     if matches!(uzanti.as_str(), "exe" | "scr" | "ico") && !yol.starts_with('*') && let Some(r) = dosyadan(yol, 0, boyut) { return Some(r) }
     // küçük boylarda kabuk 48'i küçültür (bulanık); kaynakta o boy ayrıca çizilmiştir
@@ -67,22 +67,44 @@ fn oge(yol: &str) -> Option<IShellItemImageFactory> {
     }
 }
 
+/// Ağ sürücüsü ya da paylaşım (sorusu yerel, beklemez).
+pub(super) fn uzakta(yol: &str) -> bool { yol.starts_with(r"\\") || yol.get(..2).is_some_and(|h| h.ends_with(':') && unsafe { GetDriveTypeW(&HSTRING::from(format!(r"{h}\"))) } == 4) }
+/// Kapalı sunucuya her dokunuş ~20 sn bekletir ve yardımcıyı öldürtür: paylaşımın kökü ayrı iş parçacığında, kısa süreyle, dakikada bir yoklanır.
+pub(super) fn ulasilir(yol: &str) -> bool {
+    if !uzakta(yol) { return true }
+    static SON: Mutex<Vec<(String, bool, Instant)>> = Mutex::new(Vec::new());
+    let kok = std::path::Path::new(yol).components().next().map(|k| format!("{}\\", k.as_os_str().to_string_lossy().to_lowercase())).unwrap_or_default();
+    let mut l = kilit(&SON);
+    l.retain(|x| x.2.elapsed() < Duration::from_secs(60));
+    if let Some(x) = l.iter().find(|x| x.0 == kok) { return x.1 }
+    let ((g, a), k) = (std::sync::mpsc::channel(), kok.clone());
+    let _ = std::thread::Builder::new().name("ulas".into()).stack_size(1 << 18).spawn(move || { let _ = g.send(std::fs::metadata(k).is_ok()); });
+    let var = a.recv_timeout(Duration::from_millis(1000)).unwrap_or(false);
+    l.push((kok, var, Instant::now()));
+    var
+}
 /// Kısayolun gösterdiği simge, ok işaretsiz: kendi simgesi, yoksa hedefinki. Hedef aranmaz (`Resolve` diskleri tarar, pencere açar).
-fn kisayoldan(yol: &str, boyut: i32) -> Option<Resim> {
+/// Some(None): simge şu an ulaşılamayan bir sunucuda; başka yoldan da denenmez.
+fn kisayoldan(yol: &str, boyut: i32) -> Option<Option<Resim>> {
     unsafe {
         let k: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         k.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(yol), STGM_READ).ok()?;
         let (mut b, mut no) = ([0u16; 1024], 0);
-        if k.GetIconLocation(&mut b, &mut no).is_ok() && b[0] != 0 && let Some(r) = dosyadan(&genislet(&HSTRING::from_wide(&b[..b.iter().position(|k| *k == 0).unwrap_or(0)])), no, boyut) { return Some(r) }
+        if k.GetIconLocation(&mut b, &mut no).is_ok() && b[0] != 0 {
+            let y = genislet(&HSTRING::from_wide(&b[..b.iter().position(|k| *k == 0).unwrap_or(0)]));
+            if !ulasilir(&y) { return Some(None) }
+            if let Some(r) = dosyadan(&y, no, boyut) { return Some(Some(r)) }
+        }
         let mut b = [0u16; 1024];
         let mut bilgi = WIN32_FIND_DATAW::default();
         let _ = k.GetPath(&mut b, &mut bilgi, 0);
         let hedef = metin(&b);
         // sıradan belgede türün simgesi yeter: kopmuş ağ sürücüsündeki hedefe dokunulmaz
-        if bilgi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0 && let Some(t) = super::konak::tur_yolu(&hedef) { return cikar(&t, boyut, false) }
-        if !hedef.is_empty() && !hedef.to_ascii_lowercase().ends_with(".lnk") && let Some(r) = cikar(&hedef, boyut, false) { return Some(r) }
+        if bilgi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0 && let Some(t) = super::konak::tur_yolu(&hedef) { return cikar(&t, boyut, false).map(Some) }
+        if !ulasilir(&hedef) { return Some(None) }
+        if !hedef.is_empty() && !hedef.to_ascii_lowercase().ends_with(".lnk") && let Some(r) = cikar(&hedef, boyut, false) { return Some(Some(r)) }
         let p = Pidl(k.GetIDList().ok()?);
-        simge(&SHCreateItemFromIDList::<IShellItemImageFactory>(p.0).ok()?, boyut)
+        simge(&SHCreateItemFromIDList::<IShellItemImageFactory>(p.0).ok()?, boyut).map(Some)
     }
 }
 /// Kendiliğinden bırakılan kabuk kimliği.

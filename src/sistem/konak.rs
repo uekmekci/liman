@@ -209,6 +209,19 @@ mod sinama {
         assert!(r != genel, "yavaş öğe ilk aşımda zehirlendi"); assert!(r.veri.iter().zip(&*iyi.veri).all(|(a, b)| a.abs_diff(*b) <= 2)); // diskteki önbellekten gelen 1-2 basamak oynar
         yeniden(); oldu();
     }
+    /// Simgesi kapalı sunucuda duran kısayollar (192.0.2.1: örnek için ayrılmış, kimsenin olmayan adres; dokunan ~20 sn bekler):
+    /// yardımcı takılmaz, sağlam simgeler beklemez, genel simge gelir.
+    #[test] fn olu_sunucu() {
+        sinama_baslat(); yeniden(); unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let k = klasor("olu"); let iyi = k.join("iyi.exe"); std::fs::copy(EXE, &iyi).unwrap(); let iyi = iyi.to_str().unwrap();
+        let l: Vec<String> = (0..5).map(|i| { let y = k.join(format!("olu{i}.lnk")); crate::sistem::simge_cikar::sinama::kisayol(&y, EXE, Some(&format!(r"\\192.0.2.1\pay\p{i}.exe"))); y.to_str().unwrap().into() }).collect();
+        let genel = sim("*.lnk", 96).unwrap(); al(15000, |f| coz(EXE, f)).expect("yardımcı açılmadı"); let (ilk, b) = (sayi().0, Instant::now());
+        let n = Arc::new(Mutex::new(0));
+        for y in &l { let (n, g) = (n.clone(), genel.clone()); simge(y, 96, move |r| { assert!(r.unwrap() == g); *kilit(&n) += 1 }) }
+        assert!(sim(iyi, 96).is_some()); assert!(bekle(60000, || *kilit(&n) == 5));
+        assert_eq!(sayi().0, ilk, "yardımcı yenilendi"); assert!(b.elapsed().as_secs() < 8, "{} ms", b.elapsed().as_millis());
+        yeniden(); oldu();
+    }
     /// Bellekteki ortak kopyalar son istekten bir süre sonra bırakılır (isteyen kendi kopyasını tutar); yeniden istenince yine gelir.
     #[test] fn bellek_bosta_birakilir() {
         sinama_baslat(); yeniden();

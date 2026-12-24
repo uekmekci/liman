@@ -1,5 +1,6 @@
 //! Kabuk tarafı: istekleri sıraya koyan, yardımcı süreci açan, süresini ölçen, takılanı öldürüp yenisini açan tek iş parçacığı ("bekçi").
 //! Bekleyecek bir şey yokken uyur. Simge ve menü ayrı yardımcılardadır: takılan bir simge, süren bir sıkıştırmayı yarım bırakmasın.
+use crate::sistem::simge_cikar::uzakta;
 use super::{*, onbellek::{Bellek, Paket, ozet, ozetli_oku, ozetli_yaz}, protokol::*};
 use std::{
     collections::{HashMap, VecDeque}, io::Write, os::windows::{io::AsRawHandle, process::CommandExt}, path::Path, process::{Child, Command, Stdio},
@@ -151,8 +152,6 @@ const SELAM_SURESI: Duration = Duration::from_secs(60);
 /// İstenenleri gösteren kendi kopyasını tutar; bellekteki ortak kopya ancak art arda isteklerde işe yarar.
 const BELLEK_BOSTA: Duration = Duration::from_secs(120);
 const ZEHIR: Duration = Duration::from_secs(600);
-/// Ağ sürücüsü ya da paylaşım (sorusu yerel, beklemez).
-fn uzakta(yol: &str) -> bool { yol.starts_with(r"\\") || yol.get(..2).is_some_and(|h| h.ends_with(':') && unsafe { GetDriveTypeW(&HSTRING::from(format!(r"{h}\"))) } == 4) }
 fn tur_kok(a: &Anahtar) -> String { kok(&a.yol) + &tur_simgesi(&a.yol, false) }
 
 impl Bekci {
@@ -305,6 +304,8 @@ impl Bekci {
         let kimlik = self.surec(s).map_or(0, |s| { s.son_is = Instant::now(); s.cocuk.id() });
         if self.simge.as_ref().is_some_and(|x| x.no == s && x.dogum.elapsed() > 10 * SN) { self.dusme = 0 }
         match (ne, y) {
+            // sunucusu kapalı kısayol: genel simge, diske yazılmadan (açılınca kendi simgesi gelsin)
+            (Ne::Resim(a), Yanit::Resim(None)) if uzanti(&a.yol).as_deref() == Some("lnk") && !a.kucuk && !a.yol.starts_with('*') => if let Some(b) = self.bekleyen.remove(&a) { self.yedek(a, b.geri) },
             (Ne::Resim(a), Yanit::Resim(r)) => { self.vurus.remove(&tur_kok(&a)); self.teslim(&a, r) }
             (Ne::Coz(_, f), Yanit::Cozum(c)) => ui(move || f(c)),
             (Ne::Menu(f, _), Yanit::Menu(l)) => { let m = if l.is_empty() { 0 } else { (kimlik as u64) << 32 | no as u64 }; ui(move || f((m, l))) }

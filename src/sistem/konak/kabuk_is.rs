@@ -1,6 +1,6 @@
 //! Yardımcı sürecin kabuk işleri: yüklü uygulamalar, kısayol çözme, sağ tık menüsü. Hepsi tek iş parçacıklı COM dairesinde çağrılır.
 use super::{Cozum, MenuOge, UYGULAMALAR, Uygulama, protokol::Kurulu};
-use crate::sistem::simge_cikar::{Pidl, bitmap, metin};
+use crate::sistem::simge_cikar::{Pidl, bitmap, metin, ulasilir, uzakta};
 use windows::{
     Win32::{
         Foundation::*, Globalization::*, Graphics::Gdi::HBITMAP,
@@ -56,7 +56,7 @@ fn sirala(a: &str, b: &str) -> std::cmp::Ordering {
 /// Kısayol, uygulama kimliği ya da program yolu → program, kimlik, görünen ad.
 pub fn coz(yol: &str) -> Cozum {
     let kucuk = yol.to_lowercase();
-    let var = |p: &str| p.starts_with(r"\\") || std::path::Path::new(p).is_file(); // ağdaki hedef yoklanmaz: kapalı sunucu saniyelerce bekletir
+    let var = |p: &str| uzakta(p) || std::path::Path::new(p).is_file(); // ağdaki hedef yoklanmaz: kapalı sunucu saniyelerce bekletir
     let exe = if kucuk.starts_with("shell:") || kucuk.ends_with(".lnk") {
         let Ok(o) = (unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(yol), None) }) else { return Cozum { ad: govde(yol).into(), ..Default::default() } };
         let kisayol = kucuk.ends_with(".lnk");
@@ -65,7 +65,7 @@ pub fn coz(yol: &str) -> Cozum {
         let ad = if kisayol { govde(yol).to_string() } else { yazi(unsafe { o.GetDisplayName(SIGDN_NORMALDISPLAY) }).unwrap_or_default() };
         return Cozum { exe: if !h.is_empty() && var(&h) { h } else { String::new() }, kimlik, ad };
     } else { yol };
-    Cozum { exe: if var(exe) { exe.into() } else { String::new() }, kimlik: String::new(), ad: aciklama(exe).unwrap_or_else(|| govde(exe).into()) }
+    Cozum { exe: if var(exe) { exe.into() } else { String::new() }, kimlik: String::new(), ad: Some(exe).filter(|e| ulasilir(e)).and_then(aciklama).unwrap_or_else(|| govde(exe).into()) }
 }
 /// Programın sürüm bilgisindeki açıklaması ("Microsoft Edge").
 fn aciklama(exe: &str) -> Option<String> {
