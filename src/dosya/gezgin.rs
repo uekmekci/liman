@@ -156,6 +156,7 @@ impl Gezgin {
         let iz = (no, bilet);
         // izleme okumadan önce başlar: arada değişen öğe kaçmaz
         let izleyici = (!yol::sanal(&hedef)).then(|| (iz, Izleyici::yeni(&hedef, gizli, move |h| posta.gonder(move |g, p| g.haber(iz, h, p)))));
+        let izlenir = izleyici.as_ref().map(|i| i.1.hazir());
         y.yukleme = Some(Yukleme { hedef: hedef.clone(), nasil, bas: dongu::zaman(), izleyici, bekleyen: vec![] });
         p.yenile();
         if hedef == yol::PC { let s = self.pc_satirlari(); return self.geldi_hepsi(no, s, p) }
@@ -168,6 +169,7 @@ impl Gezgin {
         let canli = Arc::new(std::sync::atomic::AtomicBool::new(false));
         if agda { let (c, h) = (canli.clone(), hedef.clone()); sonra(12_000, move || posta.gonder(move |g, p| g.sure_doldu(no, bilet, &h, c.load(std::sync::atomic::Ordering::Relaxed), p))); }
         is_yolda(std::path::Path::new(&hedef.clone()), move || {
+            if let Some(h) = &izlenir { h.bekle_esz() }
             let dene = |l: &mut Liste, birikme: &mut Vec<Satir>| tara_esz(&hedef, gizli, &iptal, |s| {
                 canli.store(true, std::sync::atomic::Ordering::Relaxed);
                 if eski.is_some() { birikme.extend(s); return } // tazelemede eski liste, yenisi bitene kadar durur

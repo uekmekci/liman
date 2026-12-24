@@ -210,7 +210,7 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     // sekmeye bağlı süzme: başka sekmede görünmez
     s.ctrl(VK_F); s.yaz("10"); s.ctrl(VK_T); s.bekle(); assert_eq!(s.adlar().len(), 6); s.tus(VK_TAB, true, true, false); assert_eq!(s.adlar(), ["dosya 10.txt"]);
     // arama kipi: sonuçlar parça parça gelir (arayüz sınaması, sonuçları elle verir)
-    s.ctrl(VK_F); s.t(VK_RETURN); s.dur(30); assert!(s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti)));
+    s.ctrl(VK_F); s.t(VK_RETURN); assert!(s.0.bekle(8000, || s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti))));
     s.t(VK_ESCAPE); s.bekle(); assert_eq!((s.adlar().len(), s.y(|y| y.arama.is_none())), (6, true));
 }
 #[test] fn birakma_hedefleri() {
