@@ -224,6 +224,7 @@ pub fn aci_var(ifade: &str) -> bool { ayir(ifade).is_ok_and(|l| l.iter().any(|o|
 /// Başlatıcı için: "12*3+%8" → "38,88"; ifade değilse / hesaplanamıyorsa None. Yarım kalan ("12*3+", "(2+3") tamamlanmış sayılır.
 /// Yapıştırılan binlik ayırıcılar (1.234,5 / 1,234.5) hesap makinesindeki gibi okunur.
 pub fn hesapla(ifade: &str) -> Option<String> {
+    if ifade.len() > 1024 { return None } // başlatıcıya yapıştırılan uzun metin
     let t = tamamla(&super::yazim::duzelt(ifade, 0).0);
     let l = ayir(&t).ok()?;
     let islem = l.iter().enumerate().any(|(i, o)| matches!(o, Islev(_) | Im('+' | '×' | '÷' | '^' | '√' | '!' | '%' | 'm' | '→')) || i > 0 && *o == Im('−'));
