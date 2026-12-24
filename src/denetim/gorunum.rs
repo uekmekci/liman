@@ -50,6 +50,7 @@ impl DenetimIcerik {
     fn istenen_boy(&self) -> f32 { self.dogal_boy().max(if self.sayfa == Sayfa::Ana { 0.0 } else { 400.0 }).min(self.tavan) }
     /// Panelin sığabileceği boy: ekrandan bar düşülünce kalan.
     fn olc_tavan(&mut self, p: &Pencere) { let e = pencere::ekran(p.hwnd()).0; self.tavan = (e.3 as f32 / p.olcek() - if ayarlar::al().konum < 2 { 84.0 } else { 40.0 }).max(240.0); }
+    #[cfg(test)] pub fn tavan_kur(&mut self, t: f32) { self.tavan = t }
     /// Boy değiştiyse: kapalıyken hemen, açıkken pencereyle birlikte.
     fn boyla(&mut self, p: &Pencere) {
         if (self.istenen_boy() - self.boy).abs() < 0.5 { return }
@@ -78,7 +79,7 @@ impl DenetimIcerik {
     // ---------- ayarlanan değerler
     /// Değeri uygular: önce ekranda, sonra aygıtta.
     pub fn ayarla(&mut self, a: &Ayarlanan, v: f32, p: &Pencere) {
-        let v = v.clamp(0.0, 1.0);
+        let v = Self::sinirla(a, v);
         tut(a.clone());
         let a2 = a.clone();
         let d = move |d: &mut Durum| match a2 {
@@ -99,6 +100,8 @@ impl DenetimIcerik {
         }
         p.yenile();
     }
+    /// Dizüstü ekranı en altta tamamen kararabilir: 5'in altına inmez.
+    fn sinirla(a: &Ayarlanan, v: f32) -> f32 { v.clamp(if *a == Ayarlanan::Parlaklik { 0.05 } else { 0.0 }, 1.0) }
     fn deger(a: &Ayarlanan) -> f32 {
         let d = durum();
         match a {
@@ -115,7 +118,7 @@ impl DenetimIcerik {
         let s = cizgi::kaydirici(c, id, k, y, ad, &mut v, dolu, medya);
         self.kaydiricilar.push((k, id, a.clone()));
         if medya { let e = &s.etki; if s.tutuluyor { yerinde_degistir(|d| if let Some(m) = &mut d.medya { m.konum = v * m.sure; m.an = zaman() }) } if e.birakti || e.tik { let p = c.p.clone(); self.ayarla(&a, v, &p) } }
-        else if s.degisti { let p = c.p.clone(); self.ayarla(&a, v, &p) } else if s.tutuluyor { tut(a) }
+        else if s.degisti && Self::sinirla(&a, v) != Self::deger(&a) { let p = c.p.clone(); self.ayarla(&a, v, &p) } else if s.tutuluyor { tut(a) }
         s
     }
 
@@ -126,7 +129,7 @@ impl DenetimIcerik {
         let boy = self.dogal_boy();
         // panel alt sayfa için uzunken bölümler bara yakın yerlerinde kalır
         let y0 = if ayarlar::al().konum == 1 { k.y } else { k.y + (k.h - boy).max(0.0) };
-        let mut ciz = |c: &mut Ciz, of: f32| {
+        let ciz = |c: &mut Ciz, of: f32| {
             let mut a = kutu(k.x + PAY, y0 + self.ust_pay() - of, k.w - 2.0 * PAY, boy);
             for (b, h, bosluk) in l {
                 let k = a.ust(h);
@@ -292,7 +295,14 @@ impl DenetimIcerik {
 /// Ana sayfadaki parlaklık: dizüstünün ekranı; yoksa yanıt veren ilk harici ekran.
 pub fn ana_parlaklik(p: &Parlaklik) -> Option<f32> { p.ic.or_else(|| p.dis.iter().find(|e| e.hal == DisHal::Hazir).map(|e| e.deger)) }
 /// Aygıttan yeni durum geldi.
-pub fn durum_degisti(p: &Pencere) { p.ile::<Panel<DenetimIcerik>, _>(|v, p| v.i.boyla(p)); p.yenile() }
+pub fn durum_degisti(p: &Pencere) {
+    p.ile::<Panel<DenetimIcerik>, _>(|v, p| {
+        // parola tutmadı (kayıtlı ağın parolası değişmiş de olabilir): satır yeniden sorarak açılır
+        if let (Sayfa::Wifi, None, Some((ad, AgHata::Parola))) = (v.i.sayfa, &v.i.acilan, &durum().ag.hata) { v.i.acilan = Some(ad.clone()); p.girdi(|g| g.odakla(kimlik(sayfa::PAROLA))); }
+        v.i.boyla(p)
+    });
+    p.yenile()
+}
 
 // ---------- ortak parçalar
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -401,7 +411,7 @@ impl Icerik for DenetimIcerik {
             }
             Olay::Tus { tus, ctrl: false, alt: false, .. } => {
                 let v = VIRTUAL_KEY(*tus);
-                if v == VK_ESCAPE && self.acilan.is_some() { self.satiri_kapat(); p.girdi(|g| g.odakla(0)); return true }
+                if v == VK_ESCAPE && self.acilan.is_some() { self.satiri_kapat(); yerinde_degistir(|d| d.ag.hata = None); p.girdi(|g| g.odakla(0)); return true }
                 if (v == VK_ESCAPE || v == VK_BACK) && self.sayfa != Sayfa::Ana { self.git(Sayfa::Ana, p); return true }
                 let odak = p.girdi(|g| g.odak()).unwrap_or(0);
                 let Some(a) = self.kaydiricilar.iter().find(|k| k.1 == odak).map(|k| k.2.clone()) else { return sayfa::tus(self, v, p) };

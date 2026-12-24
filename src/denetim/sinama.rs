@@ -62,3 +62,127 @@ impl Drop for Kur { fn drop(&mut self) { for p in pencereler() { p.kapat() } sel
     let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
     for (d, ad) in [("Ağları göster", "wifi"), ("Aygıtları göster", "mavi"), ("Ses çıkışları ve uygulamalar", "ses"), ("Ekranları göster", "ekran"), ("Görünüm", "gorunum")] { k.s.tikla(d); if ad == "wifi" { degistir(|d| d.ag.araniyor = false) } k.png(ad); k.s.tikla("Geri"); }
 }
+
+fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
+#[test] fn ana_sayfa() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let s = &k.s;
+    s.tikla("Wi-Fi, Bahçe Katı"); assert_eq!(istekler(), [Istek::Wifi(false)]); assert!(s.var("Wi-Fi, Kapalı"));
+    s.tikla("Wi-Fi, Kapalı"); assert_eq!(istekler(), [Istek::Wifi(true)]);
+    s.tikla("Bluetooth, 2 aygıt bağlı"); assert_eq!(istekler(), [Istek::Bluetooth(false)]);
+    // ses: sürükle, teker, ok tuşu, sessiz
+    let c = s.bul("Ses düzeyi").unwrap();
+    s.surukle((c.x + 40.0, c.my()), (c.x + c.w * 0.8, c.my()));
+    let l = istekler(); assert!(l.len() > 2 && matches!(l.last(), Some(Istek::Ses(v)) if yakin(*v, 0.82)), "{l:?}");
+    s.tekerle(c.mx(), c.my(), 1.0); assert!(matches!(istekler()[..], [Istek::Ses(v)] if yakin(v, 0.84)));
+    s.t(VK_LEFT); s.t(VK_HOME); assert!(matches!(istekler()[..], [Istek::Ses(a), Istek::Ses(b)] if yakin(a, 0.82) && b == 0.0));
+    assert!(durum().ses.sessiz); s.t(VK_NEXT); s.t(VK_END); assert!(!durum().ses.sessiz && durum().ses.duzey == 1.0); istekler();
+    s.tikla("Sesi kapat"); assert_eq!(istekler(), [Istek::Sessiz(true)]); assert!(s.var("Ses düzeyi, yüzde 100, sessiz")); k.png("ana-sessiz");
+    // parlaklık en az 5
+    let c = s.bul("Parlaklık, yüzde").unwrap(); s.tikla_yer(c.x + 2.0, c.my()); assert_eq!(istekler(), [Istek::Parlaklik(0.05)]);
+    // parça: her adımda atlamaz, bırakınca bir kez
+    s.tikla("Duraklat"); s.tikla("Sonraki parça"); s.tikla("Önceki parça"); assert_eq!(istekler(), [Istek::Medya(0), Istek::Medya(1), Istek::Medya(-1)]); assert!(s.var("Oynat"));
+    let c = s.bul("Parçanın neresi").unwrap();
+    s.surukle((c.x + 60.0, c.my()), (c.x + c.w * 0.5, c.my())); assert!(matches!(istekler()[..], [Istek::MedyaGit(v)] if (v - 120.0).abs() < 6.0));
+    // güç modu menüsü
+    s.tikla("Güç modu: Dengeli"); let m = sahne_bul::<MenuGorunum>().unwrap(); k.png("ana-guc-menu"); m.tikla("Tasarruflu"); s.durul(); assert_eq!(istekler(), [Istek::GucModu(GucModu::Tasarruf)]); assert!(s.var("Güç modu: Tasarruflu"));
+}
+#[test] fn kisayollar() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let s = &k.s;
+    s.tikla("Gece ışığı"); assert_eq!(istekler(), [Istek::Gece(true)]); assert!(s.var("Gece ışığı, açık") && k.komutlar.borrow().is_empty(), "panel açık kalır");
+    s.tikla("Hesap Makinesi"); assert_eq!(istekler(), [Istek::Ac("wbd:hesap".into())]); assert_eq!(k.komutlar.take(), [Komut::PanelKapat]);
+    degistir(|d| d.gece = None); s.durul(); s.tikla("Gece ışığı"); assert_eq!(istekler(), [Istek::Ac("wbd:gece".into())]); k.komutlar.take();
+    for (ad, yol) in [("Kilitle", "wbd:kilit"), ("Ekran görüntüsü", "wbd:ekran"), ("Yansıt", "wbd:yansit"), ("Windows ayarları", "wbd:ayar"), ("Son komutu tekrarla", "wbd:tekrar")] { s.tikla(ad); assert_eq!(istekler(), [Istek::Ac(yol.into())]); }
+    k.komutlar.take();
+    // sağ tık: sabitle; sürükle: bara bırak
+    s.sag_tikla("Kilitle"); sahne_bul::<MenuGorunum>().unwrap().tikla("Bara sabitle"); s.durul();
+    assert!(matches!(&k.komutlar.take()[..], [Komut::SabitDegis(u)] if u.yol == "wbd:kilit"));
+    let c = s.bul("Yansıt").unwrap();
+    s.surukle((c.mx(), c.my()), (c.mx() + 30.0, c.alt_y() + 90.0));
+    let l = k.komutlar.take(); assert!(l.iter().any(|x| matches!(x, Komut::Surukle(u, _) if u.yol == "wbd:yansit")) && l.last() == Some(&Komut::SurukleBirak), "{l:?}"); assert!(istekler().is_empty(), "sürükleme tıklama sayılmaz");
+    s.tikla("Tüm ayarlar"); assert_eq!(k.komutlar.take(), [Komut::PanelKapat, Komut::Ayarlar]);
+}
+#[test] fn wifi_akisi() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let s = &k.s;
+    s.tikla("Ağları göster"); assert_eq!((k.sayfa(), istekler()), (Sayfa::Wifi, vec![Istek::AglariTara])); k.png("wifi-taraniyor");
+    // yanıt gelmezse ışık kendiliğinden söner
+    assert!(durum().ag.araniyor); s.zaman_ileri(12_100.0); assert!(!durum().ag.araniyor);
+    s.tikla("Ağları yenile"); assert_eq!(istekler(), [Istek::AglariTara]); degistir(|d| d.ag.araniyor = false); s.durul();
+    // yeni ağ: satır açılır, parola sorulur
+    s.tikla("Komşu 5G"); s.yaz("1234"); s.t(VK_RETURN); s.durul(); assert!(istekler().is_empty()); k.png("wifi-kisa-parola");
+    s.yaz("56789"); k.png("wifi-parola"); s.tikla("Parolayı göster"); assert!(k.v(|v| v.parola_acik));
+    s.tikla("Ağ parolası"); s.t(VK_RETURN); s.durul();
+    let l = istekler(); assert!(matches!(&l[..], [Istek::AgaBaglan(o, Some(p))] if o.ad == "Komşu 5G" && p.0 == "123456789"), "{l:?}");
+    assert!(k.v(|v| v.parola.is_empty() && v.acilan.is_none()) && s.var("Komşu 5G, Bağlanıyor")); k.png("wifi-baglaniyor");
+    // yanlış parola: satır yeniden açılır
+    degistir(|d| { d.ag.deneniyor = None; d.ag.hata = Some(("Komşu 5G".into(), AgHata::Parola)) }); s.durul(); assert!(s.var("Ağ parolası")); k.png("wifi-yanlis-parola");
+    s.t(VK_ESCAPE); s.durul(); assert!(!s.var("Ağ parolası") && durum().ag.hata.is_none() && k.sayfa() == Sayfa::Wifi, "Esc önce satırı kapatır");
+    // kayıtlı ağ tek tıkla; yanıtsız kalırsa süre dolar
+    s.tikla("Ofis, Kayıtlı"); assert!(matches!(&istekler()[..], [Istek::AgaBaglan(o, None)] if o.ad == "Ofis"));
+    s.zaman_ileri(25_100.0); assert_eq!(durum().ag.hata, Some(("Ofis".into(), AgHata::Olmadi))); assert!(durum().ag.deneniyor.is_none()); k.png("wifi-olmadi");
+    // açık ağ önce uyarır; kurumsal ağ Windows'a devredilir
+    s.tikla("Kafe Misafir, Şifresiz"); assert!(istekler().is_empty()); k.png("wifi-acik-ag"); s.tikla("Bağlan"); assert!(matches!(&istekler()[..], [Istek::AgaBaglan(o, None)] if o.ad == "Kafe Misafir")); degistir(|d| d.ag.deneniyor = None);
+    s.tikla("Üniversite"); assert_eq!(istekler(), [Istek::Ac("ms-availablenetworks:".into())]); assert_eq!(k.komutlar.take(), [Komut::PanelKapat]);
+    // bağlı ağ: menüden kes; kayıtlı ağ: unut
+    s.tikla("Bahçe Katı, Bağlı"); k.png("wifi-menu"); sahne_bul::<MenuGorunum>().unwrap().tikla("Bağlantıyı kes"); s.durul(); assert_eq!(istekler(), [Istek::AgiKes]);
+    s.tikla("Ofis seçenekleri"); sahne_bul::<MenuGorunum>().unwrap().tikla("Ağı unut"); s.durul(); assert_eq!(istekler(), [Istek::AgiUnut("Ofis".into())]); assert!(!s.var("Ofis seçenekleri"));
+    // klavye: oklar satırlarda gezer, Enter seçer, F5 yeniler
+    s.t(VK_DOWN); s.t(VK_DOWN); s.t(VK_UP); k.png("wifi-klavye"); s.t(VK_RETURN); s.durul(); istekler(); s.t(VK_F5); assert_eq!(istekler(), [Istek::AglariTara]);
+    s.tikla("Uçak modu"); assert_eq!(istekler(), [Istek::Ucak(true)]);
+    s.t(VK_ESCAPE); assert_eq!(k.sayfa(), Sayfa::Ana);
+    s.t(VK_ESCAPE); s.durul(); s.zaman_ileri(500.0); assert!(!s.p.gorunur()); assert_eq!(istekler(), [Istek::Kapandi]);
+}
+#[test] fn bluetooth_akisi() {
+    let k = ac(dolu(), 23.0, 0x1E2A3A, 0);
+    let s = &k.s;
+    s.tikla("Aygıtları göster"); assert_eq!(istekler(), [Istek::CihazlariIzle(true)]);
+    s.tikla("Mutfak hoparlörü"); assert_eq!(istekler(), [Istek::CihazBagla("3".into(), true)]); k.png("mavi-baglaniyor");
+    s.zaman_ileri(18_100.0); assert!(durum().mavi.deneniyor.is_none() && durum().mavi.hata.as_deref() == Some("3")); k.png("mavi-olmadi");
+    s.tikla("WH-1000XM4"); assert_eq!(istekler(), [Istek::CihazBagla("1".into(), false)]);
+    s.tikla("Ayşe'nin telefonu"); s.tikla("Yeni aygıt ekle"); assert_eq!(istekler(), [Istek::Ac("ms-settings:bluetooth".into()), Istek::Ac("ms-settings:bluetooth".into())]);
+    s.tikla("Bluetooth açık"); assert_eq!(istekler(), [Istek::Bluetooth(false)]); k.png("mavi-kapali");
+    s.tikla("Bluetooth'u aç"); assert_eq!(istekler(), [Istek::Bluetooth(true)]);
+    degistir(|d| d.mavi.liste = Some(vec![])); k.png("mavi-bos");
+    s.t(VK_BACK); assert_eq!((k.sayfa(), istekler()), (Sayfa::Ana, vec![Istek::CihazlariIzle(false)]));
+}
+#[test] fn ses_ekran_gorunum() {
+    let k = ac(dolu(), 12.0, 0x3E6A8A, 0);
+    let s = &k.s;
+    s.tikla("Ses çıkışları"); assert_eq!(istekler(), [Istek::SesSayfasi(true)]);
+    s.tikla("Kulaklık, WH-1000XM4"); assert_eq!(istekler(), [Istek::Cikis("k".into())]); assert!(durum().ses.cikislar[1].secili);
+    s.tikla("Chrome: sesi kapat"); assert_eq!(istekler(), [Istek::UygSessiz("Chrome".into(), true)]);
+    let c = s.bul("Spotify sesi").unwrap(); s.tikla_yer(c.x + c.w * 0.5, c.my()); assert!(matches!(&istekler()[..], [Istek::UygSes(a, v)] if a == "Spotify" && yakin(*v, 0.5))); k.png("ses-gunduz");
+    // elde tutulan değeri aygıtın eski değeri geri çekmez
+    degistir(|d| d.ses.uygulamalar[0].duzey = 0.8); assert!(yakin(durum().ses.uygulamalar[0].duzey, 0.5));
+    degistir(|d| d.ses.uygulamalar.clear()); k.png("ses-sessizlik"); s.tikla("Geri"); istekler();
+    degistir(|d| d.parlaklik.dis = [("a", DisHal::Bilinmiyor), ("b", DisHal::Yanitsiz), ("c", DisHal::Desteklemiyor)].map(|(i, hal)| DisEkran { id: i.into(), ad: format!("Ekran {i}"), hal, deger: 0.0 }).into()); s.durul();
+    s.tikla("Ekranları göster"); assert_eq!(istekler(), [Istek::EkranlariYokla(false)]); assert_eq!(durum().parlaklik.dis[0].hal, DisHal::Soruluyor); k.png("ekran-haller");
+    s.tikla("Yanıt vermedi, yeniden sor"); assert_eq!(istekler(), [Istek::EkranlariYokla(true)]);
+    s.zaman_ileri(40_100.0); assert!(durum().parlaklik.dis[..2].iter().all(|e| e.hal == DisHal::Yanitsiz));
+    s.tikla("Gece ışığı"); assert_eq!(istekler(), [Istek::Gece(true)]); s.tikla("Geri");
+    s.tikla("Görünüm"); s.tikla("Çam"); assert_eq!(ayarlar::al().renk, Some(Renk::h(0x1B3F2F))); k.png("gorunum-cam");
+    s.tikla("Duvar kâğıdından"); assert_eq!(ayarlar::al().renk, None);
+    let c = s.bul("Barın saydamlığı").unwrap(); s.tikla_yer(c.x + c.w * 0.5, c.my()); assert!(yakin(ayarlar::al().saydam, 0.45));
+    s.tikla("Bar: Buzlu"); s.tikla("Gösterge: Bellek"); s.tikla("Saat: Kalın"); s.tikla("Saat boyu: Büyük"); let a = ayarlar::al(); assert_eq!((a.bar, a.gosterge, a.saat_stil, a.saat_boyut), (2, 1, 1, 2)); assert!(k.komutlar.take().is_empty());
+    s.tikla("Konum: Üst"); assert_eq!((ayarlar::al().konum, k.komutlar.take()), (1, vec![Komut::PanelKapat]));
+}
+#[test] fn haller() {
+    // masaüstü PC: Wi-Fi, Bluetooth, parlaklık, pil yok
+    let az = Durum { ses: Ses { var: Some(true), duzey: 0.3, cikislar: vec![Cikis { id: "h".into(), ad: "Hoparlör".into(), aygit: "Realtek".into(), tur: CikisTuru::Hoparlor, secili: true }], ..Default::default() }, ag: Ag { radyo: Radyo::Yok, kablo: Kablo::Internet, ..Default::default() }, mavi: Mavi { radyo: Radyo::Yok, ..Default::default() }, ..Default::default() };
+    { let k = ac(az.clone(), 12.0, 0x3E6A8A, 0); k.png("ana-masaustu"); k.s.tikla("Ses çıkışları"); k.png("ses-az"); }
+    { let k = ac(Durum { ses: Ses { var: Some(false), ..Default::default() }, ag: Ag { radyo: Radyo::Kapali, ucak: true, ..Default::default() }, mavi: Mavi { radyo: Radyo::Kapali, ..Default::default() }, pil: Some(Pil { yuzde: 12, fiste: false, sarj: false, kalan: Some(25) }), ..Default::default() }, 23.0, 0x1E2A3A, 0); k.png("ana-ses-yok"); k.s.tikla("Ses çıkışları"); k.png("ses-yok"); k.s.tikla("Geri"); k.s.tikla("Ağları göster"); k.png("wifi-kapali"); istekler(); k.s.tikla("Wi-Fi'ı aç"); assert_eq!(istekler(), [Istek::Wifi(true), Istek::AglariTara]); }
+    { let k = ac(Durum::default(), 12.0, 0x3E6A8A, 0); k.png("ana-ilk-an"); }
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    k.s.tikla("Ağları göster");
+    for (hal, bosalt, ad) in [(AgListe::Izin, false, "wifi-izin"), (AgListe::Okunamadi, true, "wifi-okunamadi"), (AgListe::Var, true, "wifi-bos")] { degistir(|d| { d.ag.liste_hali = hal; d.ag.araniyor = false; if bosalt { d.ag.liste.clear() } }); k.png(ad); }
+    degistir(|d| { d.ag.radyo = Radyo::Engelli }); k.png("wifi-engelli");
+}
+/// Barın her kenarında ve küçük ekranda.
+#[test] fn yerler() {
+    for konum in 1..4u8 { let k = ac(dolu(), 17.3, 0x5B3A6E, konum); k.png(&format!("konum{konum}")); k.s.tikla("Ağları göster"); degistir(|d| d.ag.araniyor = false); k.png(&format!("konum{konum}-wifi")); }
+    let k = ac(dolu(), 12.0, 0x3E6A8A, 0);
+    k.v(|v| v.tavan_kur(400.0)); degistir(|_| {}); k.s.durul(); assert_eq!(k.s.p.ile::<Panel<DenetimIcerik>, _>(|v, _| panel::Icerik::boyut(&v.i).1), Some(400.0)); k.png("kucuk-ekran");
+    k.s.tekerle(k.s.p.boyut().0 / 2.0, 60.0, -3.0); k.s.tikla("Tüm ayarlar"); k.png("kucuk-ekran-alt");
+}

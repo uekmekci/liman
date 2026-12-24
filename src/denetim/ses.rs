@@ -1,5 +1,6 @@
 //! Ses: ana düzey, çıkış aygıtları, uygulama düzeyleri. Bütün Core Audio nesneleri bu işçide yaşar. Geri çağrılar yalnız haber verir;
 //! aygıt değişince (kulaklık, HDMI, uyku) her şey bırakılıp baştan kurulur: bayat nesneyle kalmak bu alanın bilinen kusurudur.
+#![allow(non_upper_case_globals)] // Windows'un değişmez adları desende geçiyor
 use super::{durum::*, isci::*};
 use crate::{cekirdek::*, sistem::konak};
 use std::{cell::RefCell, collections::HashMap, sync::atomic::{AtomicU64, Ordering::*}, time::{Duration, Instant}};

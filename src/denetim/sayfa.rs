@@ -5,7 +5,7 @@ use crate::{ayarlar, bar::panel::Panel, cekirdek::*, gok, kabuk::{self, Komut}};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 const SATIR: f32 = 40.0;
-const PAROLA: &str = "ag-parola";
+pub const PAROLA: &str = "ag-parola";
 
 pub fn ciz(v: &mut DenetimIcerik, s: Sayfa, c: &mut Ciz, k: Kutu) {
     let mut a = kutu(k.x + PAY, k.y + 14.0, k.w - 2.0 * PAY, k.h - 28.0);
@@ -131,9 +131,9 @@ fn ag_satiri(v: &mut DenetimIcerik, c: &mut Ciz, b: &mut Kutu, ag: &Ag, o: &AgOg
     if deneniyor { cizgi::kosan_isik(c, k.x, k.alt_y() - 2.0, k.w) }
     if e.tik && !deneniyor {
         if o.bagli { menu = Some(Some(k)) }
+        else if v.acilan.as_ref() == Some(&o.ad) { v.satiri_kapat(); yerinde_degistir(|d| d.ag.hata = None) }
         else if o.profil.is_some() { v.satiri_kapat(); baglan(o.clone(), None) }
         else if o.guvenlik == Guvenlik::Kurumsal { v.windows_ayari("ms-availablenetworks:") }
-        else if v.acilan.as_ref() == Some(&o.ad) { v.satiri_kapat() }
         else { v.satiri_kapat(); v.acilan = Some(o.ad.clone()); if o.guvenlik == Guvenlik::Parola { c.gi.odakla(kimlik(PAROLA)) } c.surdur() }
     }
     if let Some(yer) = menu {

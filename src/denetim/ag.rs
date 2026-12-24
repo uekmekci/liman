@@ -1,5 +1,6 @@
 //! Ağ: bağlantının hali (WinRT, konum izni istemez) ve Wi-Fi listesi / bağlanma (WLAN hizmeti). Konum izni isteyen işlevler yalnız
 //! kullanıcı Wi-Fi sayfasını açınca çağrılır; Windows her çağrıyı kaydeder, bu yüzden hiçbiri yoklanmaz.
+#![allow(non_upper_case_globals)] // Windows'un değişmez adları desende geçiyor
 use super::{durum::*, isci::*};
 use crate::cekirdek::kilit;
 use std::{sync::{Mutex, Once}, time::Duration};
@@ -184,7 +185,7 @@ pub fn calis(k: &'static Isci) {
     // panel açık mı (sinyal tazelenir); Wi-Fi sayfası bu açılışta görüldü mü (liste yalnız o zaman okunur)
     let (mut acik, mut sayfa) = (false, false);
     let _ = NetworkInformation::NetworkStatusChanged(&NetworkStatusChangedEventHandler::new(|_| { AG.koy(Mesaj::Olay(TAZELE)); Ok(()) })).inspect_err(|e| hata("ağ", e));
-    let mut listele = |w: &Option<Wlan>, bitti: bool| -> Vec<HamAg> {
+    let listele = |w: &Option<Wlan>, bitti: bool| -> Vec<HamAg> {
         let r = w.as_ref().map_or(Err(0), Wlan::aglar);
         let l = r.clone().unwrap_or_default();
         let g = birlestir(&l);
