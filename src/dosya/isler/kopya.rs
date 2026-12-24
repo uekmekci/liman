@@ -86,6 +86,7 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
     }
     // ---- sorular: ilk bayttan önce, tek tek ya da hepsine birden
     let (mut hep, mut atla, mut n) = (None, HashSet::new(), cakisan.len());
+    let mut alinan: HashSet<String> = if n > 0 { plan.iter().map(|p| anahtar(&p.hedef)).collect() } else { HashSet::new() };
     for (j, e) in cakisan {
         n -= 1;
         let y = match hep { Some(y) => y, None => { i.yaz(ne, -1.0, "yanıtın bekleniyor"); let (y, h) = sor(i, plan[j].k.clone(), e, n); if h { hep = Some(y) } y } };
@@ -93,7 +94,7 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
             CakismaYanit::Vazgec => return Olan { vazgecti: true, ..o },
             CakismaYanit::Atla => { atla.insert(j); }
             CakismaYanit::UzerineYaz => {}
-            CakismaYanit::IkisiniDeTut => { let u = ust_klasor(&plan[j].hedef).to_string(); let alinan: HashSet<String> = plan.iter().filter(|p| ayni(ust_klasor(&p.hedef), &u)).map(|p| anahtar(son_ad(&p.hedef))).collect(); let a = bos_ad(son_ad(&plan[j].hedef), false, |a| alinan.contains(&anahtar(a)) || var(&birlestir(&u, a))); plan[j].hedef = birlestir(&u, &a); plan[j].degistir = false }
+            CakismaYanit::IkisiniDeTut => { let u = ust_klasor(&plan[j].hedef).to_string(); let a = bos_ad(son_ad(&plan[j].hedef), false, |a| { let y = birlestir(&u, a); alinan.contains(&anahtar(&y)) || var(&y) }); plan[j].hedef = birlestir(&u, &a); plan[j].degistir = false; alinan.insert(anahtar(&plan[j].hedef)); }
         }
     }
     let atlanan: HashSet<usize> = atla.iter().map(|j| plan[*j].kok).collect();

@@ -99,6 +99,7 @@ pub fn ara(kok: String, a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sy
     let i2 = iptal.clone();
     let ver = move |p: Parca| { let (f, i) = (f.clone(), i2.clone()); ui(move || if !i.edildi() { f(p) }) };
     if a.metin.trim().is_empty() { return ver(Parca::Bitti) }
+    if super::ftp::ftp_mu(&kok) || kok.starts_with("wbd:") || sunucu_mu(&kok) { return ver(Parca::Hata("Alt klasör araması yalnız yerel ve ağ klasörlerinde yapılır; burada yazdıkça süzebilirsin".into())) }
     if a.icerik { *kilit(&SATIRLAR) = None; TARANAN.store(0, Relaxed) }
     let v2 = ver.clone();
     let yonet = move || {
@@ -151,7 +152,7 @@ mod sinama {
         unsafe { windows::Win32::Storage::FileSystem::SetFileAttributesW(&w(&birlestir(&k, "gizli")), windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN).unwrap() }
         assert_eq!(bul(&k, "rapor", false, false).0, [r"Rapor.txt", r"alt\rapor eski.TXT"]); assert_eq!(bul(&k, "rapor", false, true).0.len(), 3); assert_eq!(bul(&k, "*.txt", false, false).0.len(), 3); assert_eq!(bul(&k, "derin", false, false).0, [r"alt\derin"]); assert!(bul(&k, "", false, false).0.is_empty());
         assert_eq!(bul(&k, "istanbul", true, false).0, [r"alt\derin\not.md"]); assert_eq!(super::super::ek_bilgi(&format!(r"{k}\alt\derin\not.md")).as_deref(), Some("2: Buluşma İSTANBUL'da")); assert!(taranan() >= 4); assert_eq!(bul(&k, "GÜNEŞ", true, false).0, [r"alt\1254.txt"]);
-        assert_eq!(bul(&format!("{k}\\yok"), "a", false, false).1.as_deref(), Some("Aranamadı: bulunamadı"));
+        assert_eq!(bul(&format!("{k}\\yok"), "a", false, false).1.as_deref(), Some("Aranamadı: bulunamadı")); assert!(bul("ftp://s/a", "x", false, false).1.unwrap().starts_with("Alt klasör araması"));
     }
     #[test] fn durdur() {
         sinama_baslat();

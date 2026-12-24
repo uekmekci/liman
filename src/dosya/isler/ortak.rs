@@ -228,6 +228,7 @@ pub fn yurut(b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send + 'static) -> Iptal 
 pub fn yurut_ile(deneme: Deneme, b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send + 'static) -> Iptal {
     let mut i = Is::default();
     i.deneme = deneme;
+    hatalari_koy(vec![]);
     let (iptal, i) = (i.iptal.clone(), Arc::new(i));
     let bildir = move |d: IsDurum| { let b = b.clone(); ui(move || b(d)) };
     let b2 = bildir.clone();
