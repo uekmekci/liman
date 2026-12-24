@@ -183,13 +183,17 @@ fn oku(g: mpsc::Sender<Mesaj>, a: mpsc::Receiver<Mesaj>) -> Option<()> {
     let h = haber(OTURUM); let _ = yonetici.SessionsChanged(&TypedEventHandler::new(move |_, _| { h(); Ok(()) }));
     let h = haber(OTURUM); let _ = yonetici.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| { h(); Ok(()) }));
     let yaz = |k: &Kare| -> Option<()> { let mut o = std::io::stdout().lock(); o.write_all(&kare_yaz(k)).ok()?; o.flush().ok() };
+    let durumu = |o: &Oturum| o.GetPlaybackInfo().and_then(|b| b.PlaybackStatus()).unwrap_or(KAPALI);
     let mut l: Vec<Dinle> = vec![];
     let (mut secili, mut son, mut son_an, mut parca): (String, Option<Ham>, Instant, (String, String, String)) = (String::new(), None, Instant::now(), Default::default());
     let mut bit = OTURUM | CALMA | PARCA;
+    // "bir şey çalmıyor" bir kez söylenir: her 20 sn'de yinelenince bar boşta yeniden çiziliyordu
+    let (mut son_kapak, mut yok) = (None::<Resim>, false);
     loop {
         // oturumlar: olayla ya da (bazı sistemlerde olay hiç gelmez) seyrek denetimde değişmişse
         let yeni: Vec<(Oturum, String)> = yonetici.GetSessions().map(|v| v.into_iter().map(|o| { let ad = o.SourceAppUserModelId().map(|h| h.to_string_lossy()).unwrap_or_default(); (o, ad) }).collect()).unwrap_or_default();
-        if bit & OTURUM != 0 && !yeni.iter().map(|y| &y.1).eq(l.iter().map(|d| &d.ad)) || yeni.len() != l.len() {
+        // aynı adla yerine yenisi gelmiş olabilir (tarayıcıda sekme değişimi): eldeki kapandıysa da liste yenilenir
+        if bit & OTURUM != 0 && (!yeni.iter().map(|y| &y.1).eq(l.iter().map(|d| &d.ad)) || l.iter().any(|d| durumu(&d.o) == KAPALI)) || yeni.len() != l.len() {
             l = yeni.into_iter().map(|(o, ad)| {
                 let (x, y, z) = (haber(CALMA), haber(PARCA | CALMA), haber(CALMA));
                 let t = (o.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| { x(); Ok(()) })).unwrap_or(0), o.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| { y(); Ok(()) })).unwrap_or(0), o.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| { z(); Ok(()) })).unwrap_or(0));
@@ -198,10 +202,10 @@ fn oku(g: mpsc::Sender<Mesaj>, a: mpsc::Receiver<Mesaj>) -> Option<()> {
             bit |= PARCA;
         }
         let sistemin = yonetici.GetCurrentSession().and_then(|s| s.SourceAppUserModelId()).map(|h| h.to_string_lossy()).unwrap_or_default();
-        let adaylar: Vec<Aday> = l.iter().map(|d| Aday { ad: d.ad.clone(), durum: d.o.GetPlaybackInfo().and_then(|b| b.PlaybackStatus()).unwrap_or(KAPALI), sistemin: d.ad == sistemin }).collect();
+        let adaylar: Vec<Aday> = l.iter().map(|d| Aday { ad: d.ad.clone(), durum: durumu(&d.o), sistemin: d.ad == sistemin }).collect();
         let s = sec(&adaylar, &secili);
         match s {
-            None => { secili.clear(); if son.take().is_some() || bit & OTURUM != 0 { yaz(&Kare::Yok)? } }
+            None => { secili.clear(); son = None; if !std::mem::replace(&mut yok, true) { yaz(&Kare::Yok)? } }
             Some(i) => {
                 let o = &l[i].o;
                 if secili != l[i].ad { secili = l[i].ad.clone(); bit |= PARCA }
@@ -215,13 +219,13 @@ fn oku(g: mpsc::Sender<Mesaj>, a: mpsc::Receiver<Mesaj>) -> Option<()> {
                     }
                     let m = |h: windows::core::Result<windows::core::HSTRING>| h.map(|h| h.to_string_lossy()).unwrap_or_default();
                     let y = b.as_ref().map(|b| (m(b.Title()), m(b.Artist()), m(b.AlbumTitle()))).unwrap_or_default();
-                    if y != parca || son.is_none() {
-                        parca = y;
-                        yaz(&Kare::Kapak(b.and_then(|b| b.Thumbnail().ok()).and_then(|k| kapak(&k))))?;
-                        son = None;
+                    let k = b.and_then(|b| b.Thumbnail().ok()).and_then(|k| kapak(&k));
+                    if kapak_gider(y != parca || son.is_none(), &son_kapak, &k) {
+                        yaz(&Kare::Kapak(k.clone()))?;
+                        (parca, son_kapak, son) = (y, k, None);
                     }
                 }
-                if parca.0.is_empty() { son = None; yaz(&Kare::Yok)? } else {
+                if parca.0.is_empty() { son = None; if !std::mem::replace(&mut yok, true) { yaz(&Kare::Yok)? } } else {
                     let bilgi = o.GetPlaybackInfo().ok();
                     let caliyor = adaylar[i].durum == CALIYOR || adaylar[i].durum == DEGISIYOR && son.as_ref().is_some_and(|s| s.caliyor);
                     let hiz = bilgi.and_then(|b| b.PlaybackRate().ok()).and_then(|r| r.Value().ok()).unwrap_or(1.0);
@@ -229,24 +233,26 @@ fn oku(g: mpsc::Sender<Mesaj>, a: mpsc::Receiver<Mesaj>) -> Option<()> {
                     let y = Ham { baslik: parca.0.clone(), sanatci: parca.1.clone(), caliyor, konum: k, sure };
                     // aynı şeyi iki kez söyleme: olaylar her tıklamada iki üç kez gelir
                     let ayni = son.as_ref().is_some_and(|s| { let beklenen = s.konum + if s.caliyor { son_an.elapsed().as_secs_f32() } else { 0.0 }; Ham { konum: k, ..s.clone() } == y && (beklenen - k).abs() < 1.2 });
-                    if !ayni { yaz(&Kare::Durum(y.clone()))?; (son, son_an) = (Some(y), Instant::now()) }
+                    if !ayni { yaz(&Kare::Durum(y.clone()))?; (son, son_an, yok) = (Some(y), Instant::now(), false) }
                 }
             }
         }
         bit = 0;
         match a.recv_timeout(Duration::from_secs(20)) {
-            Err(RecvTimeoutError::Timeout) => { yaz(&Kare::Canli)?; bit = OTURUM | CALMA }
+            Err(RecvTimeoutError::Timeout) => { yaz(&Kare::Canli)?; bit = OTURUM | CALMA | if parca.0.is_empty() { PARCA } else { 0 } } // dolu bilgisayarda ad süresinde gelmediyse yeniden sor
             Err(_) | Ok(Mesaj::Bitti) => return Some(()),
             Ok(Mesaj::Olay) => { std::thread::sleep(Duration::from_millis(60)); if BIT.load(Acquire) & PARCA != 0 { std::thread::sleep(Duration::from_millis(240)) } }
             Ok(m) => if let Some(o) = l.iter().find(|d| d.ad == secili).map(|d| &d.o) {
                 let _ = sinirli(match m { Mesaj::Komut(0) => o.TryTogglePlayPauseAsync(), Mesaj::Komut(k) if k > 0 => o.TrySkipNextAsync(), Mesaj::Git(s) => { let b = o.GetTimelineProperties().and_then(|t| t.StartTime()).map_or(0, |t| t.duration); o.TryChangePlaybackPositionAsync(b + (s as f64 * 1e7) as i64) } _ => o.TrySkipPreviousAsync() }, 2500);
                 // kabuk sonucu önceden gösterdi: gerçek durum her zaman yeniden bildirilsin
                 std::thread::sleep(Duration::from_millis(150)); son = son.map(|s| Ham { sure: -1.0, ..s }); bit = CALMA
-            }
+            } else { yok = false } // oynatıcı kapanmış ama kabuk düğmeye basılınca onu yeniden gösterdi
         }
         bit |= BIT.swap(0, AcqRel);
     }
 }
+/// Kapak çoğu oynatıcıda addan sonra gelir ya da önce eski parçanınki verilir: aynı parçada da değişince yollanır; okunamayan yenisi eldekini silmez.
+fn kapak_gider(yeni_parca: bool, eski: &Option<Resim>, k: &Option<Resim>) -> bool { let v = |r: &Option<Resim>| r.as_ref().map(|r| (r.en, r.veri.clone())); yeni_parca || k.is_some() && v(k) != v(eski) }
 fn simdi_100ns() -> i64 { let f = unsafe { windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime() }; ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64 }
 /// Kapak burada küçültülür; kabuğa yalnız çizilecek piksel gider.
 fn kapak(k: &IRandomAccessStreamReference) -> Option<Resim> {
@@ -294,6 +300,12 @@ mod sinama {
         assert_eq!(sec(&[a("t", DURAKLADI, true), a("m", DEGISIYOR, false)], "m"), Some(1), "parça değişirken yerinde kalır");
         assert_eq!(sec(&[a("t", KAPALI, true), a("m", DURAKLADI, false)], ""), Some(1));
         assert_eq!(sec(&[a("t", KAPALI, true)], "t"), None);
+    }
+    #[test] fn kapak_sonradan_gelir() {
+        let r = |v: u8| Some(Resim::yeni(1, 1, vec![v; 4]));
+        assert!(kapak_gider(true, &r(1), &None), "yeni parça: eski kapak kalmaz");
+        assert!(kapak_gider(false, &None, &r(1)) && kapak_gider(false, &r(1), &r(2)), "aynı parçada sonradan gelen kapak");
+        assert!(!kapak_gider(false, &r(1), &r(1)) && !kapak_gider(false, &r(1), &None) && !kapak_gider(false, &None, &None));
     }
     #[test] fn konum_hesabi() {
         let s = 10_000_000i64;
