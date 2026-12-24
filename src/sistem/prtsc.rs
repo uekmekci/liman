@@ -1,4 +1,4 @@
-//! PrtSc tuşu: Windows'un Ekran Alıntısı Aracı onu kendine ayırabiliyor (Windows 11'de öntanımlı). Yalnız kullanıcı isterse devralınır;
+//! PrtSc tuşu: Windows'un Ekran Alıntısı Aracı onu kendine ayırabiliyor (Windows 11 22H2'den beri öntanımlı). Yalnız kullanıcı isterse devralınır;
 //! eski değer saklanır, program kaldırılırken geri konur.
 use crate::cekirdek::{ayar, is_sonra, kilit, pencere, sinamada, surum};
 use std::{path::Path, sync::{Mutex, atomic::{AtomicU8, Ordering::SeqCst}}, time::{Duration, Instant}};
@@ -17,8 +17,8 @@ fn yaz(d: Option<u32>) -> bool {
 static KIMDE: AtomicU8 = AtomicU8::new(0);
 static OKUNDU: Mutex<Option<Instant>> = Mutex::new(None);
 /// Kayıt defterinden okur; değiştiyse true.
-pub fn tazele_esz() -> bool { *kilit(&OKUNDU) = Some(Instant::now()); let y = 1 + oku().map_or(surum() >= 22_000, |d| d != 0) as u8; KIMDE.swap(y, SeqCst) != y }
-/// Tuş, Windows'un kendi ekran görüntüsü aracına mı ayrılmış? Değer hiç yazılmamışsa Windows 11'de açık sayılır.
+pub fn tazele_esz() -> bool { *kilit(&OKUNDU) = Some(Instant::now()); let y = 1 + oku().map_or(surum() >= 22_621, |d| d != 0) as u8; KIMDE.swap(y, SeqCst) != y }
+/// Tuş, Windows'un kendi ekran görüntüsü aracına mı ayrılmış? Değer hiç yazılmamışsa Windows 11 22H2'den beri açık sayılır.
 /// Beklemez (çizerken de çağrılır): son bilineni söyler, eskiyse işçide yeniden okur ve değiştiyse pencereleri yeniler.
 pub fn windowsun() -> bool {
     if sinamada() { return false }

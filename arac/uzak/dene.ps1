@@ -78,7 +78,7 @@ if ($bolum -match 'kullan') {
     $f = [U]::Film('baslatici', 900, 60); Tikla $BAR 'Uygulamalar'; Olsun 'başlatıcı açıldı' 3 { Acik 'Başlatıcı' }; $f.Join(); Bekle 700; Resim 'baslatici'; [U]::Agac('Başlatıcı')
     [U]::Metin('notep'); Bekle 900; Resim 'baslatici arama'; [U]::Agac('Başlatıcı')
     Olsun 'arama Notepad buldu' 8 { [U]::OgeVar('Başlatıcı', 'Notepad') }
-    [U]::Tus('enter'); Olsun 'Notepad açıldı' 20 { [U]::Baska('Notepad') }; Olsun 'başlatıcı kapandı' 3 { -not (Acik 'Başlatıcı') }
+    [U]::Tus('enter'); Olsun 'Notepad açıldı' 40 { [U]::Baska('Notepad') }; Olsun 'başlatıcı kapandı' 3 { -not (Acik 'Başlatıcı') }
     Olsun 'barda Notepad simgesi var' 6 { [U]::OgeVar($BAR, 'Notepad') }; Bekle 600; Resim 'notepad acik'
   }
   Adim 'pencere önizleme' {
@@ -111,7 +111,16 @@ if ($bolum -match 'kullan') {
     Tikla $BAR 'Uygulamalar'; Olsun 'başlatıcı açıldı' 3 { Acik 'Başlatıcı' }; [U]::Tus('esc'); Olsun 'başlatıcı kapandı' 3 { -not (Acik 'Başlatıcı') }
     Kapat 'Ayarlar'; Olsun 'bar duruyor' 1 { Acik $BAR }
   }
-  Adim 'masaüstünü göster' { [U]::Tus('win+d'); Bekle 1500; Resim 'win d'; Olsun 'saat masaüstünde duruyor' 2 { Acik 'Saat' }; Olsun 'hava masaüstünde duruyor' 2 { Acik 'Hava' }; Olsun 'bar duruyor' 2 { Acik $BAR }; [U]::Tus('win+d'); Bekle 1200 }
+  # Saat ve hava kartı Win+D'de simgelerin önünde kalmalı. Masaüstü zaten öndeyken Windows "öne geldi" haberi vermez: iki hâl ayrı ayrı denenir.
+  function Masada($n) {
+    [U]::Tus('win+d'); $y = [U]::MasadaYok(2500, @('Saat', 'Hava')); Yaz "  ${n}: simgelerin arkasında $y ms kaldı"; Resim "win d $n"
+    Olsun "saat ve hava masaüstünde ($n)" 0 { $y -ge 0 -and $y -lt 400 -and [U]::MasadaYok(60, @('Saat', 'Hava')) -eq 0 }; Olsun 'bar duruyor' 2 { Acik $BAR }
+    [U]::Tus('win+d'); Bekle 1500
+  }
+  Adim 'masaüstünü göster' {
+    $n = [U]::Baska('Notepad'); if ($n) { [void][U]::ShowWindow($n.h, 9); [void][U]::SetForegroundWindow($n.h); Bekle 800 }; Masada 'program öndeyken'
+    Kucult; [U]::Fare(250, 650); [U]::Tik('sol'); Bekle 600; Masada 'masaüstü öndeyken'
+  }
   Adim 'kaplanmış pencere' { $n = [U]::Baska('Notepad'); if ($n) { [void][U]::SetForegroundWindow($n.h); [void][U]::ShowWindow($n.h, 3); Bekle 1500; Resim 'kaplandi'; [U]::Fare([int]($en / 2), $boy - 1); Bekle 1300; Resim 'kenardan cagrildi'; [U]::Fare(600, 300); Bekle 1200; [void][U]::ShowWindow($n.h, 9) } }
   Adim 'hesap makinesi' { Baslat-Kabuk '--hesap'; Olsun 'açıldı' 8 { Acik 'Hesap makinesi' }; Bekle 600; Bar-Ortmuyor 'Hesap makinesi'; [U]::Metin('12,5*4+3='); Bekle 500; Resim 'hesap'; Olsun '12,5*4+3 = 53' 2 { ([U]::Adlar('Hesap makinesi') -join '|') -match 'Sonuç: 53' }; Kapat 'Hesap makinesi' }
 }
@@ -141,7 +150,7 @@ if ($bolum -match 'dosya') {
   Adim 'dosya işleri' {
     Tikla 'Dosyalar' 'Belge 2.txt'; Bekle 200; [U]::Tus('f2'); Bekle 500; [U]::Metin('Yeni ad ğ'); Bekle 200; Resim 'yeniden adlandir'; [U]::Tus('enter'); Olsun 'yeniden adlandırıldı' 5 { Test-Path "$k\Yeni ad ğ.txt" }
     Bekle 300; [U]::Tus('ctrl+z'); Olsun 'geri alındı' 5 { Test-Path "$k\Belge 2.txt" }
-    Tikla 'Dosyalar' 'Belge 3.txt'; Bekle 200; [U]::Tus('sil'); Bekle 700; if (Test-Path "$k\Belge 3.txt") { Resim 'silme'; [U]::Tus('enter') }; Olsun 'silindi' 6 { -not (Test-Path "$k\Belge 3.txt") }
+    Tikla 'Dosyalar' 'Belge 3.txt'; Bekle 200; [U]::Tus('sil'); Olsun 'silindi' 8 { if ([U]::OgeVar('Dosyalar', 'Kalıcı olarak sil')) { Resim 'silme'; [U]::Tus('enter'); Bekle 500 }; -not (Test-Path "$k\Belge 3.txt") }
     Bekle 300; [U]::Tus('ctrl+z'); Olsun 'çöpten geri geldi' 8 { Test-Path "$k\Belge 3.txt" }
     Tikla 'Dosyalar' 'Belge 4.txt'; Bekle 200; [U]::Tus('ctrl+c'); Bekle 400; [U]::Tus('home'); Bekle 300; Tikla 'Dosyalar' 'Hedef' 'cift'; Bekle 900; [U]::Tus('ctrl+v'); Olsun 'kopyalandı' 6 { Test-Path "$k\Hedef\Belge 4.txt" }; Resim 'yapistirildi'
     Bekle 300; [U]::Tus('ctrl+z'); Olsun 'kopya geri alındı' 6 { -not (Test-Path "$k\Hedef\Belge 4.txt") }; [U]::Tus('alt+sol'); Olsun 'geri: klasör yeniden listelendi' 5 { [U]::OgeVar('Dosyalar', 'Belge 5.txt') }
@@ -152,7 +161,7 @@ if ($bolum -match 'dosya') {
     [U]::Tus('ctrl+z'); Olsun 'taşıma geri alındı' 6 { (Test-Path "$k\Belge 5.txt") -and -not (Test-Path "$k\Hedef\Belge 5.txt") }
     [U]::Tus('end'); Bekle 1500; Resim 'resim onizleme'
   }
-  Adim 'içerikte arama' { [U]::Tus('ctrl+f'); Bekle 400; [U]::Metin('hazine'); Olsun 'alt klasördeki dosya bulundu' 8 { [U]::OgeVar('Dosyalar', 'gizli hazine.txt') }; Resim 'arama'; [U]::Tus('esc'); Bekle 500 }
+  Adim 'içerikte arama' { [U]::Tus('ctrl+f'); Bekle 400; [U]::Metin('hazine'); Bekle 300; [U]::Tus('enter'); Olsun 'alt klasördeki dosya bulundu' 8 { [U]::OgeVar('Dosyalar', 'gizli hazine.txt') }; Resim 'arama'; [U]::Tus('esc'); Bekle 500 }
   Adim 'büyük klasör' { Baslat-Kabuk '--dosya "C:\Windows\System32"'; Olsun 'System32 listelendi' 8 { ([U]::Adlar('System32') -join '|') -match 'ListItem|\.(exe|dll|txt)|0409' }; Bekle 1500; Resim 'system32'; [U]::Teker(-30); Bekle 500; Resim 'system32 kaydi'; Yaz "  yük: $([U]::Ozet(0))" }
   Adim 'dosyalar kapanış' { Kapat 'Dosyalar'; Izin-Yok }
 }

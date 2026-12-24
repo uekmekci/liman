@@ -305,12 +305,14 @@ impl AyarGorunum {
                 }
                 // tuş başka programdaysa söyle, Windows'unkiyse almayı öner
                 let uyari = t.uyari.karis(t.yazi, 0.45);
-                if dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) == Some(false) {
-                    if self.prtsc == Some(true) {
+                match (dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)), self.prtsc) {
+                    (Some(_), Some(true)) => {
                         Self::not(c, a, "PrtScn tuşunu şimdi Windows'un Ekran Alıntısı Aracı kullanıyor.", uyari);
                         let d = a.ust(34.0); a.ust(14.0);
                         if c.dugme(kutu(d.x, d.y, 210.0, 34.0), None, "Bu tuşu bana ver", false).tik { kabuk::prtsc_devral() }
-                    } else if self.prtsc == Some(false) { Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari) }
+                    }
+                    (Some(false), Some(false)) => Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari),
+                    _ => {}
                 }
                 for (ad, tus) in [("Ctrl + Alt + Boşluk", VK_SPACE), ("Ctrl + Alt + R", VK_R)] { if dongu::kisayol_bizde(tus, MOD_CONTROL | MOD_ALT) == Some(false) { Self::not(c, a, &format!("{ad} başka bir programda; o program açıkken burada çalışmaz."), uyari) } }
             }

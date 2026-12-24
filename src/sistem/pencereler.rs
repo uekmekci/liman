@@ -140,13 +140,14 @@ struct Bilinen { k: Option<Kimlik>, deneme: usize, sonra: u64 }
 const YENIDEN: [u64; 3] = [500, 2000, 4000];
 
 // ---------- olaylar
-enum Ev { /** en geç bu kadar ms sonra bak */ Kirli(u64), /** pencere açıldı / öne geldi */ Yeni, Yak(isize), Sondur(isize), Kilit(bool), Isik(bool), Uyandi, Cubuk }
+enum Ev { /** en geç bu kadar ms sonra bak */ Kirli(u64), /** pencere açıldı / öne geldi */ Yeni, Yak(isize), Sondur(isize), Kilit(bool), Isik(bool), Uyandi, Cubuk, /** Explorer üst düzey pencerelerin sırasını değiştirdi */ Sira }
 thread_local! { static OLAYLAR: RefCell<Vec<Ev>> = const { RefCell::new(Vec::new()) }; }
 static ONDEKI: AtomicIsize = AtomicIsize::new(0);
 fn at(e: Ev) { OLAYLAR.with(|o| if let Ok(mut o) = o.try_borrow_mut() { o.push(e) }) }
 
 fn kanca(bas: u32, son: u32, pid: u32, ek: u32) -> Option<Kanca> { Kanca::kur(bas, son, pid, ek, olay) }
 unsafe extern "system" fn olay(_: HWINEVENTHOOK, ne: u32, h: HWND, nesne: i32, cocuk: i32, _: u32, _: u32) {
+    if ne == EVENT_OBJECT_REORDER { if h == unsafe { GetDesktopWindow() } { at(Ev::Sira) } return }
     if nesne != OBJID_WINDOW.0 || cocuk != 0 || h.is_invalid() { return }
     let ust = || unsafe { GetAncestor(h, GA_PARENT) == GetDesktopWindow() };
     match ne {
@@ -232,10 +233,14 @@ impl Gozlem {
     }
     fn kancala(&mut self) {
         let baska = WINEVENT_SKIPOWNPROCESS;
+        // görev çubuğu masaüstünden önce hazır olabilir; ikisi aynı süreçtedir
+        let gezgin = unsafe { [GetShellWindow(), FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default()] }.into_iter().map(pencere_pid).find(|p| *p != 0);
         self.kancalar = [
             // Açılan, kapanan, adı değişen pencereyi kabuk kancası söyler. Bunların genel WinEvent kancaları her programın her denetiminden
             // haber getirir (boşta saniyede birkaç, hareketli programda yüzlerce uyanma): kurulmaz.
             kanca(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, 0), kanca(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, 0, baska), kanca(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, 0, baska),
+            // Masaüstü zaten öndeyken Win+D'de "öne geldi" haberi gelmez, yalnız sıra değişir (24H2'den beri): saat ve kart 5 sn masaüstünün altında kalıyordu.
+            gezgin.and_then(|p| kanca(EVENT_OBJECT_REORDER, EVENT_OBJECT_REORDER, p, 0)),
         ].into_iter().flatten().collect();
         unsafe { let _ = DeregisterShellHookWindow(self.pencere); let _ = RegisterShellHookWindow(self.pencere); }
         nobete(self.pencere);
@@ -244,6 +249,7 @@ impl Gozlem {
     fn olay(&mut self, e: Ev) {
         let z = self.simdi();
         match e {
+            Ev::Sira => { if masaustu_onde() != self.masaustu { self.kirli = z } return }
             Ev::Kirli(ms) => self.kirli = self.kirli.min(z + ms),
             Ev::Yeni => { self.kirli = self.kirli.min(z + 30); self.ek = z + 500; self.masa_dene = 5 }
             Ev::Yak(h) => { self.dikkat.yak(h, z); self.kirli = self.kirli.min(z + 30) }

@@ -48,9 +48,12 @@ mod sinama {
         assert_eq!([tur(".ini"), tur(""), tur(".7z")], ["INI dosyası", "Dosya", "7Z dosyası"]);
     }
     #[test] fn tarihler() {
-        gok::ani_sabitle(Some(1_797_984_000 + 12 * 3600)); // 23 Ara 2026 15.00 (+3)
-        let f = |s: i64| tarih((1_797_984_000 + s + 11_644_473_600) * 10_000_000);
-        assert_eq!([f(9 * 3600), f(-9 * 3600), f(-3 * 86_400 + 14 * 3600 + 58 * 60), tarih(0)], ["Bugün 12:00", "Dün 18:00", "20 Ara 2026 17:58", ""]);
+        // 23 Aralık 2026'nın bu bilgisayarın saat dilimindeki gece yarısı
+        let gece = { let u = 1_798_027_200; let t = gok::yerel(u); u - t.4 as i64 * 3600 - t.5 as i64 * 60 };
+        let gun = gok::yerel(gece).2 as i64;
+        gok::ani_sabitle(Some(gece + 15 * 3600));
+        let f = |s: i64| tarih((gece + s + 11_644_473_600) * 10_000_000);
+        assert_eq!([f(12 * 3600), f(-6 * 3600), f((20 - gun) * 86_400 + 17 * 3600 + 58 * 60), tarih(0)], ["Bugün 12:00", "Dün 18:00", "20 Ara 2026 17:58", ""]);
         gok::ani_sabitle(None);
     }
     #[test] fn arama() {

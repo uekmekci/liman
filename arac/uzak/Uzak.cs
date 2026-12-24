@@ -61,6 +61,16 @@ public static class U {
   public static Pen Baska(string parca) { var bizim = Surecler(); return Butun().FirstOrDefault(p => !bizim.Contains(p.pid) && p.ad.IndexOf(parca, StringComparison.OrdinalIgnoreCase) >= 0); }
   public static Pen Bul(string ad) { var l = Pencereler(false).Where(p => p.sinif.StartsWith("WinBarDesktop")).ToList(); return l.FirstOrDefault(x => x.ad == ad) ?? l.FirstOrDefault(x => x.ad.IndexOf(ad, StringComparison.OrdinalIgnoreCase) >= 0); }
   public static bool Var(string ad) { return Bul(ad) != null; }
+  [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr u, IntPtr s, string c, string t);
+  /// `ms` boyunca bakar: bu pencerelerden biri masaüstü simgelerinin arkasında toplam kaç ms kaldı (-1: pencere yok).
+  public static int MasadaYok(int ms, string[] adlar) {
+    var l = adlar.Select(a => Bul(a)).ToList(); if (l.Any(p => p == null)) return -1; var kok = l.Select(p => GetAncestor(p.h, 2)).ToList(); var s = Stopwatch.StartNew(); double yok = 0, son = 0;
+    do {
+      var on = new HashSet<IntPtr>(); EnumWindows((h, x) => { on.Add(h); return FindWindowExW(h, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero; }, IntPtr.Zero);
+      double z = s.Elapsed.TotalMilliseconds; if (!kok.All(on.Contains)) yok += z - son + 1; son = z; Thread.Sleep(4);
+    } while (s.ElapsedMilliseconds < ms);
+    return (int)yok;
+  }
   /// Programın açtığı Windows ileti kutusu.
   public static Pen Kutu() { return Pencereler(false).FirstOrDefault(p => p.sinif == "#32770"); }
   /// Windows'un kendi izin penceresi (konum, mikrofon…) ekranda mı: hiçbirine biz yol açmamalıyız.

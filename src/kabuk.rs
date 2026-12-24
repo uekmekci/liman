@@ -398,16 +398,18 @@ fn bagla<I: panel::Icerik>(p: Pencere, bar: &Pencere) -> Pencere {
     p.ile::<panel::Panel<I>, _>(|v, p| { v.yenilenen = Some(Box::new(move || bar.yenile())); let no = p.no(); v.kapandiginda = Some(std::rc::Rc::new(move || birazdan(move || { ile(|k| for t in [PanelTur::Baslatici, PanelTur::Denetim, PanelTur::Klasor, PanelTur::Ad, PanelTur::Onizleme, PanelTur::Soru] { if k.pencere(t).is_some_and(|p| p.no() == no) { k.kapandi(t) } }); }))); });
     p
 }
-/// PrtScn bizde değilse: Windows'un aracı tutuyorsa bir kez sorulur; başka program (OneDrive, Dropbox) tutuyorsa bir süre arada yeniden denenir.
+/// PrtScn'i Windows'un aracı tutuyorsa bir kez sorulur (22H2'den beri bizim kaydımız başarılı görünür ama tuş yine ona gider: karar kayıtla değil
+/// Windows'un ayarıyla verilir); başka program (OneDrive, Dropbox) tutuyorsa bir süre arada yeniden denenir.
 fn prtsc_bak(kalan: u32) {
     if !ayar::deneme().is_empty() { return } // deneme masaüstünde tuş hiç alınmaz, soru da sorulmaz
-    if dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) != Some(false) { return }
+    let Some(bizde) = dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) else { return };
     is_sonra(|| prtsc::windowsun() && ayar::yerel_oku(PRTSC_SORULDU).is_none(), move |sorulur| {
         if sorulur {
             let soruldu = ile(|k| { let bos = k.acik.is_none() && !k.soru_bekliyor() && k.masa.durum != OnDurum::TamEkran; if bos { k.prtsc_sor() } bos }) == Some(true);
             if !soruldu { sonra(30_000, move || prtsc_bak(kalan)); }
             return
         }
+        if bizde { return }
         dongu::kisayol_tazele();
         if kalan > 0 { sonra(10_000, move || prtsc_bak(kalan - 1)); }
     })

@@ -240,7 +240,7 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     panel::kapat::<BaslaticiIcerik>(&b.s.p); b.s.durul(); b.s.zaman_ileri(60_000.0); assert_eq!(say(), hepsi);
     ac_yine(); b.s.zaman_ileri(70_000.0); assert_eq!(say(), hepsi, "açıkken bırakıldı");
     panel::kapat::<BaslaticiIcerik>(&b.s.p); b.s.durul(); b.s.zaman_ileri(121_000.0);
-    let kalan = say(); assert!(kalan <= ilk && kalan >= 8, "{kalan} {ilk}"); assert!(b.v(|v| v.simgeler.contains_key(PAINT) && v.istenen.len() == kalan));
+    let kalan = say(); assert!(kalan <= ilk && kalan >= 8, "{kalan} {ilk}"); assert_eq!(b.v(|v| (v.simgeler.contains_key(PAINT), v.istenen.iter().filter(|y| !v.simgeler.contains_key(*y)).cloned().collect::<Vec<_>>())), (true, vec![]));
     ac_yine(); assert!(b.s.var("Paint")); gez(); assert_eq!(say(), hepsi);
 }
 /// Yavaş diskte ayarlar okunmadan yapılan değişiklik, dosyadaki kullanımı ve grupları ezmez.

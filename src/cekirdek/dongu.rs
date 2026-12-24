@@ -5,7 +5,7 @@
 use super::{ayar, pencere};
 use std::{
     cell::{Cell, RefCell}, collections::{HashMap, VecDeque}, panic::{AssertUnwindSafe, catch_unwind}, rc::Rc,
-    sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering::*}},
+    sync::{Arc, Condvar, Mutex, MutexGuard, atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering::*}},
     time::{Duration, Instant},
 };
 use windows::{
@@ -31,6 +31,8 @@ static UI_BEKLEYEN: AtomicBool = AtomicBool::new(false);
 /// Arayüzün o an ne yaptığı ve ne zamandır yaptığı (takılma gözcüsü okur). 0: boşta.
 static MESGUL_BAS: AtomicU64 = AtomicU64::new(0);
 static ETIKET: Mutex<String> = Mutex::new(String::new());
+/// İşlenen pencere iletisi; 0: kendi işimiz, adı `ETIKET`te.
+static ILETI: AtomicU32 = AtomicU32::new(0);
 static EKRAN_ACIK: AtomicBool = AtomicBool::new(true);
 static KILITLI: AtomicBool = AtomicBool::new(false);
 static KOPUK: AtomicBool = AtomicBool::new(false);
@@ -333,7 +335,7 @@ fn kare_dongusu() {
 
 // ---------- takılma gözcüsü
 /// Arayüz iş parçacığında uzun sürebilecek işin adı (takılma kaydına yazılır).
-pub fn etiket(s: &str) { let mut e = kilit(&ETIKET); e.clear(); e.push_str(s); }
+pub fn etiket(s: &str) { ILETI.store(0, Relaxed); let mut e = kilit(&ETIKET); e.clear(); e.push_str(s); }
 static UI_IZ: super::yigin::Iz = super::yigin::Iz::yeni();
 static GOZCU_UYKU: Mutex<bool> = Mutex::new(false);
 static GOZCU_UYUYOR: AtomicBool = AtomicBool::new(false);
@@ -352,7 +354,7 @@ fn gozcu() {
         let b = MESGUL_BAS.load(SeqCst);
         std::thread::sleep(Duration::from_millis(260));
         if b == 0 || MESGUL_BAS.load(SeqCst) != b || ms().saturating_sub(b) > 5_000 { continue } // 5 sn'lik sıçrama: bilgisayar uyumuş
-        let e = kilit(&ETIKET).clone();
+        let e = match ILETI.load(Relaxed) { 0 => kilit(&ETIKET).clone(), m => format!("ileti {m:04X}") };
         ayar::kaydet_satir("takilma.txt", &format!("başladı: {e}"));
         // nerede beklediği: hemen, sürüyorsa 2 saniye sonra bir kez daha (uzun donmada ikisi aynı yeri gösterir)
         let mut n = 0;
@@ -360,16 +362,25 @@ fn gozcu() {
         ayar::kaydet_satir("takilma.txt", &format!("bitti: {} ms: {e}", ms() - b));
     }
 }
-struct Mesgul(bool);
+pub(super) struct Mesgul(bool);
+fn mesgul_ol() { MESGUL_BAS.store((gecen() * 1e3) as u64 | 1, SeqCst) }
 fn mesgul() -> Mesgul {
     let ilk = MESGUL_BAS.load(Relaxed) == 0;
-    if ilk { MESGUL_BAS.store((gecen() * 1e3) as u64 | 1, SeqCst); if GOZCU_UYUYOR.load(SeqCst) { *kilit(&GOZCU_UYKU) = true; GOZCU_ZIL.notify_one() } }
+    if ilk { mesgul_ol(); if GOZCU_UYUYOR.load(SeqCst) { *kilit(&GOZCU_UYKU) = true; GOZCU_ZIL.notify_one() } }
     Mesgul(ilk)
 }
 impl Drop for Mesgul { fn drop(&mut self) { if self.0 { MESGUL_BAS.store(0, SeqCst) } } }
+/// Pencere yordamı da gözlenir: ekran okuyucunun sorusu, etkinleşme, Windows'un gönderdiği her ileti arayüzü bizim işlerimiz kadar durdurabilir.
+/// Dışarıda kalanlar: kendi döngüsünü çalıştıranlar (taşıma, boyutlama, sistem menüsü; kullanıcı bırakana kadar sürer) ve `isle_kapi`nin gözledikleri.
+pub(super) fn ileti_gozle(m: u32) -> Option<Mesgul> {
+    if matches!(m, WM_ISLE | WM_KARE | WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK | WM_NCRBUTTONDOWN | WM_NCRBUTTONUP | WM_SYSCOMMAND | WM_SYSKEYDOWN | WM_SYSCHAR) { return None }
+    let g = mesgul();
+    if g.0 { ILETI.store(m, Relaxed) }
+    Some(g)
+}
 
 // ---------- döngü
-extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { catch_unwind(AssertUnwindSafe(|| islem_ic(h, m, w, l))).unwrap_or(LRESULT(0)) }
+extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { let _g = ileti_gozle(m); catch_unwind(AssertUnwindSafe(|| islem_ic(h, m, w, l))).unwrap_or(LRESULT(0)) }
 fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     static CUBUK: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     static KIM: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
@@ -429,7 +440,7 @@ pub(super) fn kullanici_burada() {
 /// Uykudan, kilitten ya da başka kullanıcıdan dönüldü: çizim aygıtı sessizce ölmüş olabilir (kurmak 5-9 ms), kısayollar düşmüş olabilir.
 fn donus() { birazdan(|| { pencere::aygit_yenile(); kisayol_tazele(); sistem_yay(SistemOlay::Uyandi) }) }
 /// Bekleyen işleri çalıştırır, kirlenen pencereleri çizer. İç içe girmez.
-pub(super) fn isle() { isle_kapi(true) }
+pub fn isle() { isle_kapi(true) }
 /// Kendi döngümüzde ileti dağıtımı. Gönderilen iletiler girdinin önüne geçer: kare ve iş iletisinden önce bekleyen tıklama alınır.
 /// Başkasının kipli döngüsünde (pencere taşıma, sürükle-bırak) yapılmaz, onun fare iletileri çalınmış olurdu.
 unsafe fn dagit(m: &MSG) { unsafe {
@@ -457,8 +468,8 @@ fn isle_kapi(kapi: bool) {
         pencere::kirlileri_ciz(kapi);
     }
     drop(bitti);
-    // kipli işler (sürükle-bırak…) burada: kendi döngüleri isle()'yi yeniden çağırabilir
-    while let Some(f) = KIPLI.with(|k| k.borrow_mut().pop_front()) { korumali("kipli iş", f); }
+    // kipli işler (sürükle-bırak…) burada: kendi döngüleri isle()'yi yeniden çağırabilir; kullanıcı bırakana kadar sürer, takılma sayılmaz
+    while let Some(f) = KIPLI.with(|k| k.borrow_mut().pop_front()) { MESGUL_BAS.store(0, SeqCst); korumali("kipli iş", f); }
     if kaldi || pencere::olay_var() || !kilit(&UI_KUYRUK).is_empty() || YEREL.with(|k| !k.borrow().is_empty()) { uyandir() }
 }
 
@@ -497,6 +508,7 @@ pub fn baslat() {
         }
     }
     if !sinama {
+        etiket("açılış"); mesgul_ol(); // döngü başlayana kadar
         ac("kare", 1 << 18, false, kare_dongusu);
         ac("gozcu", 1 << 18, false, gozcu);
         sonra(2000, || is(super::aygit::yazi_isit)); // ilk kare ekrana çıktıktan sonra
@@ -509,6 +521,7 @@ fn oturum_kaydi(kalan: u32) { if unsafe { WTSRegisterSessionNotification(ana(), 
 
 /// Program kapanana kadar iletileri işler.
 pub fn calistir() {
+    MESGUL_BAS.store(0, SeqCst); // açılış bitti
     unsafe {
         let mut m = MSG::default();
         let (mut say, mut bas, mut yazildi) = (0, Instant::now(), false);
@@ -540,6 +553,7 @@ pub fn bitir(kod: u32) -> ! { use std::io::Write; ayar::kayit_bosalt(); let _ = 
 /// Sınama: arka plan işleri bitene ya da süre dolana kadar döngüyü elle yürütür.
 pub fn pompala(ms: u64) {
     let b = Instant::now();
+    MESGUL_BAS.store(0, SeqCst);
     loop {
         isle();
         // yavaş bilgisayarda kuyruk hiç boşalmayabilir

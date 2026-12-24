@@ -731,7 +731,7 @@ fn imlec_kur(i: Imlec) {
     unsafe { if let Ok(c) = LoadCursorW(None, a) { SetCursor(Some(c)); } }
 }
 
-extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { catch_unwind(AssertUnwindSafe(|| islem_ic(h, m, w, l))).unwrap_or(LRESULT(0)) }
+extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { let _g = dongu::ileti_gozle(m); catch_unwind(AssertUnwindSafe(|| islem_ic(h, m, w, l))).unwrap_or(LRESULT(0)) }
 /// AltGr, Windows'ta Ctrl+Alt görünür. Bu ikili bir karakter üretiyorsa (Türkçe Q: @ € ₺ { [ ] } \\ |) kısayol değil yazıdır.
 fn altgr_yazi(tus: u16, tarama: u32) -> bool {
     unsafe {

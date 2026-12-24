@@ -831,7 +831,7 @@ pub mod sinama {
         let x = k.x + 20.0 + (uz - 40.0) * gok::simdi().yol;
         s.bas(Dugme::Sol, x, k.y - 1.0);
         s.fare(x + 40.0, k.y); s.fare(x + 200.0, k.y);
-        let t = gok::yerel(gok::unix()); assert!(t.4 > 12, "öğleden sonra olmalı: {t:?}");
+        assert!(gok::kayma() > 1800, "sağa çekince saat ilerler: {}", gok::kayma());
         s.birak(Dugme::Sol, x + 200.0, k.y);
         for _ in 0..200 { s.zaman_ileri(16.0) }
         assert_eq!(gok::kayma(), 0, "bırakınca şimdiye döner");

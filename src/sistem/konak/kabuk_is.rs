@@ -203,7 +203,7 @@ mod sinama {
         for (a, b) in [("&Aç\tEnter", "Aç"), ("Sıkıştı&r", "Sıkıştır"), ("Ar && Ge", "Ar & Ge"), ("送る(&N)", "送る"), ("  &7-Zip ", "7-Zip"), ("a(b)", "a(b)"), ("son&", "son"), ("\tx", "")] { assert_eq!(temiz_ad(a), b, "{a}") }
         assert_eq!(govde(r"C:\a.b\not.pad.exe"), "not.pad"); assert_eq!(govde(r"C:\a\.git"), ".git"); assert_eq!(govde(""), "");
         assert!(diskte(r"C:\x")); assert!(!diskte("https://x")); assert!(!diskte(r"\\s\p"));
-        assert!(ansi(r"C:\Kullanıcı").is_some());
+        assert!(ansi(r"C:\Klasör").is_some() && ansi(r"C:\送る").is_none()); // "ö" 1252'de de 1254'te de var
     }
     #[test] fn ayraclar() {
         let k = |s: &str| derle(s.chars().map(|c| MenuOge { ad: c.to_string(), ayrac: c == '-', ..Default::default() }).collect()).iter().map(|o| o.ad.clone()).collect::<String>();
@@ -213,6 +213,9 @@ mod sinama {
         let mut l = ["Zil", "çizim", "Şef", "ırmak", "İncir", "Cam", "Dal", "ığdır", "Izgara", "sel"].to_vec(); l.sort_by(|a, b| sirala(a, b));
         let y = |a: &str| l.iter().position(|x| *x == a).unwrap();
         assert!(sirala("Izgara", "ızgara").is_ne() && sirala("a", "a").is_eq()); // büyük-küçük farkı bile kararlı sıra verir
-        assert!(y("Cam") < y("çizim") && y("çizim") < y("Dal") && y("sel") < y("Şef") && y("Şef") < y("Zil"));
+        assert!(y("Cam") < y("çizim") && y("çizim") < y("Dal") && y("Şef") < y("Zil"));
+        // "ş", "s"den ayrı harf yalnız Türkçe sıralamada
+        let mut b = [0u16; 85]; let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut b) } as usize;
+        if String::from_utf16_lossy(&b[..n]).starts_with("tr") { assert!(y("sel") < y("Şef")) }
     }
 }
