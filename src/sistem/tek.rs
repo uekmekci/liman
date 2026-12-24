@@ -137,6 +137,7 @@ pub fn dinle(kanal: &str, f: impl Fn(Vec<String>) + Send + Sync + 'static) {
         }
     }); });
 }
+fn bizden(pid: u32) -> bool { let s = sid(); !s.is_empty() && surec(pid, PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(|p| sahibi(p.0) == s) }
 /// Çalışan sürece komut verir; öne gelme hakkını da devreder. Yanıt veren yoksa false. En çok ~400 ms sürer.
 pub fn gonder_esz(kanal: &str, komut: &[String]) -> bool {
     let (ad, son) = (boru_adi(kanal), Instant::now() + SINIR);
@@ -150,8 +151,9 @@ pub fn gonder_esz(kanal: &str, komut: &[String]) -> bool {
         }
     };
     let (h, mut p, mut y) = (boru.0, 0, [0u8; 1]);
-    // borunun adını başka bir program kapmış olabilir: yol ve öne gelme hakkı yalnız kendi exe'mize verilir
-    if unsafe { GetNamedPipeServerProcessId(h, &mut p) }.is_err() || !exe(p).eq_ignore_ascii_case(&exe(std::process::id())) { return false }
+    // borunun adını başka bir kullanıcı kapmış olabilir: yol ve öne gelme hakkı ona verilmez. Exe yolu sorulmaz: güncellemede başka klasördeki
+    // yeni sürüm, çalışan eskisinden yerini ister
+    if unsafe { GetNamedPipeServerProcessId(h, &mut p) }.is_err() || !bizden(p) { return false }
     unsafe { let _ = AllowSetForegroundWindow(p); }
     yaz_tam(h, &paketle(komut), son).and_then(|_| oku_tam(h, &mut y, son)).is_some() && y[0] == 1
 }
@@ -170,6 +172,13 @@ mod sinama {
         assert!(!var_mi(&k)); assert!(ilk_mi(&k)); assert!(ilk_mi(&k), "aynı süreç kendini engellemez"); assert!(var_mi(&k));
         let h = Tutamac(unsafe { CreateMutexW(None, false, &kilit_adi(&format!("{k}b"))) }.unwrap()); // "başka süreç"
         assert!(!ilk_mi(&format!("{k}b"))); drop(h); assert!(ilk_mi(&format!("{k}b")));
+    }
+    #[test] fn sunucunun_sahibi() {
+        // aynı kullanıcının başka klasördeki kopyası bizdendir (güncelleme); sistemin süreci değildir
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("cmd.exe").args(["/c", "pause"]).creation_flags(CREATE_NO_WINDOW.0).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let (baska, y) = (exe(c.id()) != exe(std::process::id()), bizden(c.id())); let _ = c.kill(); let _ = c.wait();
+        assert!(baska && y && bizden(std::process::id())); assert!(!bizden(4) && !bizden(0));
     }
     #[test] fn boru() {
         sinama_baslat();

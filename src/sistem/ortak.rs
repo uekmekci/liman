@@ -59,10 +59,12 @@ pub fn asil(kopya: HWND) -> Option<HWND> { static F: OnceLock<Option<Esle>> = On
 /// Donmuş pencerenin ekrandaki kopyası.
 pub fn hayaleti(h: HWND) -> Option<HWND> { static F: OnceLock<Option<Esle>> = OnceLock::new(); F.get_or_init(|| user32(s!("GhostWindowFromHungWindow"))).map(|f| unsafe { f(h) }).filter(|h| !h.is_invalid()) }
 /// Oturum açmış kullanıcının güvenlik numarası (S-1-5-…).
-pub fn sid() -> String {
+pub fn sid() -> String { sahibi(unsafe { GetCurrentProcess() }) }
+/// Sürecin kullanıcısı; okunamazsa boş.
+pub fn sahibi(surec: HANDLE) -> String {
     unsafe {
         let mut t = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut t).is_err() { return String::new() }
+        if OpenProcessToken(surec, TOKEN_QUERY, &mut t).is_err() { return String::new() }
         let t = Tutamac(t);
         let (mut b, mut n) = ([0u64; 32], 0); // TOKEN_USER işaretçi hizası ister
         if GetTokenInformation(t.0, TokenUser, Some(b.as_mut_ptr() as _), size_of_val(&b) as u32, &mut n).is_err() { return String::new() }
@@ -84,6 +86,7 @@ mod sinama {
         assert!(baslangic(p) > 0 && baslangic(0) == 0 && exe(0).is_empty());
         let m = unsafe { GetDesktopWindow() }; assert!(asil(m).is_none() && hayaleti(m).is_none() && asil(HWND::default()).is_none(), "donmamış pencerenin kopyası yok");
         assert!(user32(s!("HungWindowFromGhostWindow")).is_some() && user32(s!("GhostWindowFromHungWindow")).is_some());
+        assert_eq!(sahibi(surec(p, PROCESS_QUERY_LIMITED_INFORMATION).unwrap().0), sid());
         assert!(sid().starts_with("S-1-"));
         assert_eq!((dosya_adi(r"C:\a\b.exe"), dosya_adi("b.exe"), yazi(&[65, 66, 0, 67]).as_str()), ("b.exe", "b.exe", "AB"));
     }
