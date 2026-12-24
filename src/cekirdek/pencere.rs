@@ -40,14 +40,14 @@ impl Ayar {
 pub enum Olay {
     FareGit { x: f32, y: f32 }, FareCikti,
     Bas { d: Dugme, x: f32, y: f32, adet: u8 }, Birak { d: Dugme, x: f32, y: f32 },
-    Teker { x: f32, y: f32, dikey: f32, yatay: f32, ctrl: bool, shift: bool },
+    Teker { x: f32, y: f32, dikey: f32, yatay: f32, ctrl: bool },
     /// Sanal tuş kodu. Metin kutusu odaktayken yazıya ait tuşlar buraya gelmez.
     Tus { tus: u16, ctrl: bool, shift: bool, alt: bool, tekrar: bool }, TusBirak { tus: u16 },
     Yazi(char),
     Odak(bool), Etkin(bool), Boyut, Tasindi, Kapat, Zaman(u32),
     Sistem(SistemOlay),
     /// `dinle` ile istenen ham ileti.
-    Ileti { m: u32, w: usize, l: isize },
+    Ileti { m: u32 },
     /// Çekirdeğin kendi zamanlayıcısı (görünüme gelmez).
     IcZaman(usize),
 }
@@ -109,7 +109,6 @@ impl<V> Copy for Posta<V> {}
 impl<V: Gorunum> Posta<V> {
     /// `f`, arayüz iş parçacığında görünümle çalışır; ardından pencere yeniden çizilir.
     pub fn gonder(&self, f: impl FnOnce(&mut V, &Pencere) + Send + 'static) { let h = self.h; ui(move || { if let Some(p) = bul(h) { p.ile::<V, _>(f); p.yenile(); } }) }
-    pub fn pencere(&self) -> Option<Pencere> { bul(self.h) }
 }
 
 pub(super) fn bul(h: isize) -> Option<Pencere> { PENCERELER.with(|p| p.borrow().get(&h).cloned()) }
@@ -199,7 +198,7 @@ impl Pencere {
     }
 
     pub fn hwnd(&self) -> HWND { if self.0.kagit { HWND::default() } else { HWND(self.0.h as _) } }
-    pub fn tur(&self) -> Tur { self.0.tur }
+    #[cfg(test)] pub fn tur(&self) -> Tur { self.0.tur }
     /// Tekil numara (gerçek pencerede HWND).
     pub fn no(&self) -> isize { self.0.h }
     pub fn olcek(&self) -> f32 { self.0.olcek.get() }
@@ -293,9 +292,6 @@ impl Pencere {
     }
     pub fn baslik(&self, s: &str) { if !self.0.kagit { unsafe { let _ = SetWindowTextW(self.hwnd(), &HSTRING::from(s)); } } }
     pub fn one_getir(&self) { self.ekranda_yap(|p| unsafe { if IsIconic(p.hwnd()).as_bool() { let _ = ShowWindow(p.hwnd(), SW_RESTORE); } let _ = SetForegroundWindow(p.hwnd()); }) }
-    pub fn uste_al(&self) { self.sirala(HWND_TOPMOST) }
-    pub fn alta(&self) { self.sirala(HWND_BOTTOM) }
-    fn sirala(&self, s: HWND) { if !self.0.kagit { unsafe { let _ = SetWindowPos(self.hwnd(), Some(s), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } } }
 
     /// Yer ve boyut (piksel; boyut içerik boyutudur). Ekrandaki pencerenin boyutu, yeni boyutun karesi ekrana verilince değişir.
     pub fn yerlestir(&self, x: i32, y: i32, w: i32, h: i32) {
@@ -482,7 +478,7 @@ impl Pencere {
     }
 
     /// Son çizilen karenin pikselleri (yalnız sınama kipinde).
-    pub fn goruntu(&self) -> Option<Resim> {
+    #[cfg(test)] pub fn goruntu(&self) -> Option<Resim> {
         self.ciz_kare();
         let (w, h, mut v) = cizici::oku(self.0.h)?;
         // Windows bölge dışını göstermez: sınama görüntüsü de göstermesin
@@ -713,7 +709,7 @@ pub(super) fn kuyruga(h: isize, o: Olay) {
 }
 
 fn imlec_kur(i: Imlec) {
-    let a = match i { Imlec::Ok => IDC_ARROW, Imlec::El => IDC_ARROW, Imlec::Yazi => IDC_IBEAM, Imlec::YatayBoyut => IDC_SIZEWE, Imlec::DikeyBoyut => IDC_SIZENS, Imlec::CaprazBoyut => IDC_SIZENWSE, Imlec::CaprazBoyut2 => IDC_SIZENESW, Imlec::Arti => IDC_CROSS, Imlec::Tasi => IDC_SIZEALL, Imlec::Bekle => IDC_APPSTARTING, Imlec::Yasak => IDC_NO };
+    let a = match i { Imlec::Ok => IDC_ARROW, Imlec::El => IDC_ARROW, Imlec::Yazi => IDC_IBEAM, Imlec::YatayBoyut => IDC_SIZEWE, Imlec::DikeyBoyut => IDC_SIZENS, Imlec::CaprazBoyut => IDC_SIZENWSE, Imlec::CaprazBoyut2 => IDC_SIZENESW, Imlec::Arti => IDC_CROSS, Imlec::Tasi => IDC_SIZEALL };
     unsafe { if let Ok(c) = LoadCursorW(None, a) { SetCursor(Some(c)); } }
 }
 
@@ -742,7 +738,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let normal = i.tur == Tur::Normal;
     let birakma_yok = || !OLAYLAR.with(|q| q.borrow().iter().any(|(k, o)| *k == id && matches!(o, Olay::Birak { .. })));
     if matches!(m, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_KEYDOWN) { dongu::kullanici_burada() }
-    if i.dinlenen.borrow().contains(&m) { at(Olay::Ileti { m, w: w.0, l: l.0 }) }
+    if i.dinlenen.borrow().contains(&m) { at(Olay::Ileti { m }) }
     unsafe {
         match m {
             WM_MOUSEMOVE => {
@@ -773,7 +769,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 // bırakma sıraya girdikten SONRA: yoksa buradan doğan WM_CAPTURECHANGED basmayı iptal eder, tıklama kaybolur
                 let _ = ReleaseCapture();
             }
-            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => { let (x, y) = ekrandan(l); let d = ((w.0 >> 16) & 0xFFFF) as i16 as f32 / 120.0; at(Olay::Teker { x, y, dikey: if m == WM_MOUSEWHEEL { d } else { 0.0 }, yatay: if m == WM_MOUSEHWHEEL { d } else { 0.0 }, ctrl: tus(VK_CONTROL), shift: tus(VK_SHIFT) }) }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => { let (x, y) = ekrandan(l); let d = ((w.0 >> 16) & 0xFFFF) as i16 as f32 / 120.0; at(Olay::Teker { x, y, dikey: if m == WM_MOUSEWHEEL { d } else { 0.0 }, yatay: if m == WM_MOUSEHWHEEL { d } else { 0.0 }, ctrl: tus(VK_CONTROL) }) }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
                 let v = VIRTUAL_KEY(w.0 as u16);
                 let alt = m == WM_SYSKEYDOWN && (l.0 >> 29) & 1 == 1;

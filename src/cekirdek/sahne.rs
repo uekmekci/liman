@@ -29,7 +29,7 @@ impl Sahne {
     pub fn sag_tikla_yer(&self, x: f32, y: f32) { self.bas(Dugme::Sag, x, y); self.birak(Dugme::Sag, x, y) }
     pub fn cift_tikla_yer(&self, x: f32, y: f32) { self.tikla_yer(x, y); self.olay(Olay::Bas { d: Dugme::Sol, x, y, adet: 2 }); self.birak(Dugme::Sol, x, y) }
     pub fn surukle(&self, a: (f32, f32), b: (f32, f32)) { self.bas(Dugme::Sol, a.0, a.1); for i in 1..=8 { let t = i as f32 / 8.0; self.olay(Olay::FareGit { x: a.0 + (b.0 - a.0) * t, y: a.1 + (b.1 - a.1) * t }) } self.birak(Dugme::Sol, b.0, b.1) }
-    pub fn tekerle(&self, x: f32, y: f32, d: f32) { self.olay(Olay::Teker { x, y, dikey: d, yatay: 0.0, ctrl: false, shift: false }); self.durul() }
+    pub fn tekerle(&self, x: f32, y: f32, d: f32) { self.olay(Olay::Teker { x, y, dikey: d, yatay: 0.0, ctrl: false }); self.durul() }
     /// Adı verilen öğenin yeri (tam ad; yoksa içinde geçen).
     pub fn bul(&self, ad: &str) -> Option<Kutu> { self.p.girdi(|g| { let l = &g.bolgeler; l.iter().rev().find(|b| b.ad == ad).or_else(|| l.iter().rev().find(|b| b.ad.contains(ad))).map(|b| b.kutu) }).flatten() }
     pub fn adlar(&self) -> Vec<String> { self.p.girdi(|g| g.bolgeler.iter().filter(|b| !b.ad.is_empty()).map(|b| b.ad.clone()).collect()).unwrap_or_default() }

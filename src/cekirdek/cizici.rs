@@ -43,7 +43,7 @@ enum Gorev {
     Sifirla,
     Denetle,
     Dene(SyncSender<Result<()>>),
-    Oku(isize, SyncSender<Option<(u32, u32, Vec<u8>)>>),
+    #[cfg(test)] Oku(isize, SyncSender<Option<(u32, u32, Vec<u8>)>>),
     Resme { v: Vec<u8>, w: u32, h: u32, kok: (f32, f32), l: Vec<Komut>, yanit: SyncSender<Result<Vec<u8>>> },
 }
 
@@ -81,7 +81,7 @@ pub(super) fn dene() -> Result<()> {
 }
 pub(super) fn isit() { gonder(Gorev::Dene(mpsc::sync_channel(1).0)) }
 /// Sınama kâğıdının pikselleri (önçarpılmış BGRA).
-pub(super) fn oku(h: isize) -> Option<(u32, u32, Vec<u8>)> {
+#[cfg(test)] pub(super) fn oku(h: isize) -> Option<(u32, u32, Vec<u8>)> {
     let (g, a) = mpsc::sync_channel(1);
     gonder(Gorev::Oku(h, g));
     a.recv().ok()?
@@ -277,7 +277,7 @@ impl Cizici {
             Gorev::Sifirla => self.sifirla(),
             Gorev::Denetle => if self.ay.as_ref().is_some_and(|ay| !gecerli(ay)) { self.sifirla() },
             Gorev::Dene(y) => { let _ = y.send(self.aygit()); }
-            Gorev::Oku(h, y) => {
+            #[cfg(test)] Gorev::Oku(h, y) => {
                 let oku = || { let (ay, yz) = (self.ay.as_ref()?, self.yuzey.get(&h)?); let (w, hh) = (yz.w as u32, yz.h as u32); let mut v = vec![0u8; (w * hh * 4) as usize]; unsafe { geri_oku(&ay.g, yz.bit.as_ref()?, w, hh, &mut v, 0, w as usize * 4) }.ok()?; Some((w, hh, v)) };
                 let _ = y.send(oku());
             }

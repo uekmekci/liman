@@ -54,8 +54,6 @@ impl<V: Gorunum> Menu<V> {
     pub fn etkin(mut self, e: bool) -> Self { if let Some(o) = self.l.last_mut() { o.etkin = e } self }
     /// Son eklenen öğe geri alınamaz bir iş yapar: kırmızı.
     pub fn tehlikeli(mut self) -> Self { if let Some(o) = self.l.last_mut() { o.tehlike = true } self }
-    pub fn bos(&self) -> bool { self.l.is_empty() }
-    pub fn birlestir(mut self, o: Menu<V>) -> Self { self.l.extend(o.l); self }
 
     /// Fare imlecinin yerinde açar; Menü tuşuyla istendiyse odaktaki öğenin altında.
     pub fn ac_farede(self, p: &Pencere) {

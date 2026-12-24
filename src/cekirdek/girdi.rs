@@ -4,7 +4,7 @@ use super::{kaydir::Kaydirma, metin::MetinDurum, tur::*};
 use std::{any::Any, collections::HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Imlec { Ok, El, Yazi, YatayBoyut, DikeyBoyut, /** ↖↘ */ CaprazBoyut, /** ↗↙ */ CaprazBoyut2, Arti, Tasi, Bekle, Yasak }
+pub enum Imlec { Ok, El, Yazi, YatayBoyut, DikeyBoyut, /** ↖↘ */ CaprazBoyut, /** ↗↙ */ CaprazBoyut2, Arti, Tasi }
 
 /// Ekran okuyucu için öğe türü.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,8 +29,8 @@ pub struct Etki {
     pub surukle: Option<(f32, f32)>,
     /// Sürükleme bu karede bu bölgede bitti.
     pub birakti: bool,
-    /// Klavye odağı burada (ve klavyeyle gelinmişse odak halkası çizilmeli).
-    pub odak: bool, pub halka: bool,
+    /// Klavye odağı burada ve klavyeyle gelindi: odak halkası çizilmeli.
+    pub halka: bool,
     /// Basılan / tıklanan yer (yerel).
     pub yer: (f32, f32),
 }
@@ -112,7 +112,7 @@ impl Girdi {
             tik: self.tik == id, cift: self.cift == id, sag: self.sag == id, orta: self.orta == id, basti: self.basti == id,
             surukle: (self.suruklenir && self.basili == id).then(|| su.map(|s| (s.0 - bas.0, s.1 - bas.1))).flatten(),
             birakti: self.birakti == id,
-            odak, halka: odak && self.klavyeyle,
+            halka: odak && self.klavyeyle,
             yer: bas,
         }
     }
@@ -216,7 +216,6 @@ impl Girdi {
     }
     /// Yayı verilen değerden başlatır (açılış canlandırması).
     pub fn yay_kur(&mut self, id: u64, deger: f32) { let kare = self.kare; self.yaylar.insert(id, Yay { deger, hiz: 0.0, son: kare }); }
-    pub fn yay_it(&mut self, id: u64, hiz: f32) { let kare = self.kare; let y = self.yaylar.entry(id).or_insert(Yay { deger: 0.0, hiz: 0.0, son: kare }); y.hiz += hiz; }
 
     /// Bileşene özel kalıcı durum (kimlik başına).
     pub fn hafiza<T: Default + 'static>(&mut self, id: u64) -> &mut T {

@@ -11,8 +11,6 @@ fn cozucu(w: &IWICImagingFactory, b: &[u8]) -> Result<IWICBitmapDecoder> {
     let k = match b { [0x89, b'P', b'N', b'G', ..] => GUID_ContainerFormatPng, [0xFF, 0xD8, 0xFF, ..] => GUID_ContainerFormatJpeg, [b'G', b'I', b'F', b'8', ..] => GUID_ContainerFormatGif, [b'B', b'M', ..] => GUID_ContainerFormatBmp, [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] => GUID_ContainerFormatTiff, [0, 0, 1, 0, ..] => GUID_ContainerFormatIco, _ => return Err(windows::Win32::Foundation::WINCODEC_ERR_COMPONENTNOTFOUND.into()) };
     unsafe { w.CreateDecoder(&k, &GUID_VendorMicrosoftBuiltIn) }
 }
-/// Çözülebilen biçim mi (yalnız ilk baytlara bakar)?
-pub fn taninir(b: &[u8]) -> bool { matches!(b, [0x89, b'P', b'N', b'G', ..] | [0xFF, 0xD8, 0xFF, ..] | [b'G', b'I', b'F', b'8', ..] | [b'B', b'M', ..] | [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] | [0, 0, 1, 0, ..]) }
 /// 64 megapikselden büyüğü çözülmez: yarıda kesilemeyen bir iş olurdu.
 const EN_COK_PIKSEL: u64 = 64_000_000;
 
@@ -107,7 +105,7 @@ pub fn png(r: &Resim) -> Result<Vec<u8>> {
         Ok(v)
     }
 }
-pub fn png_yaz(r: &Resim, yol: &Path) -> std::io::Result<()> { let v = png(r).map_err(|h| std::io::Error::other(h.message()))?; std::fs::write(yol, v) }
+#[cfg(test)] pub fn png_yaz(r: &Resim, yol: &Path) -> std::io::Result<()> { let v = png(r).map_err(|h| std::io::Error::other(h.message()))?; std::fs::write(yol, v) }
 #[allow(unused)] const _: i32 = DXGI_FORMAT_B8G8R8A8_UNORM.0;
 #[cfg(test)]
 mod sinama {

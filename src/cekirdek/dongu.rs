@@ -57,7 +57,7 @@ static BASLANGIC: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 fn gecen() -> f64 { BASLANGIC.get_or_init(Instant::now).elapsed().as_secs_f64() }
 /// Süreç başından beri saniye (sınamada sanal olarak ileri alınabilir).
 pub fn zaman() -> f64 { gecen() + SANAL_MS.get() / 1000.0 }
-pub fn zaman_ileri(ms: f64) { SANAL_MS.set(SANAL_MS.get() + ms) }
+#[cfg(test)] pub fn zaman_ileri(ms: f64) { SANAL_MS.set(SANAL_MS.get() + ms) }
 
 /// Ekran açık mı (bu oturumunki, uzak masaüstünde de)? Kapalıyken hiçbir şey çizilmez.
 pub fn ekran_acik() -> bool { EKRAN_ACIK.load(Relaxed) }
@@ -73,8 +73,6 @@ pub fn ui(f: impl FnOnce() + Send + 'static) {
     uyandir();
 }
 fn ana() -> HWND { HWND(UI_PENCERE.load(Acquire) as _) }
-/// Yayın iletilerini alan gizli üst düzey penceremiz (kayıt isteyen Windows işlevleri için).
-pub fn ana_pencere() -> HWND { ana() }
 pub(super) fn uyandir() {
     if UI_PENCERE.load(Acquire) != 0 && !UI_BEKLEYEN.swap(true, AcqRel) && unsafe { PostMessageW(Some(ana()), WM_ISLE, WPARAM(0), LPARAM(0)) }.is_err() { UI_BEKLEYEN.store(false, Release) }
 }

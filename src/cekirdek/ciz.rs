@@ -8,10 +8,10 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 /// Yazı stili. Kurucular zincirlenir: `yz(13.0).kalin(600).renk(r).orta()`.
 #[derive(Clone, Copy, Debug)]
-pub struct Yz { pub boyut: f32, pub kalinlik: u16, pub aile: Aile, pub renk: Renk, pub yatay: Hiza, pub dikey: Hiza, pub sarma: bool, pub satir: f32, pub aralik: f32, pub esit: bool, pub italik: bool }
+pub struct Yz { pub boyut: f32, pub kalinlik: u16, pub aile: Aile, pub renk: Renk, pub yatay: Hiza, pub dikey: Hiza, pub sarma: bool, pub satir: f32, pub esit: bool, pub italik: bool }
 
 /// Gövde yazısı; dikey ortalı, sola dayalı, sığmazsa "…" ile kesilir.
-pub const fn yz(boyut: f32) -> Yz { Yz { boyut, kalinlik: 400, aile: Aile::Govde, renk: Renk::BEYAZ, yatay: Hiza::Bas, dikey: Hiza::Orta, sarma: false, satir: 0.0, aralik: 0.0, esit: false, italik: false } }
+pub const fn yz(boyut: f32) -> Yz { Yz { boyut, kalinlik: 400, aile: Aile::Govde, renk: Renk::BEYAZ, yatay: Hiza::Bas, dikey: Hiza::Orta, sarma: false, satir: 0.0, esit: false, italik: false } }
 
 impl Yz {
     pub const fn kalin(self, k: u16) -> Yz { Yz { kalinlik: k, ..self } }
@@ -24,8 +24,6 @@ impl Yz {
     pub const fn altta(self) -> Yz { Yz { dikey: Hiza::Son, ..self } }
     /// Çok satırlı; satır yüksekliği DIP (0: yazı tipinin doğal yüksekliği).
     pub const fn sar(self, satir: f32) -> Yz { Yz { sarma: true, satir, ..self } }
-    /// Harf aralığı (DIP).
-    pub const fn aralik(self, a: f32) -> Yz { Yz { aralik: a, ..self } }
     /// Eşit genişlikte rakamlar (saat, tablo).
     pub const fn esit(self) -> Yz { Yz { esit: true, ..self } }
 }
@@ -122,7 +120,7 @@ pub(super) fn onbellek_kare() {
 fn yazi_duzeni(m: &str, s: &Yz, w: f32, h: f32) -> Option<(IDWriteTextLayout, f32, f32)> {
     let mut d = DefaultHasher::new();
     (m, s.kalinlik, s.aile, s.yatay, s.dikey, s.sarma, s.esit, s.italik).hash(&mut d);
-    [s.boyut, s.satir, s.aralik, w, h].map(f32::to_bits).hash(&mut d);
+    [s.boyut, s.satir, w, h].map(f32::to_bits).hash(&mut d);
     let anahtar = d.finish();
     ONBELLEK.with(|o| {
         let mut o = o.borrow_mut();
@@ -138,7 +136,6 @@ fn yazi_duzeni(m: &str, s: &Yz, w: f32, h: f32) -> Option<(IDWriteTextLayout, f3
             let _ = l.SetWordWrapping(if s.sarma { DWRITE_WORD_WRAPPING_EMERGENCY_BREAK } else { DWRITE_WORD_WRAPPING_NO_WRAP });
             if s.satir > 0.0 { let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, s.satir, s.satir * 0.78); }
             let uz = DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 };
-            if s.aralik != 0.0 { if let Ok(l1) = l.cast::<IDWriteTextLayout1>() { let _ = l1.SetCharacterSpacing(0.0, s.aralik, 0.0, uz); } }
             if s.esit { if let Ok(t) = f.dw.CreateTypography() { let _ = t.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 }); let _ = l.SetTypography(&t, uz); } }
             let mut mt = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut mt);
