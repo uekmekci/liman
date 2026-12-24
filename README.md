@@ -60,10 +60,9 @@ The interface is in Turkish. Everything can be reached with the keyboard and has
 ## Install
 
 1. [Download WinBarDesktop.exe](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe) and put it in a folder where it can stay; settings are kept next to it.
-2. Run it. It hides the Windows taskbar and asks whether that is fine; if you do not answer, the taskbar comes back.
-3. To start it with Windows: right-click the bar → Ayarlar → Sistem → **Windows ile başlat**.
+2. Run it. It hides the Windows taskbar and asks whether that is fine; if you do not answer, the taskbar comes back. If you choose "Böyle kalsın" (keep it), the program also starts with Windows from then on (turn it off in Ayarlar → Sistem → **Windows ile başlat**).
 
-**Coming from 2.x:** put the new exe in place of the old one, in the same folder. Settings, pinned apps, folders and groups are kept.
+**Coming from 2.x:** run the new exe while the old version is running. It offers to close it and takes over your settings, pinned apps, folders and groups, even from another folder.
 
 The exe is not code-signed yet, so Windows may show a warning at the first start. The SHA-256 of each version is on its [release page](../../releases), and you can build the program yourself.
 
@@ -82,7 +81,7 @@ The program is `target\release\WinBarDesktop.exe`. [MIMARI.md](MIMARI.md) (in Tu
 
 ## Privacy
 
-No account, no telemetry, no update check. The only network use of its own is the weather: [Open-Meteo](https://open-meteo.com) gets your approximate location (rounded to about 1 km) or the city you typed, and BigDataCloud turns the location into a city name. To use a fixed city, enter it in Ayarlar → Hava.
+No account, no telemetry, no update check. The only network use of its own is the weather: [Open-Meteo](https://open-meteo.com) gets your approximate location (rounded to about 1 km) or the city you typed. BigDataCloud turns the location into a city name; if Windows location is off, it estimates the city from your internet address. To use a fixed city, enter it in Ayarlar → Hava.
 
 ## Author
 

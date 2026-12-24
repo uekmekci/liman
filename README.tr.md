@@ -60,10 +60,9 @@ Her şeye klavyeyle ulaşılır ve her öğenin ekran okuyucu için bir adı var
 ## Kurulum
 
 1. [WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe) ve kalıcı bir klasöre koy; ayarlar exe'nin yanında durur.
-2. Çalıştır. Windows görev çubuğunu gizler ve böyle kalsın mı diye sorar; yanıt vermezsen görev çubuğu geri gelir.
-3. Windows ile birlikte açılsın istersen: bara sağ tık → Ayarlar → Sistem → **Windows ile başlat**.
+2. Çalıştır. Windows görev çubuğunu gizler ve böyle kalsın mı diye sorar; yanıt vermezsen görev çubuğu geri gelir. "Böyle kalsın" dersen program bundan sonra Windows ile birlikte de açılır (Ayarlar → Sistem → **Windows ile başlat** ile kapatılır).
 
-**2.x'ten geçiş:** yeni exe'yi aynı klasörde eskisinin yerine koy. Ayarların, sabitlediklerin, klasörlerin ve grupların korunur.
+**2.x'ten geçiş:** eski sürüm açıkken yeni exe'yi çalıştır. Eskisini kapatmayı önerir; ayarların, sabitlediklerin, klasörlerin ve grupların başka klasörde olsa bile gelir.
 
 Exe henüz imzalı değil; Windows ilk açılışta uyarı gösterebilir. Her sürümün SHA-256 değeri [sürüm sayfasında](../../releases) yazar; istersen programı kendin de derleyebilirsin.
 
@@ -82,7 +81,7 @@ Program `target\release\WinBarDesktop.exe` olarak çıkar. [MIMARI.md](MIMARI.md
 
 ## Gizlilik
 
-Hesap, kullanım ölçümü ve güncelleme denetimi yok. Programın kendi ağ kullanımı yalnız hava durumudur: [Open-Meteo](https://open-meteo.com) yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) ya da yazdığın şehri alır, BigDataCloud konumu şehir adına çevirir. Sabit bir şehir kullanmak istersen Ayarlar → Hava bölümüne yaz.
+Hesap, kullanım ölçümü ve güncelleme denetimi yok. Programın kendi ağ kullanımı yalnız hava durumudur: [Open-Meteo](https://open-meteo.com) yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) ya da yazdığın şehri alır. BigDataCloud konumu şehir adına çevirir; Windows konumu kapalıysa bulunduğun şehri internet adresinden tahmin eder. Sabit bir şehir kullanmak istersen Ayarlar → Hava bölümüne yaz.
 
 ## Geliştirici
 

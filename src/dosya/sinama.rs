@@ -9,9 +9,8 @@ fn saatte(s: f64, duvar: u32) { gok::ani_sabitle(Some(G + ((s - 3.0) * 3600.0) a
 fn png(y: &Path, en: u32, boy: u32, f: impl Fn(f32, f32) -> Renk) { let mut v = Vec::with_capacity((en * boy * 4) as usize); for j in 0..boy { for i in 0..en { let r = f(i as f32 / en as f32, j as f32 / boy as f32); v.extend([r.b, r.g, r.r, 1.0].map(|x| (x.clamp(0.0, 1.0) * 255.0) as u8)) } } resim::png_yaz(&Resim::yeni(en, boy, v), y).unwrap() }
 /// Manzara: gök geçişi ve iki tepe.
 fn manzara(y: &Path, en: u32, boy: u32, tohum: f32) { png(y, en, boy, |x, y| { let g = Renk::oklch_den(0.45 + 0.35 * y, 0.10, 230.0 + tohum * 97.0).karis(Renk::h(0xFFC27A), (y - 0.45).clamp(0.0, 0.4)); let t = |y0: f32, k: f32| y > y0 + 0.06 * (x * (6.0 + tohum) + k).sin(); if t(0.80, 1.0) { Renk::h(0x18202C) } else if t(0.66, tohum * 3.0) { g.karis(Renk::h(0x18202C), 0.55) } else { g } }) }
-fn ornek() -> PathBuf {
-    sinama_baslat();
-    let k = klasor("gezgin");
+fn ornek() -> PathBuf { sinama_baslat(); let k = klasor("gezgin"); ornek_koy(&k); k }
+fn ornek_koy(k: &Path) {
     for a in ["Tatil 2026", "Faturalar", "Çizimler", "Müşteriler", "Arşiv"] { std::fs::create_dir(k.join(a)).unwrap() }
     for (a, n) in [("Teklif 2.docx", 48_230), ("Teklif 10.docx", 51_002), ("Bütçe.xlsx", 23_456), ("Sözleşme (imzalı).pdf", 1_204_331), ("Sunum.pptx", 8_430_112), ("notlar.txt", 0), ("arşiv 2025.zip", 73_400_320), ("kayıt.wav", 0)] { std::fs::File::create(k.join(a)).unwrap().set_len(n).unwrap() }
     std::fs::write(k.join("notlar.txt"), (1..60).map(|i| format!("{i}. satır: ışık, çizgi ve ufuk üstüne notlar\r\n")).collect::<String>()).unwrap();
@@ -19,8 +18,7 @@ fn ornek() -> PathBuf {
     manzara(&k.join("Kapadokya.png"), 1200, 800, 0.4); manzara(&k.join("Sahil.png"), 800, 1100, 1.7); manzara(&k.join("Yayla.png"), 1000, 560, 2.6);
     std::fs::write(k.join("Faturalar").join("Aralık.txt"), "x").unwrap();
     // tarihleri dağıt
-    for (i, d) in std::fs::read_dir(&k).unwrap().flatten().enumerate() { if d.path().is_file() { let _ = std::fs::File::options().write(true).open(d.path()).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs((G + 40_000 - i as i64 * 151_300) as u64)); } }
-    k
+    for (i, d) in std::fs::read_dir(k).unwrap().flatten().enumerate() { if d.path().is_file() { let _ = std::fs::File::options().write(true).open(d.path()).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs((G + 40_000 - i as i64 * 151_300) as u64)); } }
 }
 fn ac(l: &[String], en: f32, boy: f32) -> Sahne2 {
     sinama_baslat();
@@ -64,6 +62,16 @@ impl Sahne2 {
     s.foto("aksam");
     saatte(12.5, 0x9FB8CC); s.tikla("notlar.txt"); s.dur(150); s.bekle(); s.foto("gun-metin");
     s.tikla("Karo görünümü: küçük resimler (Ctrl+Shift+2)"); s.dur(300); s.foto("karo");
+}
+/// README görüntüsü: yolu temiz bir klasörde, iş bitince silinir.
+#[test] #[ignore] fn tanitim() {
+    sinama_baslat();
+    let k = PathBuf::from(std::env::var_os("WBD_TANITIM").expect("WBD_TANITIM=boş ve kısa bir klasör yolu")).join("Kıyı evi"); assert!(!k.exists()); std::fs::create_dir_all(&k).unwrap();
+    ornek_koy(&k); let y = yazi(&k);
+    saatte(17.2, 0x5B4A7A);
+    let s = ac(&[format!(r"{y}\Faturalar"), y.clone(), format!(r"{y}\Tatil 2026")], 1340.0, 780.0);
+    s.tikla("Sekme: Kıyı evi"); s.bekle(); s.tikla("Kapadokya.png"); s.dur(150); s.bekle(); s.foto("tanitim");
+    drop(s); std::fs::remove_dir_all(k).unwrap();
 }
 #[test] fn goruntuler_durumlar() {
     let k = ornek();

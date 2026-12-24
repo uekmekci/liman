@@ -17,7 +17,7 @@ fn dolu() -> Durum {
         mavi: Mavi { radyo: Radyo::Acik, liste: Some(vec![cihaz("1", "WH-1000XM4", CihazTuru::Kulaklik, true, Some(80), true), cihaz("2", "MX Master 3", CihazTuru::Fare, true, Some(55), false), cihaz("3", "Mutfak hoparlörü", CihazTuru::Hoparlor, false, Some(20), true), cihaz("4", "Ayşe'nin telefonu", CihazTuru::Telefon, false, None, false)]), ..Default::default() },
         parlaklik: Parlaklik { ic: Some(0.7), dis: vec![DisEkran { id: "d1".into(), ad: "DELL U2720Q".into(), hal: DisHal::Hazir, deger: 0.35 }] },
         pil: Some(Pil { yuzde: 62, fiste: false, sarj: false, kalan: Some(200) }), guc: Some(GucModu::Dengeli), gece: Some(false),
-        medya: Some(MedyaDurum { baslik: "Gülümse".into(), sanatci: "Sezen Aksu".into(), kapak: Some(kapak()), caliyor: true, konum: 83.0, sure: 241.0, an: zaman() }),
+        medya: Some(MedyaDurum { baslik: "Kıyıda akşam".into(), sanatci: "Örnek Topluluk".into(), kapak: Some(kapak()), caliyor: true, konum: 83.0, sure: 241.0, an: zaman() }),
     }
 }
 struct Kur { s: Sahne, b: Sahne, komutlar: Rc<RefCell<Vec<Komut>>> }
