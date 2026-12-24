@@ -3,7 +3,7 @@
 use super::depo::*;
 use crate::cekirdek::*;
 use std::sync::Arc;
-mod ortak; mod kopya; mod kutu; mod geri; mod ftp;
+mod ortak; mod kopya; mod kutu; mod geri; mod ftp; mod deflate; mod zip_is;
 #[cfg(test)] mod sinama;
 use ortak::*;
 pub use ortak::son_hatalar;
@@ -33,8 +33,10 @@ pub fn klasor_yap(ust: String, ad: String, b: Bildir) -> Iptal { yurut(b, move |
 pub fn dosya_yap(ust: String, ad: String, b: Bildir) -> Iptal { yurut(b, move |_| kopya::yeni_is(&ust, &ad, false)) }
 /// Kısayol (.lnk) oluşturur.
 pub fn kisayol_yap(hedef: String, klasor: String, b: Bildir) -> Iptal { yurut(b, move |_| kopya::kisayol_is(&hedef, &klasor)) }
-pub fn zip(_yollar: Vec<String>, _hedef_zip: String, b: Bildir) -> Iptal { yok(b) }
-pub fn zip_ac(_zip: String, _hedef: String, b: Bildir) -> Iptal { yok(b) }
+/// `hedef_zip` boşsa ilk öğenin yanında, onun adıyla; o ad doluysa ` (2)`.
+pub fn zip(yollar: Vec<String>, hedef_zip: String, b: Bildir) -> Iptal { yurut(b, move |i| zip_is::yap_is(i, &yollar, &hedef_zip)) }
+/// `hedef`: oluşturulacak yeni klasör (boşsa zip'in yanında, onun adıyla); o ad doluysa ` (2)`.
+pub fn zip_ac(zip: String, hedef: String, b: Bildir) -> Iptal { yurut(b, move |i| zip_is::ac_is(i, &zip, &hedef)) }
 
 /// Geri alınacak / yinelenecek işin adı ("3 öğeyi taşı"); yoksa None.
 pub fn geri_adi() -> Option<String> { geri::geri_adi() }

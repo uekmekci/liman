@@ -266,6 +266,7 @@ pub fn yurut_ile(deneme: Deneme, b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send 
 /// Son işin hataları ("ad: neden"): durum satırına sığmayan ayrıntı.
 static HATALAR: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub fn son_hatalar() -> Vec<String> { kilit(&HATALAR).clone() }
+pub fn hatalari_koy(l: Vec<String>) { *kilit(&HATALAR) = l }
 /// İşin son cümlesi. `fiil`: "kopyalandı"; `ileti` örnekleri: "3 öğe kopyalandı", "5 öğeden 3'ü kopyalandı. a.txt: izin yok (ve 1 hata daha)".
 pub fn ozetle(fiil: &str, tamam: usize, toplam: usize, durdu: bool, hatalar: Vec<String>, yeni: Vec<String>) -> Sonuc {
     let ek = |n: usize| match (n % 10, n % 100 / 10) { (0, 0) if n % 1000 == 0 => "'i", (0, 0) | (3 | 4, _) => "'ü", (0, 1 | 3) | (9, _) => "'u", (0, 2 | 5) | (2 | 7, _) => "'si", (0, 7 | 8) | (1 | 5 | 8, _) => "'i", (0, _) => "'ı", _ => "'sı" };
@@ -273,7 +274,7 @@ pub fn ozetle(fiil: &str, tamam: usize, toplam: usize, durdu: bool, hatalar: Vec
     let mut s = if durdu { format!("Durduruldu ({tamam}/{toplam} öğe {fiil})") } else { say };
     if let (Some(h), false) = (hatalar.first(), durdu) { if toplam == 1 { s = h.clone() } else { s += &format!(". {h}") } if hatalar.len() > 1 { s += &format!(" (ve {} hata daha)", hatalar.len() - 1) } }
     let tamam = hatalar.is_empty() && !durdu;
-    *kilit(&HATALAR) = hatalar;
+    hatalari_koy(hatalar);
     Sonuc { tamam, ileti: s, yeni }
 }
 fn olumsuz(f: &str) -> String { let n = f.trim_end_matches(|c| "ıiuü".contains(c)); let k = f.chars().last().unwrap_or('ı'); let k2 = if "ıu".contains(k) { 'a' } else { 'e' }; let g = n.trim_end_matches(['d', 't']); format!("{g}m{k2}d{}", if k2 == 'a' { 'ı' } else { 'i' }) }

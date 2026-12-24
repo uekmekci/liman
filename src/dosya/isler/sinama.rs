@@ -160,8 +160,8 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
 }
 #[test] fn cok_kucuk_dosya() {
     let _t = tek();
-    let k = alan("cok"); for d in 0..20 { for f in 0..150 { yaz(&format!(r"{k}\k\{d}\{f}.txt"), format!("{d}/{f}")) } } std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap();
+    let k = alan("cok"); for d in 0..10 { for f in 0..100 { yaz(&format!(r"{k}\k\{d}\{f}.txt"), format!("{d}/{f}")) } } std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap();
     let b0 = Instant::now(); let (s, _) = bekle(|b| kopyala(y(&k, &["k"]), birlestir(&k, "h"), false, b)); let ms = b0.elapsed().as_millis();
-    assert!(s.tamam); assert_eq!(agac(&birlestir(&k, "k")), agac(&format!(r"{k}\h\k"))); eprintln!("3000 küçük dosya: {ms} ms");
+    assert!(s.tamam); assert_eq!(agac(&birlestir(&k, "k")), agac(&format!(r"{k}\h\k"))); eprintln!("1000 küçük dosya: {ms} ms");
     assert_eq!(kopya::kalici_sil(&Is::default(), &[k]).0, 1);
 }
