@@ -52,6 +52,14 @@ function Bar-Menusu { [U]::Fare(500, 300); Bekle 200; Tikla $BAR 'Denetim merkez
 # Bar hep üstte durur: kendi pencerelerimizin en alt satırı onun altında kalmamalı (bar penceresinin iç üçte biri ışık payıdır)
 function Bar-Ortmuyor($p) { Olsun "$p barın altında kalmıyor" 2 { $a = [U]::Bul($p); $b = [U]::Bul($BAR); $a -and $b -and $a.r.B -le $b.r.B - ($b.r.B - $b.r.T) * 0.66 + 10 } }
 function Kapat($p) { for ($i = 0; $i -lt 4 -and (Acik $p); $i++) { [void][U]::SetForegroundWindow(([U]::Bul($p)).h); Bekle 200; [U]::Tus('alt+f4'); Bekle 700 }; Olsun "$p kapandı" 4 { -not (Acik $p) } }
+# Panel Esc ile kapanınca klavye, ondan önce kullanılan programa döner
+function Odak-Doner($durum) {
+  $n = [U]::Baska('Notepad'); if (-not $n) { return }
+  foreach ($a in @('Uygulamalar', 'Başlatıcı'), @('Denetim merkezi', 'Denetim merkezi')) {
+    [void][U]::ShowWindow($n.h, 9); [void][U]::SetForegroundWindow($n.h); Bekle 500; Tikla $BAR $a[0]; Olsun "$($a[1]) açıldı ($durum)" 3 { Acik $a[1] }; Bekle 500; [U]::Tus('esc')
+    Olsun "$($a[1]) kapanınca klavye Notepad'de ($durum)" 3 { -not (Acik $a[1]) -and [U]::GetForegroundWindow() -eq $n.h }; if ([U]::GetForegroundWindow() -ne $n.h) { Yaz "  öndeki: $([U]::Butun() | Where-Object { $_.h -eq [U]::GetForegroundWindow() })" }
+  }
+}
 function Izin-Yok { Olsun 'Windows izin penceresi çıkmadı' 0 { $i = [U]::IzinSorusu(); if ($i) { Yaz "  $i" }; -not $i } }
 
 if ($bolum -match 'ilk') {
@@ -81,6 +89,11 @@ if ($bolum -match 'kullan') {
     [U]::Tus('enter'); Olsun 'Notepad açıldı' 40 { [U]::Baska('Notepad') }; Olsun 'başlatıcı kapandı' 3 { -not (Acik 'Başlatıcı') }
     Olsun 'barda Notepad simgesi var' 6 { [U]::OgeVar($BAR, 'Notepad') }; Bekle 600; Resim 'notepad acik'
   }
+  Adim 'odak geri döner' { Odak-Doner 'yalnız Notepad'; $n = [U]::Baska('Notepad'); if ($n) { [void][U]::SetForegroundWindow($n.h) }; Bekle 300 }
+  Adim 'art arda tıklama' {
+    Tikla $BAR 'Uygulamalar'; foreach ($i in 1..6) { Bekle 60; [U]::Tik('sol') }; Bekle 1200; Resim 'art arda tiklama'; for ($i = 0; $i -lt 3 -and (Acik 'Başlatıcı'); $i++) { [U]::Tus('esc'); Bekle 400 }
+    Olsun 'kapanıyor' 2 { -not (Acik 'Başlatıcı') }; Tikla $BAR 'Uygulamalar'; Olsun 'tek tıkla yine açılıyor' 3 { Acik 'Başlatıcı' }; Bekle 300; [U]::Tus('esc'); Olsun 'Esc ile kapanıyor' 3 { -not (Acik 'Başlatıcı') }
+  }
   Adim 'pencere önizleme' {
     Tikla $BAR 'Notepad' 'fare'; Olsun 'önizleme açıldı' 4 { Acik 'Açık pencereler' }; Bekle 500; Resim 'onizleme'; [U]::Agac('Açık pencereler')
     [U]::Fare(500, 200); Olsun 'uzaklaşınca kapandı' 4 { -not (Acik 'Açık pencereler') }
@@ -109,6 +122,10 @@ if ($bolum -match 'kullan') {
       Bekle 600; Resim "bar $y"
     }
     Tikla $BAR 'Uygulamalar'; Olsun 'başlatıcı açıldı' 3 { Acik 'Başlatıcı' }; [U]::Tus('esc'); Olsun 'başlatıcı kapandı' 3 { -not (Acik 'Başlatıcı') }
+    Odak-Doner 'Ayarlar arkada açıkken'; $a = [U]::Bul('Ayarlar'); if ($a) { [void][U]::SetForegroundWindow($a.h); Bekle 500 }
+    # bembeyaz duvar kâğıdı: saydam barın yazıları okunur kalmalı
+    $w = "$env:TEMP\beyaz.png"; $b = New-Object Drawing.Bitmap 640, 360; $g = [Drawing.Graphics]::FromImage($b); $g.Clear('White'); $b.Save($w); $g.Dispose(); $b.Dispose(); [void][U]::Kagit($w); Bekle 2500
+    foreach ($y in 'Şeffaf', 'Buzlu', 'Cam') { Tikla 'Ayarlar' $y; Bekle 900; Resim "beyaz kagit $y" }
     Kapat 'Ayarlar'; Olsun 'bar duruyor' 1 { Acik $BAR }
   }
   # Saat ve hava kartı Win+D'de simgelerin önünde kalmalı. Masaüstü zaten öndeyken Windows "öne geldi" haberi vermez: iki hâl ayrı ayrı denenir.
@@ -135,6 +152,11 @@ if ($bolum -match 'yakala') {
     [System.Windows.Forms.Clipboard]::Clear(); [U]::Tus('ctrl+c'); Olsun 'panoda resim var' 5 { [System.Windows.Forms.Clipboard]::ContainsImage() }; Resim 'kopyalandi'
     $i = [System.Windows.Forms.Clipboard]::GetImage(); if ($i) { $i.Save("$cikti\panodaki.png"); Yaz "  panodaki resim $($i.Width)x$($i.Height)" }
     for ($i = 0; $i -lt 3 -and (Acik 'Ekran görüntüsü'); $i++) { [U]::Tus('esc'); Bekle 400 }; Olsun 'araç kapandı' 6 { -not (Acik 'Ekran görüntüsü') }
+  }
+  Adim 'Ctrl+S basılı tutulunca' {
+    $p = [Environment]::GetFolderPath('MyPictures'); $say = { @(Get-ChildItem $p -Recurse -Filter *.png -ErrorAction SilentlyContinue).Count }; $o = & $say
+    Bekle 500; Baslat-Kabuk '--yakala'; Olsun 'araç açıldı' 8 { Acik 'Ekran görüntüsü' }; Bekle 500; [U]::Surukle(250, 150, 700, 450, 400); Bekle 500; [U]::Basili('ctrl+s', 1500)
+    Olsun 'dosya yazıldı' 6 { (& $say) -gt $o }; Bekle 1500; Olsun 'tek dosya yazıldı' 0 { (& $say) -eq $o + 1 }; Resim 'kaydedildi'; Olsun 'araç kapandı' 6 { -not (Acik 'Ekran görüntüsü') }
   }
 }
 
@@ -164,6 +186,10 @@ if ($bolum -match 'dosya') {
   Adim 'içerikte arama' { [U]::Tus('ctrl+f'); Bekle 400; [U]::Metin('hazine'); Bekle 300; [U]::Tus('enter'); Olsun 'alt klasördeki dosya bulundu' 8 { [U]::OgeVar('Dosyalar', 'gizli hazine.txt') }; Resim 'arama'; [U]::Tus('esc'); Bekle 500 }
   Adim 'büyük klasör' { Baslat-Kabuk '--dosya "C:\Windows\System32"'; Olsun 'System32 listelendi' 8 { ([U]::Adlar('System32') -join '|') -match 'ListItem|\.(exe|dll|txt)|0409' }; Bekle 1500; Resim 'system32'; [U]::Teker(-30); Bekle 500; Resim 'system32 kaydi'; Yaz "  yük: $([U]::Ozet(0))" }
   Adim 'dosyalar kapanış' { Kapat 'Dosyalar'; Izin-Yok }
+  Adim 'pano kapanınca durur' {
+    [System.Windows.Forms.Clipboard]::Clear(); Baslat-Kabuk "--dosya `"$k`""; Olsun 'listelendi' 8 { [U]::OgeVar('Dosyalar', 'Belge 6.txt') }; Bekle 500; Tikla 'Dosyalar' 'Belge 6.txt'; Bekle 200; [U]::Tus('ctrl+c'); Bekle 300; Kapat 'Dosyalar'
+    Olsun 'kopyalanan dosya hâlâ panoda' 4 { ([System.Windows.Forms.Clipboard]::GetFileDropList() -join '|') -like '*Belge 6.txt*' }
+  }
 }
 
 if ($bolum -match 'yasam') {
@@ -186,6 +212,16 @@ if ($bolum -match 'yasam') {
     Yaz "  iki basamak büyük: $([U]::Olcek(2))"; Bekle 3500; Resim 'olcek buyuk'; Yaz "  pencereler: $(Pencereler)"
     Tikla $BAR 'Uygulamalar'; Olsun 'başlatıcı açıldı' 3 { Acik 'Başlatıcı' }; Bekle 900; Resim 'olcek buyuk baslatici'; [U]::Tus('esc'); Bekle 400; Tikla $BAR 'Denetim merkezi'; Olsun 'denetim açıldı' 3 { Acik 'Denetim merkezi' }; Bekle 900; Resim 'olcek buyuk denetim'; [U]::Tus('esc'); Bekle 400
     Baslat-Kabuk '--dosya C:\Windows'; Olsun 'Dosyalar açıldı' 8 { Acik 'Dosyalar' }; Bekle 900; Bar-Ortmuyor 'Dosyalar'; Resim 'olcek buyuk dosyalar'; [void][U]::Olcek(0); Bekle 3000; Resim 'olcek geri'; Kapat 'Dosyalar'
+  }
+  Adim 'art arda dört çökme' {
+    foreach ($i in 1..3) { $e = [U]::Pid('kabuk'); [void][U]::Oldur('kabuk', $cokme); Olsun "$i. çökmeden sonra açıldı" 40 { $y = [U]::Pid('kabuk'); $y -and $y -ne $e -and (Acik $BAR) }; Bekle 1500 }
+    [void][U]::Oldur('kabuk', $cokme); Olsun 'dördüncüde durup söyledi' 25 { [U]::Kutu() }; Bekle 400; Resim 'dort cokme'; $m = [U]::KutuYazisi(); Yaz "  $($m -replace '\s+', ' ')"
+    Olsun 'gösterdiği hata dosyası var' 0 { $m -match '([A-Z]:\\[^\r\n]*hata\.txt)' -and (Test-Path -LiteralPath $Matches[1]) }; Olsun 'görev çubuğu görünür' 5 { [U]::CubukEkranda() }; [U]::Tus('enter'); Olsun 'ileti kapandı' 4 { -not [U]::Kutu() }
+  }
+  Adim 'küçük ekran, büyük yazı, büyük saat' {
+    $f = "$ev\ayarlar.txt"; [IO.File]::WriteAllText($f, ([IO.File]::ReadAllText($f) -replace 'saat_boyut=\d', 'saat_boyut=2')); Yaz "  $([U]::Cozunurluk(1366, 768)) ölçek $([U]::Olcek(2))"; Bekle 2500; Baslat-Kabuk; Kabuk-Hazir; Bekle 2500; Resim 'kucuk ekran'; Yaz "  pencereler: $(Pencereler)"
+    Olsun 'hava kartı barın üstünde bitiyor' 3 { $h = [U]::Bul('Hava'); $b = [U]::Bul($BAR); $h.r.T -ge 0 -and $h.r.B -le $b.r.B - ($b.r.B - $b.r.T) * 0.6 }
+    [void][U]::Olcek(0); Yaz "  $([U]::Cozunurluk($en, $boy))"; Bekle 2500
   }
 }
 
@@ -221,6 +257,17 @@ if ($bolum -match 'guncelle') {
     Olsun 'sabitlenenler geldi' 3 { $a = [U]::Adlar($BAR) -join '|'; $a -match 'Not Defteri' -and $a -match 'Komut' -and $a -match 'Dosyalar' }; Olsun 'bar eski yerinde (üstte)' 2 { ([U]::Bul($BAR)).r.T -le 1 }
     Olsun 'açılış kaydı yeni exe' 30 { (Acilis-Kaydi) -like "*$wbd*" }; Yaz "  kayıt: $(Acilis-Kaydi)"; Olsun 'görev çubuğu gizli' 5 { -not [U]::CubukEkranda() }
   }
+  # Tarayıcının "Aç"ı ya da zip'in içinden çift tık exe'yi geçici klasörden çalıştırır: kurulu kopyanın ayarlarını gösterir, kayıtlarına dokunmaz
+  function Cik { Bar-Menusu; Tikla 'Menü' 'Çıkış'; Olsun 'program kapandı' 12 { [U]::Surecler().Count -eq 0 } }
+  Adim 'zip içinden açılan kopya' {
+    $z = "$env:TEMP\Temp1_indirilen.zip"; New-Item -ItemType Directory -Force $z | Out-Null; Copy-Item $exe $z; $once = Acilis-Kaydi
+    foreach ($i in 1..2) {
+      Cik; if ($i -eq 2) { [IO.File]::AppendAllText("$ev\sabit.txt", "Sonradan|C:\Windows\regedit.exe`r`n") } # bu arada kurulu kopyada bir program daha sabitlendi
+      Start-Process "$z\WinBarDesktop.exe"; Kabuk-Hazir; Olsun "kurulu kopyanın sabitledikleri ($i)" 4 { $a = [U]::Adlar($BAR) -join '|'; $a -match 'Not Defteri' -and $a -match 'Komut' -and ($i -eq 1 -or $a -match 'Sonradan') }
+    }
+    Resim 'zip icinden'; Bekle 12000; Olsun 'açılış kaydı kurulu kopyada kaldı' 0 { (Acilis-Kaydi) -eq $once -and $once -like "*$wbd*" }; Olsun 'soru sorulmadı' 0 { -not (Acik 'Soru') }
+    Cik; Baslat-Kabuk; Kabuk-Hazir; Bekle 1500
+  }
 }
 
 # takılma ve hata kaydı; --kaldir yerel klasörü sildiği için ondan önce de alınır
@@ -234,6 +281,12 @@ if ($bolum -match 'kaldir') {
   Adim 'gezgin yerine' { Yaz "  aç: $(Kos '--gezgin 1')"; Start-Process 'C:\Windows\Web'; Olsun 'klasör bizimle açıldı' 10 { Acik 'Dosyalar' }; Bekle 700; Resim 'gezgin yerine'; Kapat 'Dosyalar'; Yaz "  kapa: $(Kos '--gezgin 0')"; Start-Process 'C:\Windows\Web'; Olsun 'kapatınca Gezgin açıyor' 15 { [U]::Butun() | Where-Object { $_.sinif -eq 'CabinetWClass' } }; Olsun 'bizimki açılmadı' 0 { -not (Acik 'Dosyalar') } }
   Adim 'açılış görevi' { Start-ScheduledTask -TaskName WinBarDesktop -ErrorAction SilentlyContinue; Kabuk-Hazir; Bekle 1500; Olsun 'soru yeniden sorulmuyor' 0 { -not (Acik 'Soru') }; Olsun 'görev çubuğu gizlendi' 10 { -not [U]::CubukEkranda() }; Resim 'gorevle acildi' }
   Kanit
+  Adim 'Gezgin takılıyken kaldırma' {
+    [U]::Dondur($true); Baslat-Kabuk '--kaldir'; Olsun 'nedenini söyledi' 70 { [U]::Kutu() }; Bekle 400; Resim 'gezgin takili'; $m = [U]::KutuYazisi(); Yaz "  $($m -replace '\s+', ' ')"; [U]::Dondur($false)
+    Olsun 'neden: Gezgin yanıt vermiyor' 0 { $m -match 'Gezgini yanıt vermediği' }; Olsun 'kayıt silinmedi' 0 { Acilis-Kaydi }; Olsun 'Gezgin çözülünce çubuk geldi' 40 { [U]::CubukEkranda() }
+    $q = [U]::Kutu(); if ($q) { [void][U]::PostMessageW($q.h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; Olsun 'süreç kalmadı' 40 { [U]::Surecler().Count -eq 0 }; Olsun 'otomatik gizleme eski hâlinde' 5 { [U]::CubukDurum() -eq $script:ilkDurum }
+    Baslat-Kabuk; Kabuk-Hazir; Olsun 'görev çubuğu yeniden gizlendi' 12 { -not [U]::CubukEkranda() }
+  }
   Adim 'kaldırma' {
     Baslat-Kabuk '--kaldir'; Olsun 'kaldırma ne yaptığını söyledi' 25 { [U]::Kutu() }; Bekle 400; Resim 'kaldirildi'; [U]::Tus('enter'); Olsun 'süreç kalmadı' 12 { [U]::Surecler().Count -eq 0 }
     Olsun 'açılış kaydı silindi' 4 { -not (Acilis-Kaydi) }; Olsun 'görev çubuğu ekranda' 5 { [U]::CubukEkranda() }; Olsun 'otomatik gizleme eski hâlinde' 3 { [U]::CubukDurum() -eq $script:ilkDurum }; Yaz "  kalan yerel klasör: $(Test-Path "$env:LOCALAPPDATA\Win Bar Desktop") ; exe'nin yanında: $((Get-ChildItem $ev).Name -join ', ')"; Izin-Yok

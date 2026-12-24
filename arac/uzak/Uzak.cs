@@ -73,6 +73,8 @@ public static class U {
   }
   /// Programın açtığı Windows ileti kutusu.
   public static Pen Kutu() { return Pencereler(false).FirstOrDefault(p => p.sinif == "#32770"); }
+  /// Kutudaki yazı.
+  public static string KutuYazisi() { var k = Kutu(); if (k == null) return ""; var b = new StringBuilder(); EnumChildWindows(k.h, (h, x) => { var p = Oku(h); if (p.sinif == "Static") { var s = new StringBuilder(2000); GetWindowTextW(h, s, 2000); b.Append(s); } return true; }, IntPtr.Zero); return b.ToString(); }
   /// Windows'un kendi izin penceresi (konum, mikrofon…) ekranda mı: hiçbirine biz yol açmamalıyız.
   public static string IzinSorusu() { string r = null; EnumWindows((h, x) => { if (IsWindowVisible(h)) { var p = Oku(h); if (p.gor && p.sinif.StartsWith("Shell_SystemDi")) r = p.sinif + " [" + p.ad + "]"; } return true; }, IntPtr.Zero); return r; }
   public static AutomationElement Oge(string pen, string ad) { var p = Bul(pen); if (p == null) return null; var kok = AutomationElement.FromHandle(p.h); var e = kok.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, ad)); if (e != null) return e;
@@ -96,16 +98,30 @@ public static class U {
   static bool Uzatma(ushort v) { return v >= 0x21 && v <= 0x2E || v == 0x5B || v == 0x5D; }
   /// "ctrl+shift+n", "enter", "win+d"
   public static void Tus(string b) { var l = b.ToLowerInvariant().Split('+').Select(x => tuslar.ContainsKey(x) ? tuslar[x] : (ushort)char.ToUpperInvariant(x[0])).ToList(); foreach (var v in l) { Gonder(Ty(v, 0, Uzatma(v) ? 1u : 0)); Thread.Sleep(25); } l.Reverse(); foreach (var v in l) { Gonder(Ty(v, 0, (Uzatma(v) ? 1u : 0) | 2)); Thread.Sleep(20); } }
+  /// Son tuşu basılı tutar (klavye gibi yineler).
+  public static void Basili(string b, int ms) { var l = b.ToLowerInvariant().Split('+').Select(x => tuslar.ContainsKey(x) ? tuslar[x] : (ushort)char.ToUpperInvariant(x[0])).ToList(); foreach (var v in l) { Gonder(Ty(v, 0, Uzatma(v) ? 1u : 0)); Thread.Sleep(25); } ushort son = l[l.Count - 1]; var s = Stopwatch.StartNew(); while (s.ElapsedMilliseconds < ms) { Gonder(Ty(son, 0, Uzatma(son) ? 1u : 0)); Thread.Sleep(33); } l.Reverse(); foreach (var v in l) { Gonder(Ty(v, 0, (Uzatma(v) ? 1u : 0) | 2)); Thread.Sleep(20); } }
   public static void Metin(string s) { foreach (char c in s) { Gonder(Ty(0, c, 4), Ty(0, c, 6)); Thread.Sleep(30); } }
   static int[] Orta(AutomationElement e) { var r = e.Current.BoundingRectangle; return new[] { (int)(r.X + r.Width / 2), (int)(r.Y + r.Height / 2) }; }
   static string Altindaki(int x, int y) { var h = GetAncestor(WindowFromPoint(new PT { x = x, y = y }), 2); var p = Oku(h); return p.sinif + " [" + p.ad + "]"; }
   static bool Bizim(int x, int y) { uint p; GetWindowThreadProcessId(WindowFromPoint(new PT { x = x, y = y }), out p); return Surecler().Contains((int)p); }
+  /// İlk soruda öğeler gelmez (erişilebilirlik kitaplığı arka planda yüklenir), pencere de yeni açılmış olabilir: en çok 3 sn yeniden sorar.
+  static AutomationElement OgeBekle(string pen, string ad) { var s = Stopwatch.StartNew(); while (true) { try { var e = Oge(pen, ad); if (e != null) return e; } catch (ElementNotAvailableException) { } if (s.ElapsedMilliseconds > 3000) return null; Thread.Sleep(80); } }
   /// Öğenin üstüne gider ve tıklar. Öğe yoksa ya da imlecin altında bizim penceremiz yoksa false.
-  public static bool Tikla(string pen, string ad, string d) { var e = Oge(pen, ad); if (e == null) { Yaz("  ÖĞE YOK: \"" + ad + "\" (" + pen + ")"); return false; } var o = Orta(e); Fare(o[0], o[1]); Thread.Sleep(60); if (!Bizim(o[0], o[1])) { Yaz("  ÜSTÜ ÖRTÜLÜ: \"" + ad + "\" yerinde " + Altindaki(o[0], o[1])); return false; } if (d != "fare") Tik(d); return true; }
+  public static bool Tikla(string pen, string ad, string d) {
+    for (int i = 0; ; i++) {
+      var e = OgeBekle(pen, ad); if (e == null) { Yaz("  ÖĞE YOK: \"" + ad + "\" (" + pen + ")"); return false; }
+      var o = Orta(e); Fare(o[0], o[1]); Thread.Sleep(60);
+      if (Bizim(o[0], o[1])) { if (d != "fare") Tik(d); return true; }
+      // makinenin kendi pencereleri (uçbirim, karşılama) araya girebiliyor: kullanıcının yapacağı gibi küçültülür
+      var h = GetAncestor(WindowFromPoint(new PT { x = o[0], y = o[1] }), 2); Yaz("  ÜSTÜ ÖRTÜLÜ: \"" + ad + "\" yerinde " + Altindaki(o[0], o[1]));
+      string sn = Oku(h).sinif; if (i == 2 || sn == "Progman" || sn == "WorkerW" || sn == "Shell_TrayWnd") return false;
+      ShowWindow(h, 6); Thread.Sleep(500); var p = Bul(pen); if (p != null) SetForegroundWindow(p.h); Thread.Sleep(300);
+    }
+  }
   /// Pencere içi yere (DIP) tıklar.
   public static bool TiklaYer(string pen, float x, float y, string d) { var p = Bul(pen); if (p == null) { Yaz("  PENCERE YOK: " + pen); return false; } int px = p.r.L + (int)(x * p.o), py = p.r.T + (int)(y * p.o); Fare(px, py); Thread.Sleep(60); if (d != "fare") Tik(d); return true; }
   public static void Surukle(int x0, int y0, int x1, int y1, int ms) { Fare(x0, y0); Thread.Sleep(80); Bas("sol"); Thread.Sleep(120); int n = Math.Max(6, ms / 12); for (int i = 1; i <= n; i++) { Koy(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n); Thread.Sleep(12); } Thread.Sleep(150); Birak("sol"); }
-  public static int[] OgeYeri(string pen, string ad) { var e = Oge(pen, ad); return e == null ? null : Orta(e); }
+  public static int[] OgeYeri(string pen, string ad) { var e = OgeBekle(pen, ad); return e == null ? null : Orta(e); }
 
   // ---------- resim
   static ImageCodecInfo jpg = ImageCodecInfo.GetImageEncoders().First(c => c.MimeType == "image/jpeg");
@@ -115,6 +131,11 @@ public static class U {
   public static Thread Film(string ad, int ms, int ara) { string k = Path.Combine(klasor, "film"); Directory.CreateDirectory(k); var i = new Thread(() => { var s = Stopwatch.StartNew(); while (s.ElapsedMilliseconds < ms) { long b = s.ElapsedMilliseconds; try { using (var r = Cek()) { var q = new EncoderParameters(1); q.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 70L); r.Save(Path.Combine(k, string.Format("{0}-{1:00000}.jpg", ad, b)), jpg, q); } } catch { } int d = (int)(ara - (s.ElapsedMilliseconds - b)); if (d > 0) Thread.Sleep(d); } }); i.IsBackground = true; i.Start(); return i; }
 
   // ---------- görev çubuğu
+  [DllImport("ntdll")] static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll")] static extern int NtResumeProcess(IntPtr h);
+  /// Gezgin'i dondurur ya da çözer: takılmış bir Gezgin'in taklidi.
+  public static void Dondur(bool don) { foreach (var p in Process.GetProcessesByName("explorer")) using (p) { if (don) NtSuspendProcess(p.Handle); else NtResumeProcess(p.Handle); } }
+  [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "SystemParametersInfoW")] static extern bool KagitKur(uint a, int b, string c, uint f);
+  public static bool Kagit(string yol) { return KagitKur(20, 0, yol, 3); }
   public static IntPtr Cubuk() { return FindWindowW("Shell_TrayWnd", null); }
   /// Var, görünür ve ekranda (kendiliğinden gizlenen çubuk kenarda ince bir çizgidir).
   public static bool CubukEkranda() { var h = Cubuk(); if (h == IntPtr.Zero || !IsWindowVisible(h)) return false; R r; GetWindowRect(h, out r); int w = GetSystemMetrics(0), b = GetSystemMetrics(1); return Math.Min(r.Rr, w) - Math.Max(r.L, 0) > 12 && Math.Min(r.B, b) - Math.Max(r.T, 0) > 12; }
