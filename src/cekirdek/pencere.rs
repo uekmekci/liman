@@ -202,10 +202,11 @@ impl Pencere {
         self.ciz_kare();
         if self.0.kagit { return }
         unsafe {
-            let k = match self.0.tur { Tur::Normal => SW_SHOW, Tur::Panel => SW_SHOW, _ => SW_SHOWNOACTIVATE };
+            let k = if self.0.tur == Tur::Normal { SW_SHOW } else { SW_SHOWNOACTIVATE };
             let _ = ShowWindow(self.hwnd(), k);
             if self.0.tur == Tur::Katman || self.0.tur == Tur::Panel { let _ = SetWindowPos(self.hwnd(), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-            if self.0.tur == Tur::Panel { let _ = SetForegroundWindow(self.hwnd()); }
+            // odak ilk kareden sonra ayrı bir turda alınır: yavaş giriş yöntemleri (IME) açılışı bekletmesin
+            if self.0.tur == Tur::Panel { let p = self.clone(); birazdan(move || if p.gorunur() { let _ = SetForegroundWindow(p.hwnd()); }) }
         }
     }
     pub fn gizle(&self) {

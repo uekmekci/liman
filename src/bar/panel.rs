@@ -58,6 +58,8 @@ impl<I: Icerik> Panel<I> {
     fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); if self.yer.yon.dikey() { (h, w) } else { (w, h) } }
     pub fn acik_mi(&self) -> bool { self.acik }
 }
+/// Panelin eteğiyle birlikte oturabilmesi için gereken çizgi uzunluğu.
+pub fn gereken<I: Icerik>(p: &Pencere, yon: Yon) -> f32 { p.ile::<Panel<I>, _>(|v, _| { let b = v.i.boyut(); if yon.dikey() { b.1 } else { b.0 } }).unwrap_or(0.0) + 2.0 * (20.0 + ETEK) }
 /// Paneli çizgide `capa`ya (barın u ekseni) bağlı açar. `hiza`: panel çapanın neresinde dursun (0 baş, 0.5 orta, 1 son).
 pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
     let b = p.ile::<Panel<I>, _>(|v, p| {
@@ -216,6 +218,22 @@ pub mod sinama {
         assert!(acik().is_none() && !p.gorunur(), "Esc paneli çizgiye indirir");
         p.kapat(); b.p.kapat(); b.durul();
         crate::gok::ani_sabitle(None);
+    }
+    #[test] fn kisa_bar_uzar() {
+        sinama_baslat();
+        saatte(20.0, 0x3B2F5B);
+        let (b, yer) = bar_kur((1920, 1080), 0);
+        b.p.ile::<crate::bar::gorunum::BarGorunum, _>(|v, _| { v.ogeler.truncate(2); v.medya = None });
+        let p = pencere(Bos(600.0, 480.0));
+        let gerek = gereken::<Bos>(&p, yer.yon);
+        let (kok, uzun) = b.p.ile::<crate::bar::gorunum::BarGorunum, _>(|v, p| { v.en_az = gerek; v.cizgi_yeri(p.boyut().0) }).unwrap();
+        assert!((uzun - gerek).abs() < 0.5, "{uzun} {gerek}");
+        let o = b.p.olcek();
+        let yer = BarYeri { kok: (b.p.yer().0 + (kok.x * o).round() as i32, yer.kok.1), uzun, ..yer };
+        ac::<Bos>(&p, yer, 33.0, 0.0);
+        b.durul();
+        let mut d = masa((1920, 1080)); d.koy(&b.p).koy(&p); d.kaydet(Path::new("target/panel-kisa.png"));
+        kapat::<Bos>(&p); b.durul(); p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
     }
     #[test] fn her_kenarda() {
         sinama_baslat();

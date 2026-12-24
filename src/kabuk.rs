@@ -156,6 +156,9 @@ impl Kabuk {
         let Some(p) = self.pencere(t) else { return };
         self.acik = Some(t);
         self.gorunurluk();
+        let yon = Yon::yeni(ayarlar::al().konum);
+        let az = match t { PanelTur::Baslatici => panel::gereken::<BaslaticiIcerik>(&p, yon), PanelTur::Denetim => panel::gereken::<DenetimIcerik>(&p, yon), PanelTur::Klasor => panel::gereken::<KlasorIcerik>(&p, yon), PanelTur::Ad => panel::gereken::<AdIcerik>(&p, yon), PanelTur::Onizleme => panel::gereken::<OnizlemeIcerik>(&p, yon) };
+        self.bar(|v| v.en_az = az);
         let y = self.bar_yeri();
         match t { PanelTur::Baslatici => panel::ac::<BaslaticiIcerik>(&p, y, u, 0.0), PanelTur::Denetim => panel::ac::<DenetimIcerik>(&p, y, u, 1.0), PanelTur::Klasor => panel::ac::<KlasorIcerik>(&p, y, u, 0.5), PanelTur::Ad => panel::ac::<AdIcerik>(&p, y, u, 0.5), PanelTur::Onizleme => panel::ac::<OnizlemeIcerik>(&p, y, u, 0.5) }
         self.bar(|v| v.baslatici_acik = t == PanelTur::Baslatici);
@@ -169,7 +172,10 @@ impl Kabuk {
     }
     fn kapandi(&mut self, t: PanelTur) {
         if self.acik == Some(t) { self.acik = None }
-        if self.acik.is_none() { self.bar(|v| v.baslatici_acik = false); if self.cagrildi { cekil_bekle() } else { self.gorunurluk() } }
+        if self.acik.is_none() {
+            self.bar(|v| v.baslatici_acik = false);
+            sonra(170, || { ile(|k| if k.acik.is_none() { k.bar(|v| v.en_az = 0.0); }); }); // panel çizgiye indikten sonra bar eski boyuna döner
+            if self.cagrildi { cekil_bekle() } else { self.gorunurluk() } }
     }
     fn u_yeri(&self, i: usize) -> f32 { self.bar(|v| v.oge_yeri(i)).unwrap_or(0.0) }
 
@@ -272,6 +278,10 @@ fn bagla<I: panel::Icerik>(p: Pencere) -> Pencere {
     p.ile::<panel::Panel<I>, _>(|v, p| { v.yenilenen = Some(Box::new(|| { K.with(|k| if let Ok(k) = k.try_borrow() { if let Some(k) = &*k { k.bar.yenile() } }) })); let no = p.no(); v.kapandiginda = Some(std::rc::Rc::new(move || birazdan(move || { ile(|k| for t in [PanelTur::Baslatici, PanelTur::Denetim, PanelTur::Klasor, PanelTur::Ad, PanelTur::Onizleme] { if k.pencere(t).is_some_and(|p| p.no() == no) { k.kapandi(t) } }); }))); });
     p
 }
+/// Pencere bu sürecin mi?
+fn bizim(h: isize) -> bool { let mut p = 0; unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(HWND(h as _), Some(&mut p)); } p == std::process::id() }
+/// 2.x sürümleri her güncellemede %TEMP%\.net altına ~145 MB açardı ve silmezdi; o klasörler yalnız bizimdir.
+fn eski_artik() { if let Some(t) = std::env::var_os("TEMP") { for a in ["WinBarDesktop", "Kabuk", "Liman"] { let k = std::path::Path::new(&t).join(".net").join(a); if k.is_dir() { let _ = std::fs::remove_dir_all(k); } } } }
 fn medya_ver(m: Option<medya::MedyaDurum>) { ile(|k| k.bar(|v| v.medya = m)); }
 
 /// Kabuk sürecinin tamamı.
@@ -297,7 +307,7 @@ pub fn calistir(acilista: &[String]) -> ! {
     if a.cubuk_gizle { cubuk::bekciyi_baslat(); cubuk::gizle() }
     isleyen(|k| { ile(|x| x.komut(k)); });
     ayarlar::dinle(|_| birazdan(|| { ile(Kabuk::ayar_degisti); }));
-    pencereler::izle(|m| { masaustu::durum(&m); ile(|k| { let d = m.durum != k.masa.durum; k.masa = m; if d { k.cagrildi = false } k.ogeleri_kur(); k.gorunurluk(); if k.acik == Some(PanelTur::Onizleme) { let l: Vec<_> = k.onizleme.ile::<panel::Panel<OnizlemeIcerik>, _>(|v, _| v.i.pencereler().to_vec()).unwrap_or_default(); if !l.iter().any(|p| k.masa.pencereler.iter().any(|q| q.h == p.h)) { k.panel_kapat(false) } } }); });
+    pencereler::izle(|m| { masaustu::durum(&m); ile(|k| { let d = m.durum != k.masa.durum; let on = m.on != k.masa.on && m.on != 0 && !bizim(m.on); k.masa = m; if on && k.acik.is_some_and(|a| a != PanelTur::Onizleme) { k.panel_kapat(false) } if d { k.cagrildi = false } k.ogeleri_kur(); k.gorunurluk(); if k.acik == Some(PanelTur::Onizleme) { let l: Vec<_> = k.onizleme.ile::<panel::Panel<OnizlemeIcerik>, _>(|v, _| v.i.pencereler().to_vec()).unwrap_or_default(); if !l.iter().any(|p| k.masa.pencereler.iter().any(|q| q.h == p.h)) { k.panel_kapat(false) } } }); });
     medya::izle(medya_ver);
     denetim::ozet_izle(|w, s| { ile(|k| k.bar(|v| (v.wifi, v.ses) = (w, s))); });
     duvar::izle(|d| { let r = d.renk; if ayarlar::al().duvar != r { ayarlar::degistir(|a| a.duvar = r) } let b = d.bulanik.clone(); ile(|k| k.bar(|v| v.buzlu = Some(b))); });
@@ -320,7 +330,7 @@ pub fn calistir(acilista: &[String]) -> ! {
     tek::dinle("kabuk", |k| match k.first().map(String::as_str) { Some("goster") => { ile(|x| if x.acik != Some(PanelTur::Baslatici) { x.panel_ac(PanelTur::Baslatici, 33.0) }); } _ => {} });
     sonra(60, || masaustu::kur());
     sonra(600, || { ile(|k| { if k.baslatici.is_none() { k.baslatici = Some(bagla::<BaslaticiIcerik>(baslatici::kur())) } }); sonra(300, || { ile(|k| if k.denetim.is_none() { k.denetim = Some(bagla::<DenetimIcerik>(denetim::kur())) }); }); });
-    sonra(15_000, acilis::onar);
+    sonra(15_000, || { acilis::onar(); is(eski_artik) });
     if acilista.iter().any(|x| x == "--sure") { eprintln!("ilk kare: {:.0} ms", dongu::surec_ms()) }
     let _ = gok::simdi();
     dongu::calistir();

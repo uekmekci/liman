@@ -95,6 +95,8 @@ pub struct BarGorunum {
     pub cekili: bool, pub cizgi: bool,
     /// Barın sığabileceği en uzun ölçü (DIP).
     pub en_uzun: f32,
+    /// Açık panelin istediği en az uzunluk: kısa bar panel açılınca uzar, boşluk ortada kalır.
+    pub en_az: f32,
     pub eylem: Box<dyn FnMut(Eylem, &Pencere)>,
     halkalar: Vec<(f32, f64)>,
     surukle: Option<Surukle>,
@@ -108,7 +110,7 @@ struct Yerlesim { o: f32, uzun: f32, ogeler: f32, medya: f32, medya_en: f32, gos
 
 impl BarGorunum {
     pub fn yeni(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
-        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, icerde: false, soruldu: -9.0 }
+        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, icerde: false, soruldu: -9.0 }
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
@@ -120,9 +122,10 @@ impl BarGorunum {
         let ham = 8.0 + HUCRE + bosluk + self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk } + if m > 0.0 { m + bosluk } else { 0.0 } + g + st + d + 8.0;
         let o = (self.en_uzun / ham).min(1.0);
         let ogeler = (8.0 + HUCRE + bosluk) * o;
-        let medya = ogeler + (self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk }) * o;
+        let uzun = (ham * o).max(self.en_az.min(self.en_uzun));
+        let medya = ogeler + (self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk }) * o + uzun - ham * o; // sağdaki küme sağ uca yaslanır
         let gosterge = medya + if m > 0.0 { (m + bosluk) * o } else { 0.0 };
-        Yerlesim { o, uzun: ham * o, ogeler, medya, medya_en: m * o, gosterge, saat: gosterge + g * o, denetim: gosterge + (g + st) * o }
+        Yerlesim { o, uzun, ogeler, medya, medya_en: m * o, gosterge, saat: gosterge + g * o, denetim: gosterge + (g + st) * o }
     }
     /// İçeriğe göre pencere boyutu (DIP).
     pub fn boyut(&self) -> (f32, f32) { let y = self.yerlesim(); self.yon.pencere(y.uzun, KALIN * y.o) }
@@ -321,16 +324,16 @@ impl Gorunum for BarGorunum {
         let gn = xy(gunes_u, -d.y(gunes_u));
         let tm = t();
         let acilma = acik.map_or(0.0, |a| a.2.min(1.0));
+        let altinda = acik.is_some_and(|a| gunes_u > a.0 && gunes_u < a.1); // ışık panelin altında kaldıysa panelin üst kenarındadır
         if self.kip != 1 && cek < 0.999 {
             c.golge(kut(0.0, 0.0, uz, tk), dr, 8.0, Renk::SIYAH.alfa(0.34));
             if let (2, Some(r)) = (self.kip, &self.buzlu) { c.resim_kapla(kut(0.0, 0.0, uz, tk), dr, r, 1.0) }
             c.yol_doldur(&bicim, tm.panel.alfa(1.0 - self.saydam * (1.0 - acilma)));
-            c.yol_isik(&bicim, gn, if yon.dikey() { b(70.0) } else { b(210.0) }, if yon.dikey() { b(210.0) } else { b(70.0) }, &[(0.0, g.isik.alfa(0.12)), (0.4, g.isik.alfa(0.04)), (1.0, g.isik.alfa(0.0))]);
+            if !altinda { c.yol_isik(&bicim, gn, if yon.dikey() { b(70.0) } else { b(210.0) }, if yon.dikey() { b(210.0) } else { b(70.0) }, &[(0.0, g.isik.alfa(0.12)), (0.4, g.isik.alfa(0.04)), (1.0, g.isik.alfa(0.0))]) }
         }
         if cek < 0.999 || self.cizgi {
             isikli_cizgi(c, &kenar, gn, &g);
-            // ışık panelin altında kaldıysa panelin üst kenarındadır
-            if acik.is_none_or(|a| gunes_u < a.0 || gunes_u > a.1) {
+            if !altinda {
                 let yr = b(26.0 + 70.0 * g.tirmanis);
                 let (a, e) = ((gunes_u - yr).max(dr), (gunes_u + yr).min(uz - dr));
                 let iz = Yol::kur(|k| { let q = xy(a, -d.y(a)); k.git(q.x, q.y); ust(k, a, e) });
@@ -435,7 +438,7 @@ impl Gorunum for BarGorunum {
                 }
             }
         }
-        if !self.ogeler.is_empty() { ayrac(c, y.medya - b(6.5)) }
+        if !self.ogeler.is_empty() { ayrac(c, y.ogeler + b(HUCRE * self.ogeler.len() as f32 + 6.5)) }
 
         // ---------- çalan parça
         if let Some(md) = self.medya.clone() {
