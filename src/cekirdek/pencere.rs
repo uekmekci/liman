@@ -265,6 +265,8 @@ impl Pencere {
     }
     /// Sol üst köşe (piksel).
     pub fn yer(&self) -> (i32, i32) { if self.0.kagit { return self.0.yerlesim.get() } let mut r = RECT::default(); unsafe { let _ = GetWindowRect(self.hwnd(), &mut r); } (r.left, r.top) }
+    /// Klavye odağı kodla taşındı (ok tuşlarıyla liste): ekran okuyucuya bildirir.
+    pub fn odak_duyur(&self) { super::erisim::odak_degisti(self) }
     /// Pencerenin bulunduğu ekran (piksel): x, y, en, boy.
     pub fn ekran_px(&self) -> (i32, i32, i32, i32) { ekran(self.hwnd()).0 }
     pub fn calisma_px(&self) -> (i32, i32, i32, i32) { ekran(self.hwnd()).1 }
