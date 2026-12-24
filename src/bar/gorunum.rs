@@ -117,12 +117,14 @@ impl BarGorunum {
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
-        let m = self.medya.as_ref().map_or(0.0, |_| if dik { HUCRE } else { 250.0 });
         let g = if self.gosterge.is_some() { HUCRE } else { 0.0 };
         let st = if self.saat { if dik { 40.0 } else { 58.0 } } else { 0.0 };
         let d = 66.0;
         let bosluk = 13.0;
-        let ham = 8.0 + HUCRE + bosluk + self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk } + if m > 0.0 { m + bosluk } else { 0.0 } + g + st + d + 8.0;
+        let gerisi = 8.0 + HUCRE + bosluk + self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk } + g + st + d + 8.0;
+        // yer darsa (1366×768'de çok program) her şey küçülmeden önce çalan parça yalnız kapağına iner
+        let m = self.medya.as_ref().map_or(0.0, |_| if dik || gerisi + 250.0 + bosluk > self.en_uzun { HUCRE } else { 250.0 });
+        let ham = gerisi + if m > 0.0 { m + bosluk } else { 0.0 };
         let o = (self.en_uzun / ham).min(1.0);
         let ogeler = (8.0 + HUCRE + bosluk) * o;
         let uzun = (ham * o).max(self.en_az.min(self.en_uzun));
@@ -478,7 +480,8 @@ impl Gorunum for BarGorunum {
             if e.basti { self.halkala(u, z); c.surdur() }
             if e.sag { sag = Some(i) }
             if e.orta && !self.ogeler[i].u.klasor() { self.yap(Eylem::YeniPencere(i), &p) }
-            if e.tik {
+            // 5-10 DIP kıpırdayan basış sürükleme başlatmadı: tıktır, titreyen elde ve dokunmatikte kaybolmasın
+            if e.tik || e.birakti && self.surukle.is_none() {
                 self.onizlenen = None; self.bekleyen = None;
                 self.yap(Eylem::OnizleBirak, &p);
                 if self.ogeler[i].u.klasor() { self.yap(Eylem::Klasor(i, u), &p) }
@@ -494,17 +497,19 @@ impl Gorunum for BarGorunum {
 
         // ---------- çalan parça
         if let Some(md) = self.medya.clone() {
+            let dar = y.medya_en < b(250.0) - 1.0;
             let k = yon.kutu(tk, y.medya, 0.0, y.medya_en, tk).kay(kay.x, kay.y);
             let e = c.bolge_ayrinti(kimlik("medya"), k, Imlec::Ok, false, &format!("Çalan: {} – {}", md.baslik, md.sanatci), Rol::Bilgi);
             bar_sag |= e.sag;
-            let kp = c.px_kutu(if yon.dikey() { k.ortala(b(36.0), b(36.0)) } else { kutu(k.x, k.y + (k.h - b(38.0)) / 2.0, b(38.0), b(38.0)) });
+            let kp = c.px_kutu(if dar { k.ortala(b(36.0), b(36.0)) } else { kutu(k.x, k.y + (k.h - b(38.0)) / 2.0, b(38.0), b(38.0)) });
             c.dolgu(kp, b(10.0), tm.kart);
             if let Some(r) = &md.kapak { c.resim_kapla(kp, b(10.0), r, 1.0) } else { c.simge(kp.ic(b(10.0)), simge::MUZIK, tm.soluk) }
-            if yon.dikey() {
+            if dar {
                 let q = c.gec(kimlik("medya-u"), e.uzerinde);
                 if q > 0.01 { c.dolgu(kp, b(10.0), Renk::SIYAH.alfa(0.5 * q)) }
                 let e = c.simge_dugme(kp, if md.caliyor { simge::DURAKLAT } else { simge::OYNAT }, if md.caliyor { "Duraklat" } else { "Oynat" });
                 bar_sag |= e.sag;
+                c.ipucu(&e, &format!("{} – {}", md.baslik, md.sanatci)); // parçanın adı başka yerde görünmüyor
                 if e.tik { self.yap(Eylem::Medya(0), &p) }
             } else {
                 let mut a = kutu(kp.sag_x() + b(10.0), k.y, k.sag_x() - kp.sag_x() - b(10.0), k.h);
@@ -727,6 +732,20 @@ pub mod sinama {
         assert_eq!(sira(&s), ["Hesap Makinesi", "İş"]);
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
+    #[test] fn dar_ekran() {
+        // 1366×768'de (ve %125'te 1093 DIP) çok program: önce çalan parça kapağına iner, simgeler okunur kalır; hepsi ekrana sığar
+        sinama_baslat(); saatte(16.0, 0x5B3A6E);
+        for (en, adet, en_kucuk) in [(1366.0, 18, 0.99), (1093.0, 18, 0.80), (911.0, 24, 0.55)] {
+            let mut v = ornek(|_, _| {}); v.en_uzun = en - 2.0 * UC; v.saat = true;
+            while v.ogeler.len() < adet { let i = v.ogeler.len(); v.ogeler.push(Oge { u: Uyg::yeni(&format!("Program {i}"), &format!("p{i}")), pencereler: vec![99], ..Default::default() }) }
+            let y = v.yerlesim(); assert!(y.o >= en_kucuk && y.uzun <= v.en_uzun + 0.01, "{en}: {} {}", y.o, y.uzun);
+            let s = Sahne::al(Pencere::ac(Ayar::yeni(Tur::Katman, "bar", en, 100.0), v).unwrap());
+            for a in ["Uygulamalar", "Program 17", "Duraklat", "Pil: %62", "Denetim merkezi"] { let k = s.bul(a).unwrap_or_else(|| panic!("{en}: {a}")); assert!(k.x >= 0.0 && k.sag_x() <= en, "{en}: {a} {k:?}") }
+            s.kaydet(Path::new(&format!("target/bar-dar-{en}.png")), Some((Renk::h(0x5B3A6E), Renk::h(0xE58A52))));
+            s.p.kapat(); s.durul();
+        }
+        gok::ani_sabitle(None);
+    }
     #[test] fn disaridan_birakilan() {
         // Gezgin'den bırakılan dosyalar bırakılan yere kendi sıralarıyla girer; klasör karosunun üstüne bırakılan içine girer;
         // denetim merkezinden sürüklenen araç bir programın ortasına hemen bırakılırsa klasör açılmaz, araya girer
@@ -776,6 +795,10 @@ pub mod sinama {
         s.tikla("Uygulamalar"); s.tikla("Denetim merkezi"); s.tikla("Duraklat"); s.tikla("Paint");
         assert!(matches!(al()[..], [Eylem::Baslatici(_), Eylem::Denetim(_), Eylem::Medya(0), Eylem::Ac(6)]));
         s.tikla("Araçlar"); assert!(matches!(al()[..], [Eylem::Klasor(3, _)]));
+        // basarken 7 DIP kayan el: yine tık
+        let a = s.bul("Kayıt Defteri").unwrap();
+        s.bas(Dugme::Sol, a.mx(), a.my()); s.fare(a.mx() + 7.0, a.my()); s.birak(Dugme::Sol, a.mx() + 7.0, a.my());
+        assert!(matches!(al()[..], [Eylem::Ac(7)]));
         // sürükle: Paint'i başa al
         let (a, b) = (s.bul("Paint").unwrap(), s.bul("Dosyalar").unwrap());
         s.surukle((a.mx(), a.my()), (b.x + 3.0, b.my()));

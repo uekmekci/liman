@@ -129,6 +129,14 @@ mod sinama {
         s.tikla("Paint"); s.sag_tikla("Edge");
         sahne_bul::<menu::MenuGorunum>().unwrap().tikla("Klasörden çıkar"); s.durul();
         assert_eq!(*l.borrow(), ["aç Paint", "çıkar Edge"]);
+        // basarken 7 DIP kayan el tıktır; gerçek sürükleme bara komut verir, tık saymaz
+        let kom = Rc::new(RefCell::new(vec![])); let k2 = kom.clone(); crate::kabuk::isleyen(move |k| k2.borrow_mut().push(k));
+        let k = s.bul("Paint").unwrap();
+        s.bas(Dugme::Sol, k.mx(), k.my()); s.fare(k.mx() + 7.0, k.my()); s.birak(Dugme::Sol, k.mx() + 7.0, k.my());
+        assert_eq!(l.borrow().len(), 3); assert!(kom.borrow().is_empty());
+        s.surukle((k.mx(), k.my()), (k.mx(), k.my() + 60.0)); s.durul();
+        assert_eq!(l.borrow().len(), 3); assert!(matches!(kom.borrow()[..], [crate::kabuk::Komut::Surukle(..), .., crate::kabuk::Komut::SurukleBirak]), "{:?}", kom.borrow());
+        l.borrow_mut().truncate(2); crate::kabuk::isleyen(|_| {});
         panel::kapat::<KlasorIcerik>(&p); s.durul(); p.kapat(); s.durul();
         // uzun adlar iki satıra sığar, kesilmez
         let p = panel::pencere(KlasorIcerik::yeni(|_| {}, |_| {}));

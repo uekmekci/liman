@@ -12,6 +12,7 @@ impl KlasorIcerik {
 impl Icerik for KlasorIcerik {
     const AD: &'static str = "Klasör";
     fn boyut(&self) -> (f32, f32) { let s = self.sutun(); (s as f32 * HUCRE.0 + 24.0, self.k.uyeler.len().div_ceil(s).clamp(1, 4) as f32 * HUCRE.1 + 60.0) }
+    fn kapandi(&mut self, _p: &Pencere) { self.suruklenen = None }
     // etkinleşir: dışarı tıklanınca ve Esc ile kapanır, üyeleri Tab ve Enter ile açılır
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
         let mut a = k.ic(12.0);
@@ -31,8 +32,8 @@ impl Icerik for KlasorIcerik {
             let sk = ic.ust(48.0);
             oge_ciz(c, c.px_kutu(sk.ortala(40.0, 40.0)), u, 1.0);
             c.yazi(ic, &u.ad, yz(12.0).orta().ustte().sar(14.0)); // "Ekran görüntüsü", "Son komutu tekrarla": iki satır
-            if e.tik { tik = Some(u.clone()) }
-            if let Some(_) = e.surukle { if let Some(f) = c.fare() { let y = c.p.ekranda(kutu(f.x, f.y, 0.0, 0.0)); kabuk::komut(Komut::Surukle(u.clone(), (y.0, y.1))); self.suruklenen = Some(i) } }
+            if e.tik || e.birakti && self.suruklenen.is_none() { tik = Some(u.clone()) } // 10 DIP'e varmadan bırakılan basış tıktır
+            if e.surukle.is_some_and(|(x, y)| self.suruklenen.is_some() || x * x + y * y > 100.0) { if let Some(f) = c.fare() { let y = c.p.ekranda(kutu(f.x, f.y, 0.0, 0.0)); kabuk::komut(Komut::Surukle(u.clone(), (y.0, y.1))); self.suruklenen = Some(i) } }
             if e.birakti && self.suruklenen.take().is_some() { kabuk::komut(Komut::SurukleBirak) }
             if e.sag { let u = u.clone(); Menu::<super::panel::Panel<KlasorIcerik>>::yeni().baslik(&u.ad.clone()).oge("Klasörden çıkar", simge::KLASOR_ACIK, "", move |v, _| (v.i.cikar)(&u)).ac_farede(c.p) }
         });

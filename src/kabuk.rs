@@ -239,7 +239,7 @@ impl Kabuk {
             Eylem::BildirimSimgeleri => cubuk::kullan(),
             Eylem::PencereyiKapat(h) => pencereler::kapat(h, self.pid(h)),
             Eylem::Medya(k) => medya::komut(k),
-            Eylem::Sabitler(m) => { if let Some(l) = self.bar.ile::<BarGorunum, _>(|v, _| v.sabitler()) { sabit_kur(l) } ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur() }
+            Eylem::Sabitler(m) => { if let Some(l) = self.bar.ile::<BarGorunum, _>(|v, _| v.sabitler()) { sabit_kur(l) } ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur(); self.klasoru_tazele() }
             Eylem::Onizle(i, u) => {
                 let Some(o) = oge(self, i) else { return };
                 if self.acik.is_some_and(|a| a != PanelTur::Onizleme) { return }
@@ -305,6 +305,15 @@ impl Kabuk {
             if e == Some(true) { prtsc_devral() }
         }));
         self.soruyu_getir_sonra();
+    }
+    /// Açık klasör panelinden bara sürüklenen üye klasörden çıktı: panel eski üyeyi göstermesin; boşalan klasörün paneli kapanır.
+    fn klasoru_tazele(&mut self) {
+        if self.acik != Some(PanelTur::Klasor) { return }
+        let Some(yol) = self.klasor.ile::<panel::Panel<KlasorIcerik>, _>(|v, _| v.i.k.yol.clone()) else { return };
+        match self.bar.ile::<BarGorunum, _>(|v, _| v.ogeler.iter().position(|o| o.u.yol == yol).map(|i| (i, v.ogeler[i].u.clone()))).flatten() {
+            Some((i, u)) => { self.klasor.ile::<panel::Panel<KlasorIcerik>, _>(|v, _| v.i.k = u); let u = self.u_yeri(i); self.panel_ac(PanelTur::Klasor, u) }
+            None => self.panel_kapat(false),
+        }
     }
     fn sabit_degis(&mut self, f: impl FnOnce(&mut Vec<Uyg>)) { let mut l = sabitler(); f(&mut l); let m = model::yaz(&l); sabit_kur(l); ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur() }
     fn komut(&mut self, k: Komut) {
