@@ -1,8 +1,8 @@
 //! Başlatıcı: çizgiden yükselen panelin içeriği. Yazınca arar (uygulama, araç, ayar sayfası, hesap, web adresi, dosya); yazmadan tek sayfa:
 //! sabitlenenler, gruplar, son dosyalar, A–Z bütün uygulamalar. Çizimi `cizim.rs`'te.
-use crate::{bar::{model::Uyg, panel::{self, Icerik, Panel}}, cekirdek::{menu::MenuGorunum, *}, kabuk::{self, Komut}, sistem::calistir::Guc};
+use crate::{bar::{model::Uyg, panel::{self, Icerik, Panel}}, cekirdek::*, kabuk::{self, Komut}, sistem::calistir::Guc};
 use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
-use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId}};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod cizim; mod dis; mod dizin; mod dosyalar; mod esle; mod gruplar; mod katalog; mod kullanim;
 #[cfg(test)] mod sinama;
 use dis::Dis;
@@ -316,20 +316,6 @@ impl BaslaticiIcerik {
 /// Bara sabitler / kaldırır; komut bu olaydan sonra işlenir, sayfa ondan sonra yenilenir.
 fn sabitle(u: Uyg, p: &Pencere) { kabuk::komut(Komut::SabitDegis(u)); let p = p.clone(); sonra(30, move || p.yenile()); }
 
-/// Kendi menümüz ön pencere olunca panel kapanmaz. Menü bitince: ön pencere bizdeyse panel öne döner, kullanıcı başka yere geçtiyse kapanır.
-fn menu_bekle(p: &Pencere) {
-    let p = p.clone();
-    sonra(60, move || {
-        if bul_tur::<MenuGorunum>().is_some() { return menu_bekle(&p) }
-        if !p.gorunur() { return }
-        let on = unsafe { GetForegroundWindow() };
-        if on == p.hwnd() { return }
-        let mut pid = 0;
-        unsafe { GetWindowThreadProcessId(on, Some(&mut pid)); }
-        if on.0.is_null() || pid == std::process::id() { p.one_getir() } else { panel::kapat::<BaslaticiIcerik>(&p) }
-    });
-}
-
 impl Icerik for BaslaticiIcerik {
     /// 600 × 640; alçak ekranda (ya da büyük ölçekte) bar ile ekran kenarı arasına sığar.
     fn boyut(&self) -> (f32, f32) {
@@ -354,10 +340,7 @@ impl Icerik for BaslaticiIcerik {
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) { self.sayfayi_ciz(c, k) }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         match o {
-            Olay::Etkin(false) if bul_tur::<MenuGorunum>().is_some() => { menu_bekle(p); true }
             Olay::Odak(false) => { self.tasima_iptal(); false }
-            // Alt+F4 pencereyi yok etmesin
-            Olay::Kapat => { kabuk::komut(Komut::PanelKapat); true }
             // odak satırdayken yazmaya başlanınca arama sürer
             Olay::Yazi(k) if !k.is_control() && self.adlama.is_none() && !(*k == ' ' && self.sorgu.is_empty()) => { self.sorgu.push(*k); self.sorgu_degisti(); self.odak_ara(); true }
             Olay::Tus { tus, ctrl, shift, alt: false, .. } => self.tus(VIRTUAL_KEY(*tus), *ctrl, *shift, p),

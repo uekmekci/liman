@@ -210,12 +210,13 @@ impl Gezgin {
     }
     /// Uzak yerin (FTP, ağ) listesi parça parça.
     fn parca(&mut self, no: u64, bilet: u64, c: Parca, ilk: bool, p: &Pencere) {
+        let gizli = self.gizli;
         let Some(y) = self.bul(no) else { return };
         if y.bilet != bilet { return }
         match c {
             Parca::Ogeler(l) => {
                 let eski = if ilk { vec![] } else { y.hepsi.as_ref().clone() };
-                let yeni = birlestir(if ilk && y.hazir && y.yukleme.as_ref().is_some_and(|u| u.nasil == Nasil::Yenile) { Some(&y.hepsi) } else { None }, l.into_iter().map(Satir::from).collect(), &y.sonraki_no);
+                let yeni = birlestir(if ilk && y.hazir && y.yukleme.as_ref().is_some_and(|u| u.nasil == Nasil::Yenile) { Some(&y.hepsi) } else { None }, l.into_iter().map(Satir::from).filter(|s: &Satir| gizli || s.oz & GIZLI == 0).collect(), &y.sonraki_no);
                 let h = Arc::new(tara::ekle(eski, yeni));
                 let (g, s) = (duzenle(&h, y.sira, &y.aranan()), y.sira);
                 self.geldi(no, bilet, h, g, s, false, p)
@@ -400,6 +401,12 @@ impl Gezgin {
         let posta = p.posta::<Gezgin>();
         let iptal = baslat(Arc::new(move |d| posta.gonder(move |g, p| g.is_durum(no, d, p))));
         if let Some(x) = self.isler.iter_mut().find(|x| x.no == no) { if x.iptal.edildi() { iptal.et() } x.iptal = iptal }
+    }
+    /// Bırakılan posta ekleri getiriliyor: bu işi biz başlatmadık, satırı ilk haberde açılır.
+    pub fn getirilen(&mut self, d: IsDurum, p: &Pencere) {
+        const NO: u64 = u64::MAX;
+        if !self.isler.iter().any(|x| x.no == NO) { self.isler.push(Suren { no: NO, durum: Ilerleme { oran: -1.0, ..Default::default() }, iptal: Iptal::default(), sonra: None, tazele: true }) }
+        self.is_durum(NO, d, p)
     }
     fn is_durum(&mut self, no: u64, d: IsDurum, p: &Pencere) {
         let Some(i) = self.isler.iter().position(|x| x.no == no) else { return };

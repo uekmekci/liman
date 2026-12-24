@@ -1,6 +1,6 @@
 //! Ayarlar penceresi (kabuk sürecinde). Değişiklik anında uygulanır; üstteki küçük masa sonucu gösterir.
 //! Her ayar `S` listesinde bir satırdır: bölümü, adı, tek cümlelik açıklaması ve denetimi. Arama aynı listeyi süzer.
-use crate::{ayarlar::{self, Ayarlar, RENKLER}, bar::gorunum::ufuk_isareti, cekirdek::*, gok, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum}};
+use crate::{ayarlar::{self, Ayarlar, RENKLER}, bar::gorunum::ufuk_isareti, cekirdek::*, gok, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
 use sehir::{Hata, Yer};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod masa; mod sehir;
@@ -12,10 +12,10 @@ const BOLUMLER: [(Bolum, &str, Simge); 6] = [(Bolum::Gorunum, "Görünüm", simg
 const CUBUK: Simge = simge::Simge("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 16h8");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum S { Ton, Canli, Stil, Konum, Saydam, Gosterge, BarSaat, Cizgi, Parca, SaatStil, SaatBoyut, Hava, HavaEn, Sehir, Acilis, Cubuk, Gezgin, Kisayol, Surum, Klasor, Baglar }
+enum S { Ton, Canli, Stil, Konum, Saydam, Gosterge, BarSaat, Cizgi, Parca, SaatStil, SaatBoyut, Hava, HavaEn, Sehir, Acilis, Cubuk, Gezgin, Kisayol, Kaldir, Surum, Klasor, Baglar }
 use S::*;
 /// (ayar, bölüm, ad, açıklama, aramada bulunacağı başka sözler)
-const L: [(S, Bolum, &str, &str, &str); 21] = [
+const L: [(S, Bolum, &str, &str, &str); 22] = [
     (Ton, Bolum::Gorunum, "Renk", "Barın ve panellerin tonu. Duvar kâğıdından seçilirse kâğıt değişince o da değişir.", "tema palet koyu duvar kâğıdı"),
     (Canli, Bolum::Gorunum, "Canlandırmalar", "Kapalıyken paneller beklemeden açılır; yavaş bilgisayarda ferahlatır.", "animasyon hareket efekt hız"),
     (Stil, Bolum::Bar, "Bar stili", "Cam duvar kâğıdını hafifçe geçirir, buzlu bulanıklaştırır, şeffafta yalnız çizgi ve simgeler kalır.", "cam şeffaf buzlu bulanık"),
@@ -34,6 +34,7 @@ const L: [(S, Bolum, &str, &str, &str); 21] = [
     (Cubuk, Bolum::Sistem, "Windows görev çubuğunu gizle", "Program kapanınca görev çubuğu her durumda geri gelir.", "taskbar çubuk görev"),
     (Gezgin, Bolum::Sistem, "Klasörleri Dosyalar ile aç", "Masaüstünden ve öbür programlardan açılan klasörler Dosyalar'da açılır. Win+E yine Windows Gezgini'ni açar.", "explorer gezgin varsayılan"),
     (Kisayol, Bolum::Sistem, "Kısayollar", "", "klavye tuş ekran görüntüsü başlatıcı"),
+    (Kaldir, Bolum::Sistem, "Bilgisayardan kaldır", "Görev çubuğunu, açılış kaydını, klasör ayarını ve PrtScn tuşunu eski haline getirip programı kapatır. Programın klasörünü sonra silebilirsin.", "sil uninstall kur geri al"),
     (Surum, Bolum::Hakkinda, "Win Bar Desktop", "", "sürüm lisans mit hakkında"),
     (Klasor, Bolum::Hakkinda, "Ayar klasörü", "Ayarlar, sabitlenenler ve hesap geçmişi burada düz metin dosyalarında durur; kopyalarsan yedeğin olur.", "yedek dosya"),
     (Baglar, Bolum::Hakkinda, "Kaynak kod", "Program özgür yazılımdır. Hata ve öneriler için GitHub'daki sayfası kullanılır.", "github lisans hata öneri"),
@@ -53,6 +54,8 @@ struct AyarGorunum {
     sehir: String, arama: Arama, arama_no: u32, zamanli: usize,
     /// None: Windows'tan okunuyor. `hata`: istenen olmadı.
     acilis: Option<bool>, gezgin: Option<bool>, hata: Option<S>,
+    /// "Kaldır" bir kez tıklandı: emin mi diye soruluyor.
+    kaldir: bool,
     son_odak: u64,
 }
 
@@ -64,8 +67,8 @@ fn okunur(r: Renk) -> Renk {
 }
 
 impl AyarGorunum {
-    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, son_odak: 0 } }
-    fn bolume(&mut self, g: &mut Girdi, b: Bolum) { self.bolum = b; self.aranan.clear(); g.kaydir_kur(kimlik("icerik"), 0.0) }
+    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, kaldir: false, son_odak: 0 } }
+    fn bolume(&mut self, g: &mut Girdi, b: Bolum) { self.bolum = b; self.kaldir = false; self.aranan.clear(); g.kaydir_kur(kimlik("icerik"), 0.0) }
     fn gorunen(&self) -> Vec<S> {
         let a = hesap::kucuk(self.aranan.trim());
         L.iter().filter(|(_, b, ad, ac, ek)| if a.is_empty() { *b == self.bolum } else { let h = hesap::kucuk(&format!("{ad} {ac} {ek}")); a.split_whitespace().all(|s| h.contains(s)) }).map(|x| x.0).collect()
@@ -273,6 +276,23 @@ impl AyarGorunum {
                     for m in tuslar.iter().rev() { let y = yz(12.0).kalin(500).renk(t.yazi); let k = r.sag(olc(m, y).0 + 18.0).ortala(olc(m, y).0 + 18.0, 24.0); c.dolgu(k, 6.0, t.secili); c.yazi(k, m, y.orta()); r.sag(6.0); }
                     c.yazi(r, ad, yz(13.0).renk(t.soluk));
                 }
+                // tuş başka programdaysa söyle, Windows'unkiyse almayı öner
+                let uyari = t.uyari.karis(t.yazi, 0.45);
+                if dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) == Some(false) {
+                    if prtsc::windowsun() {
+                        Self::not(c, a, "PrtScn tuşunu şimdi Windows'un Ekran Alıntısı Aracı kullanıyor.", uyari);
+                        let d = a.ust(34.0); a.ust(14.0);
+                        if c.dugme(kutu(d.x, d.y, 210.0, 34.0), None, "Bu tuşu bana ver", false).tik { kabuk::prtsc_devral() }
+                    } else { Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari) }
+                }
+                for (ad, tus) in [("Ctrl + Alt + Boşluk", VK_SPACE), ("Ctrl + Alt + R", VK_R)] { if dongu::kisayol_bizde(tus, MOD_CONTROL | MOD_ALT) == Some(false) { Self::not(c, a, &format!("{ad} başka bir programda; o program açıkken burada çalışmaz."), uyari) } }
+            }
+            Kaldir => {
+                let d = Self::satir(c, a, s, if self.kaldir { 232.0 } else { 112.0 }, 34.0);
+                if self.kaldir {
+                    if c.dugme(kutu(d.x, d.y, 112.0, 34.0), None, "Vazgeç", false).tik { self.kaldir = false }
+                    if c.dugme(kutu(d.x + 120.0, d.y, 112.0, 34.0), None, "Evet, kaldır", true).tik { self.kaldir = false; if !sinamada() { is(|| { let _ = std::env::current_exe().and_then(|e| std::process::Command::new(e).arg("--kaldir").spawn()); }) } }
+                } else if c.dugme(d, None, "Kaldır…", false).tik { self.kaldir = true }
             }
             Surum => {
                 a.ust(8.0);

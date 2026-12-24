@@ -89,6 +89,7 @@ pub fn dinle(f: impl Fn(&Ayarlar) + 'static) { DINLE.with(|d| d.borrow_mut().pus
 pub fn yukle() {
     let a = match ayar::oku(DOSYA) { Some(m) => Ayarlar::coz(&m), None => Ayarlar::eskiden(&ayar::oku("tema.txt").unwrap_or_default(), &ayar::oku("sehir.txt").unwrap_or_default(), crate::sistem::olcum::pil().is_some()) };
     A.with(|x| *x.borrow_mut() = a);
+    if let Some((k, b)) = crate::masaustu::sakli_gok() { gok::kur(k, b) }
     uygula()
 }
 /// Başka bir sürecimiz ayarı değiştirdi: yeniden oku.
@@ -106,7 +107,7 @@ pub fn degistir(f: impl FnOnce(&mut Ayarlar)) {
 /// Gövde rengi: kullanıcının seçtiği ya da duvar kâğıdından.
 pub fn govde(a: &Ayarlar) -> Renk { a.renk.unwrap_or_else(|| gok::govde_rengi(a.duvar)) }
 /// Temayı ayarlardan ve gökten kurar. Gök değiştikçe (gün ilerledikçe) yeniden çağrılır.
-pub fn uygula() { let a = al(); tema::kur(gok::simdi().tema(govde(&a))) }
+pub fn uygula() { let a = al(); pencere::canli_kur(a.canli); tema::kur(gok::simdi().tema(govde(&a))) }
 
 #[cfg(test)]
 mod sinama {

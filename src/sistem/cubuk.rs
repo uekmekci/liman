@@ -28,10 +28,11 @@ trait Dunya {
     /// Explorer'ın süreç numarası; çalışmıyorsa 0.
     fn kabuk(&self) -> u32;
     fn kabuk_yasi(&self) -> u64;
-    /// Bütün ekranlardaki Windows görev çubukları; ilki birincil ekranınki. Başka programların aynı sınıftaki pencereleri değil.
+    /// Bütün ekranlardaki Windows görev çubukları; ilki birincil ekranınki. Yalnız o gizlenir: barımız öbür ekranlarda yok, oralarda çubuk kendiliğinden gizlenen olarak kalır.
     fn cubuklar(&self) -> Vec<isize>;
     fn yanitli(&self) -> bool;
     fn gorunur(&self, h: isize) -> bool;
+    /// Kullanıcı şu an çubuğu (ya da ondan açılan bir yüzeyi) kullanıyor.
     fn odakta(&self, h: isize) -> bool;
     fn goster(&mut self, h: isize);
     fn gizle(&mut self, h: isize);
@@ -101,11 +102,12 @@ impl Cubuk {
         if !hazir || z < self.imza_an + dinlen { return Some(z + 250) }
         if !d.yanitli() { return Some(z + 1000) }
         // var olan kayıt doğrudur: şimdiki durum, ölen kopyamızın kurduğu olabilir. Kayıtsız gizli çubuk da kullanıcının ayarı değildir.
-        let asil = d.kayit().map_or_else(|| if self.imza.1.iter().any(|h| !d.gorunur(*h)) { 0 } else { d.durum() }, |k| k.durum);
+        let ilk = self.imza.1[0];
+        let asil = d.kayit().map_or_else(|| if d.gorunur(ilk) { d.durum() } else { 0 }, |k| k.durum);
         if !d.kayit_yaz(&Kayit { durum: asil, pid: self.pid, bas: self.bas, takildi: false }) { self.iste = false; self.evre = Evre::Bosta; return None }
         self.hatira = Some(asil);
         otomatik_kur(d);
-        for h in self.imza.1.clone() { if d.gorunur(h) { d.gizle(h) } }
+        if d.gorunur(ilk) { d.gizle(ilk) }
         self.evre = Evre::Gizli;
         (self.onar, self.onar_vakti, self.son) = (0, z + ONAR[0], z);
         Some(self.onar_vakti)
@@ -122,16 +124,15 @@ impl Cubuk {
         }
         self.imza.1 = l.clone();
         let mut sonraki = None;
-        if l.iter().any(|h| d.gorunur(*h)) {
+        if let Some(h) = l.first().copied().filter(|h| d.gorunur(*h)) {
             match d.kayit() {
                 Some(y) if y.pid == self.pid => if y.takildi { return Some(z + 2000) },
                 _ => { self.iste = false; self.hatira = None; self.evre = Evre::Bosta; return None } // kullanıcı `--geri` ile geri aldı
             }
             if z < self.dinlen { return Some(self.dinlen) }
             // odaktaysa kullanıcı klavyeyle içindedir: ön pencere değişince yeniden bakılır
-            let gizlenecek: Vec<isize> = l.into_iter().filter(|h| d.gorunur(*h) && !d.odakta(*h)).collect();
-            if !gizlenecek.is_empty() {
-                for h in gizlenecek { d.gizle(h) }
+            if !d.odakta(h) {
+                d.gizle(h);
                 if z > self.son.max(self.dinlen) + 60_000 { self.dinlen_sure = DINLEN }
                 self.son = z;
                 self.gosterme.push_back(z);
@@ -151,26 +152,27 @@ impl Cubuk {
 
 // ---------- bekçinin kararları
 #[derive(Debug, PartialEq)]
-enum NabizIs { Yok, Goster, Gizle }
+enum NabizIs { Yok, Goster, Gizle, /** bir dakikadan uzun süredir donuk: bitir, yeniden başlat */ Bitir }
 #[derive(Default)]
 struct Nabiz { kayip: u8, gosterildi: bool }
 impl Nabiz {
     fn vur(&mut self, yanit: bool) -> NabizIs {
         if yanit { self.kayip = 0; return if std::mem::take(&mut self.gosterildi) { NabizIs::Gizle } else { NabizIs::Yok } }
         self.kayip = self.kayip.saturating_add(1);
+        if self.kayip == 20 { return NabizIs::Bitir }
         if self.kayip >= 4 && !self.gosterildi { self.gosterildi = true; NabizIs::Goster } else { NabizIs::Yok }
     }
 }
 fn nabiz_isle(d: &mut impl Dunya, is: NabizIs, pid: u32) {
     let Some(k) = d.kayit().filter(|k| k.pid == pid) else { return };
     match is {
-        NabizIs::Yok => {}
+        NabizIs::Yok | NabizIs::Bitir => {}
         NabizIs::Goster => { geri(d, None, false); }
-        NabizIs::Gizle => { d.kayit_yaz(&Kayit { takildi: false, ..k }); otomatik_kur(d); for h in d.cubuklar() { if d.gorunur(h) { d.gizle(h) } } }
+        NabizIs::Gizle => { d.kayit_yaz(&Kayit { takildi: false, ..k }); otomatik_kur(d); if let Some(h) = d.cubuklar().first().copied().filter(|h| d.gorunur(*h)) { d.gizle(h) } }
     }
 }
-/// Kendiliğinden mi düştü; 0, 1 ve -1 birinin bilerek kapattığını söyler.
-fn cokme(kod: u32) -> bool { kod >= 0x8000_0000 && kod != u32::MAX }
+/// Kendiliğinden mi düştü; 0, 1 ve -1 birinin bilerek kapattığını söyler. 101: Rust'ın kendi hatası (panik).
+fn cokme(kod: u32) -> bool { kod == 101 || kod >= 0x8000_0000 && kod != u32::MAX }
 /// Kaçıncı üst üste çöküş: kaç sn sonra yeniden başlatılsın. Bir dakika yaşayan kopya sayacı sıfırlar.
 fn yeniden(n: u32, yasam: Duration) -> Option<(u32, u64)> { let n = if yasam > Duration::from_secs(60) { 0 } else { n }; [1, 5, 15].get(n as usize).map(|b| (n + 1, *b)) }
 
@@ -200,7 +202,7 @@ impl Dunya for Win {
     fn cubuklar(&self) -> Vec<isize> { let p = self.kabuk(); if p == 0 { return Vec::new() } sirayla(w!("Shell_TrayWnd")).chain(sirayla(w!("Shell_SecondaryTrayWnd"))).filter(|h| pencere_pid(*h) == p).map(|h| h.0 as isize).collect() }
     fn yanitli(&self) -> bool { yanit(unsafe { GetShellWindow() }, 1000) && self.cubuklar().iter().all(|h| yanit(w(*h), 1000)) }
     fn gorunur(&self, h: isize) -> bool { unsafe { IsWindowVisible(w(h)).as_bool() } }
-    fn odakta(&self, h: isize) -> bool { unsafe { GetForegroundWindow() == w(h) } }
+    fn odakta(&self, _: isize) -> bool { let o = unsafe { GetForegroundWindow() }; !o.is_invalid() && pencere_pid(o) == self.kabuk() && !matches!(sinif(o).as_str(), "CabinetWClass" | "ExploreWClass" | "Progman" | "WorkerW") }
     fn goster(&mut self, h: isize) { unsafe { let _ = ShowWindow(w(h), SW_SHOWNA); } }
     fn gizle(&mut self, h: isize) { unsafe { let _ = ShowWindowAsync(w(h), SW_HIDE); } }
     fn durum(&self) -> u32 { ileti(ABM_GETSTATE, 0, 0) as u32 }
@@ -232,7 +234,7 @@ fn gerilen(r: Dikd, g: Dikd, a: Dikd) -> Option<(i32, i32, i32, i32)> {
 
 // ---------- koruyucu iş parçacığı
 #[derive(Clone, Copy, PartialEq)]
-enum Emir { Gizle, Goster, Bekci, Haber, Bak }
+enum Emir { Gizle, Goster, Kullan, Bekci, Haber, Bak }
 static EMIRLER: Mutex<Vec<Emir>> = Mutex::new(Vec::new());
 static GIZLI: AtomicBool = AtomicBool::new(false);
 static BITTI: AtomicBool = AtomicBool::new(false);
@@ -257,6 +259,8 @@ fn emret(e: Emir) {
 /// Gizler (Explorer hazır olunca, bekçi ayaktaysa). Arayüz iş parçacığında çağrılır.
 pub fn gizle() { emret(Emir::Gizle) }
 pub fn goster() { if GIZLI.load(SeqCst) || !kilit(&EMIRLER).is_empty() || HATIRA.load(SeqCst) != u32::MAX { emret(Emir::Goster) } }
+/// Gizliyken Windows görev çubuğunu kullanılsın diye çağırır (bildirim simgeleri): kullanıcı başka yere geçince yeniden gizlenir.
+pub fn kullan() { emret(Emir::Kullan) }
 /// Şu an gerçekten gizli mi (istenmiş olsa da Explorer hazır değilse false).
 pub fn gizli() -> bool { GIZLI.load(SeqCst) }
 /// `gizli()` değiştikçe (ve gizleme isteği reddedilince false ile) arayüz iş parçacığında: Explorer art arda çöküp vazgeçildiğinde ya da kullanıcı `--geri` dediğinde de haber verir.
@@ -307,6 +311,7 @@ fn koru_dongu(zil: HANDLE) {
                 // art arda üçüncü çöküşten sonra çubuk görünür kalır: kullanıcı masasız kalmasın
                 Emir::Gizle => if deneme_no() < 3 && ayakta(&mut bekci) { c.gizle(z) } else { red = true; ayar::kaydet_satir("hata.txt", "görev çubuğu güvenlik için gizlenmedi") },
                 Emir::Goster => c.goster(),
+                Emir::Kullan => if let Some(h) = d.cubuklar().first().copied().filter(|_| c.evre == Evre::Gizli) { d.goster(h); c.dinlen = z + 1500; unsafe { let _ = SetForegroundWindow(w(h)); } }
                 Emir::Haber => c.haber(z),
                 Emir::Bak => {}
             }
@@ -341,11 +346,13 @@ pub fn kabuk_bekle_esz() -> bool {
     }
     false
 }
+/// 2.x kopyası zorla kapatıldı: gizlediği çubuğu gösterir, kendiliğinden gizlenmeyi kapatır.
+pub fn eskiden_kalani_goster_esz() { if !sinamada() { geri(&mut Win::default(), Some(0), true); } }
 /// Eşzamanlı geri yükleme: `--geri`, çöküş ve çıkış yolu. Explorer donmuşsa en çok 3 sn bekletir (`--geri` 15 sn); kalanını bekçi tamamlar.
 pub fn geri_yukle_esz() {
     if sinamada() { return }
     BITTI.store(true, SeqCst);
-    let zorla = std::env::args().any(|a| a == "--geri");
+    let zorla = std::env::args().any(|a| a == "--geri" || a == "--kaldir");
     let hatira = Some(HATIRA.swap(u32::MAX, SeqCst)).filter(|h| *h != u32::MAX).or(zorla.then_some(0));
     let (tx, rx) = mpsc::channel();
     let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { geri(&mut Win::default(), hatira, true); let _ = tx.send(()); });
@@ -358,7 +365,7 @@ pub fn bekci(pid: u32) -> ! {
     const ARA: Duration = Duration::from_secs(5);
     let (dogum, mut d, mut nabiz) = (Instant::now(), Win::default(), Nabiz::default());
     let s = surec(pid, PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION);
-    let mut kod = 0;
+    let (mut kod, mut dondu) = (0, false);
     if let Some(s) = &s {
         let mut son = Instant::now();
         while unsafe { WaitForSingleObject(s.0, if nabiz.kayip > 0 { 1000 } else { ARA.as_millis() as u32 }) } != WAIT_OBJECT_0 {
@@ -367,6 +374,7 @@ pub fn bekci(pid: u32) -> ! {
             if uyudu { nabiz.kayip = 0; continue }
             let y = sirayla(w!("WinBarDesktop.Dongu")).find(|h| pencere_pid(*h) == pid).is_none_or(|h| !unsafe { IsHungAppWindow(h) }.as_bool() || yanit(h, 3000)); // boştaki süreci uyandırmadan sorar
             let i = nabiz.vur(y);
+            if i == NabizIs::Bitir { dondu = tek::bitir_esz(pid); if dondu { ayar::kaydet_satir("hata.txt", "program bir dakikadan uzun süre yanıt vermedi; kapatılıp yeniden başlatılıyor") } }
             nabiz_isle(&mut d, i, pid);
         }
         unsafe { let _ = GetExitCodeProcess(s.0, &mut kod); }
@@ -374,7 +382,7 @@ pub fn bekci(pid: u32) -> ! {
     // oturum kapanıyorsa gösterecek çubuk yok; kayıt durur, sonraki açılış kullanır. Yeni bir kopya kaydı üstlendiyse ona karışma.
     let bizim = |d: &Win| !kapaniyor() && d.kayit().is_some_and(|k| k.pid == pid);
     for _ in 0..300 { if !bizim(&d) || geri(&mut d, None, true) { break } std::thread::sleep(Duration::from_secs(2)); }
-    if cokme(kod) && !kapaniyor() {
+    if (dondu || cokme(kod)) && !kapaniyor() {
         if let Some((n, bekle)) = yeniden(deneme_no(), dogum.elapsed()) {
             std::thread::sleep(Duration::from_secs(bekle));
             if !tek::var_mi("kabuk") && !kapaniyor() { let _ = surec_baslat(&["--yeniden".into(), n.to_string()]); }
@@ -390,7 +398,8 @@ mod sinama {
     struct Sahte { kabuk: u32, yas: u64, l: Vec<(isize, bool)>, durum: u32, kayit: Option<Kayit>, yazilmaz: bool, yanitsiz: bool, odak: isize, inat: bool, yolda: Vec<isize>, koruyucu: Option<Box<Cubuk>>, gizleme: usize, kurma: usize, gerdi: usize }
     impl Sahte { fn yeni(durum: u32) -> Sahte { Sahte { kabuk: 50, yas: 1_000_000, l: vec![(1, true), (2, true)], durum, kayit: None, yazilmaz: false, yanitsiz: false, odak: 0, inat: false, yolda: vec![], koruyucu: None, gizleme: 0, kurma: 0, gerdi: 0 } }
         fn gec(&mut self) { for h in std::mem::take(&mut self.yolda) { if let Some(x) = self.l.iter_mut().find(|x| x.0 == h) { x.1 = self.inat } } }
-        fn hepsi(&self, g: bool) -> bool { !self.l.is_empty() && self.l.iter().all(|x| x.1 == g) }
+        /// Görünür: hepsi. Gizli: birincil ekranınki (öbürlerine dokunulmaz).
+        fn hepsi(&self, g: bool) -> bool { !self.l.is_empty() && if g { self.l.iter().all(|x| x.1) } else { !self.l[0].1 && self.l[1..].iter().all(|x| x.1) } }
         fn explorer(&mut self, pid: u32) { self.kabuk = pid; self.yas = 0; self.l = if pid == 0 { vec![] } else { vec![(pid as isize * 10, true), (pid as isize * 10 + 1, true)] }; self.yolda.clear() } }
     impl Dunya for Sahte {
         fn kabuk(&self) -> u32 { self.kabuk } fn kabuk_yasi(&self) -> u64 { self.yas }
@@ -464,7 +473,7 @@ mod sinama {
     }
     #[test] fn arada_gosterilince() {
         let (mut c, mut d) = gizlenmis(0);
-        d.goster(2); kos(&mut c, &mut d, 300_000, 310_000); assert!(d.hepsi(false));
+        d.goster(1); kos(&mut c, &mut d, 300_000, 310_000); assert!(d.hepsi(false));
         d.goster(1); d.odak = 1; kos(&mut c, &mut d, 320_000, 330_000); assert!(d.gorunur(1), "kullanıcı klavyeyle içindeyken durur");
         d.odak = 0; kos(&mut c, &mut d, 340_000, 350_000); assert!(d.hepsi(false));
     }
@@ -510,7 +519,8 @@ mod sinama {
         nabiz_isle(&mut d, NabizIs::Goster, 99); assert!(d.hepsi(false), "başkasının kaydı");
     }
     #[test] fn yeniden_baslatma() {
-        assert!(cokme(0xC0000005) && cokme(0xC0000409) && cokme(0xCFFFFFFF) && !cokme(0) && !cokme(1) && !cokme(u32::MAX));
+        let mut n = Nabiz::default(); let l: Vec<_> = (0..25).map(|_| n.vur(false)).collect(); assert_eq!((l.iter().position(|x| *x == NabizIs::Goster), l.iter().filter(|x| **x == NabizIs::Bitir).count(), &l[19]), (Some(3), 1, &NabizIs::Bitir));
+        assert!(cokme(101) && cokme(0xC0000005) && cokme(0xC0000409) && cokme(0xCFFFFFFF) && !cokme(0) && !cokme(1) && !cokme(u32::MAX));
         let s = Duration::from_secs;
         assert_eq!([yeniden(0, s(3)), yeniden(1, s(3)), yeniden(2, s(3)), yeniden(3, s(3)), yeniden(3, s(90))], [Some((1, 1)), Some((2, 5)), Some((3, 15)), None, Some((1, 1))]);
     }

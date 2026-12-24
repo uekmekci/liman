@@ -5,7 +5,7 @@
 use super::gorunum::Yon;
 use crate::{cekirdek::*, gok};
 use std::cell::Cell;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId}};
 use windows_numerics::Vector2;
 
 /// Köşe, etek ve gölge payı.
@@ -111,6 +111,18 @@ pub fn hemen_kapat<I: Icerik>(p: &Pencere) {
     p.gizle();
 }
 
+/// Panelin açtığı menü bitince: ön pencere bizdeyse panel öne döner, kullanıcı başka yere geçtiyse kapanır.
+fn menuyu_bekle<I: Icerik>(p: Pencere) {
+    sonra(60, move || {
+        if bul_tur::<menu::MenuGorunum>().is_some() { return menuyu_bekle::<I>(p) }
+        if !p.gorunur() { return }
+        let on = unsafe { GetForegroundWindow() };
+        if on == p.hwnd() { return }
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(on, Some(&mut pid)); }
+        if on.0.is_null() || pid == std::process::id() { p.one_getir() } else { kapat::<I>(&p) }
+    });
+}
 impl<I: Icerik> Gorunum for Panel<I> {
     fn ciz(&mut self, c: &mut Ciz) {
         let id = kimlik("panel-s");
@@ -172,7 +184,9 @@ impl<I: Icerik> Gorunum for Panel<I> {
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         if self.i.olay(o, p) { return true }
         match o {
-            Olay::Etkin(false) if self.i.etkinlesir() && self.acik => { let p = p.clone(); birazdan(move || kapat::<I>(&p)); true }
+            Olay::Etkin(false) if self.i.etkinlesir() && self.acik => { let p = p.clone(); if bul_tur::<menu::MenuGorunum>().is_some() { menuyu_bekle::<I>(p) } else { birazdan(move || kapat::<I>(&p)) } true }
+            // Alt+F4 pencereyi yok etmesin
+            Olay::Kapat => { let p = p.clone(); birazdan(move || kapat::<I>(&p)); true }
             Olay::Tus { tus, .. } if VIRTUAL_KEY(*tus) == VK_ESCAPE => { let p = p.clone(); birazdan(move || kapat::<I>(&p)); true }
             _ => false,
         }

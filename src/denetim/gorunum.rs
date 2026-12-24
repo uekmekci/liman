@@ -1,8 +1,8 @@
 //! Denetim merkezinin ana sayfası, sayfalar arası geçiş, klavye ve teker. Bölümler çizgiyle ayrılmaz: her bölüm kendi çizgisinin
 //! üstünde durur. Alt sayfa da panel gibi açılır: çizgi yükselir, üstünden geçtiği yer yeni sayfadır.
 use super::{cizgi::{self, Kaydir}, durum::*, sayfa};
-use crate::{ayarlar, bar::{gorunum::{isikli_cizgi, oge_ciz}, model::{KISAYOLLAR, Uyg}, panel::{self, Icerik, Panel}}, cekirdek::{menu::{Isaret, MenuGorunum}, *}, gok, kabuk::{self, Komut}};
-use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::GetForegroundWindow};
+use crate::{ayarlar, bar::{gorunum::{isikli_cizgi, oge_ciz}, model::{KISAYOLLAR, Uyg}, panel::{self, Icerik, Panel}}, cekirdek::{menu::Isaret, *}, gok, kabuk::{self, Komut}};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Sayfa { #[default] Ana, Wifi, Bluetooth, Ses, Ekran, Gorunum }
@@ -402,8 +402,6 @@ impl Icerik for DenetimIcerik {
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         match o {
-            // menü açılınca panel odağı yitirir: kapanmasın; menü başka yere tıklanarak kapandıysa panel de kapansın
-            Olay::Etkin(false) if bul_tur::<MenuGorunum>().is_some() => { menuyu_bekle(p.clone()); true }
             Olay::Sistem(SistemOlay::Ekran) => { self.olc_tavan(p); self.boyla(p); false }
             Olay::Bas { d: Dugme::Geri, .. } if self.sayfa != Sayfa::Ana => { self.git(Sayfa::Ana, p); p.yenile(); true }
             Olay::Teker { x, y, dikey, .. } if *dikey != 0.0 => {
@@ -446,7 +444,3 @@ impl Icerik for DenetimIcerik {
     }
 }
 fn c_sakin(p: &Pencere) -> bool { p.girdi(|g| g.sakin).unwrap_or(true) }
-fn menuyu_bekle(p: Pencere) {
-    if sinamada() { return }
-    sonra(120, move || if bul_tur::<MenuGorunum>().is_some() { menuyu_bekle(p) } else if unsafe { GetForegroundWindow() } != p.hwnd() { panel::kapat::<DenetimIcerik>(&p) });
-}

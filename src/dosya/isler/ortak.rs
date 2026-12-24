@@ -122,6 +122,7 @@ pub fn iz(yol: &str, sinir: u64, iptal: &Iptal) -> std::result::Result<Iz, u32> 
     let mut y = if k.oge.klasor && !k.baglanti { vec![k.oge.yol] } else { vec![] };
     while let Some(d) = y.pop() {
         listele(&d, &mut |k| {
+            if k.oge.ad.to_ascii_lowercase().contains(".wbd-parca") { return true } // kendi yarım dosyamız: yazılırken ya da antivirüs tutarken görünebilir
             t.adet += 1; t.boyut += k.oge.boyut;
             if !k.oge.klasor { t.tarih = t.tarih.max(k.oge.tarih) } else if !k.baglanti { y.push(k.oge.yol) }
             !iptal.edildi() && t.boyut <= sinir

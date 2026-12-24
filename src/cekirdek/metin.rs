@@ -11,6 +11,8 @@ pub struct MetinDurum {
     tuslar: Vec<(u16, bool, bool)>, yazilan: String,
     gecmis: Vec<(String, usize)>, ileri: Vec<(String, usize)>,
     son_kare: u64, son_etki: f64, hepsini_sec: bool,
+    /// Parola: geri alma geçmişi tutulmaz.
+    gizli: bool,
 }
 
 /// Metin kutusunun bu karedeki sonucu.
@@ -62,10 +64,11 @@ fn kelime(s: &str, mut i: usize, geri: bool) -> usize {
 impl MetinDurum {
     fn aralik(&self) -> (usize, usize) { (self.imlec.min(self.uc), self.imlec.max(self.uc)) }
     fn sinirla(&mut self, s: &str) { for i in [&mut self.imlec, &mut self.uc] { *i = (*i).min(s.len()); while !s.is_char_boundary(*i) { *i -= 1 } } }
-    fn kaydet(&mut self, s: &str) { if self.gecmis.last().is_none_or(|(g, _)| g != s) { self.gecmis.push((s.to_string(), self.imlec)); if self.gecmis.len() > 100 { self.gecmis.remove(0); } } self.ileri.clear(); }
+    fn kaydet(&mut self, s: &str) { if self.gizli { return } if self.gecmis.last().is_none_or(|(g, _)| g != s) { self.gecmis.push((s.to_string(), self.imlec)); if self.gecmis.len() > 100 { self.gecmis.remove(0); } } self.ileri.clear(); }
     fn yerine(&mut self, s: &mut String, y: &str) { let (a, b) = self.aralik(); s.replace_range(a..b, y); self.imlec = a + y.len(); self.uc = self.imlec; }
     /// Bekleyen tuşları ve yazıları metne uygular. Değiştiyse true.
     fn uygula(&mut self, s: &mut String, parola: bool) -> bool {
+        self.gizli = parola;
         let eski = s.clone();
         for (t, ctrl, shift) in std::mem::take(&mut self.tuslar) {
             let v = VIRTUAL_KEY(t);

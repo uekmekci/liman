@@ -67,14 +67,19 @@ fn xml_komutu(x: &str) -> String { x.split_once("<Command>").and_then(|(_, k)| k
 // ---------- klasörler Dosyalar ile açılsın
 fn gezgin_komutu(exe: &str) -> String { format!("\"{exe}\" --dosya \"%1\"") }
 fn gezgin_acik(s: &impl Sistem) -> bool { s.oku(&format!(r"{SINIF}\Directory\shell"), "").as_deref() == Some("wbd") }
+/// Kapatınca eskisi geri gelsin diye önceki varsayılan, kendi dalımızda saklanır.
+const ONCEKI: &str = "onceki";
 fn gezgin_ayarla(s: &mut impl Sistem, ac: bool, exe: &str) -> bool {
     for sinif in ["Directory", "Drive"] {
         let k = format!(r"{SINIF}\{sinif}\shell");
         if ac {
             // önce komut, en son varsayılan: yarıda kalırsa klasörler yine Gezgin ile açılır
-            if s.yaz(&format!(r"{k}\wbd\command"), "", &gezgin_komutu(exe)) && s.yaz(&format!(r"{k}\wbd"), "", "Dosyalar'da aç") { s.yaz(&k, "", "wbd"); }
+            if s.yaz(&format!(r"{k}\wbd\command"), "", &gezgin_komutu(exe)) && s.yaz(&format!(r"{k}\wbd"), "", "Dosyalar'da aç") {
+                if let Some(e) = s.oku(&k, "").filter(|e| e != "wbd" && !e.is_empty()) { s.yaz(&format!(r"{k}\wbd"), ONCEKI, &e); }
+                s.yaz(&k, "", "wbd");
+            }
         } else {
-            if s.oku(&k, "").as_deref() == Some("wbd") { s.sil(&k, "") }
+            if s.oku(&k, "").as_deref() == Some("wbd") { match s.oku(&format!(r"{k}\wbd"), ONCEKI) { Some(e) => { s.yaz(&k, "", &e); } None => s.sil(&k, "") } }
             s.dal_sil(&format!(r"{k}\wbd"));
         }
     }
@@ -116,6 +121,8 @@ pub fn onar_esz() -> &'static str { onar_ic(&mut Win::yeni(), &exe(), &sid()) }
 /// Klasörler Windows Gezgini yerine Dosyalar ile açılsın mı.
 pub fn gezgin_oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(false)) } is_sonra(|| gezgin_acik(&Win { gorevler: None }), f) }
 pub fn gezgin_kur(ac: bool, f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(ac)) } is_sonra(move || gezgin_kur_esz(ac), f) }
+/// Açılış girişini ve klasör kaydını siler. Dönen: hangileri vardı.
+pub fn kaldir_esz() -> (bool, bool) { let mut s = Win::yeni(); let v = (acik(&s), gezgin_acik(&s)); ayarla(&mut s, false, &exe(), &sid()); gezgin_ayarla(&mut s, false, &exe()); v }
 /// `--gezgin 1` / `--gezgin 0`.
 pub fn gezgin_kur_esz(ac: bool) -> bool { gezgin_ayarla(&mut Win { gorevler: None }, ac, &exe()) }
 
@@ -163,6 +170,8 @@ mod sinama {
         assert!(!gezgin_ayarla(&mut s, false, EXE)); assert!(s.k.is_empty());
         // başka programın varsayılanına dokunulmaz
         let mut s = Sahte::default().koy(r"Software\Classes\Directory\shell", "", "baska"); gezgin_ayarla(&mut s, false, EXE); assert_eq!(s.k.len(), 1);
+        // açıp kapatınca önceki varsayılan geri gelir (araya ikinci bir açma girse de)
+        gezgin_ayarla(&mut s, true, EXE); gezgin_ayarla(&mut s, true, EXE); assert!(gezgin_acik(&s)); gezgin_ayarla(&mut s, false, EXE); assert_eq!((s.k.len(), s.oku(r"Software\Classes\Directory\shell", "").as_deref()), (1, Some("baska")));
     }
     #[test] fn gorev_metni() {
         let x = gorev_xml(EXE, r"PC\Ali <veli>");

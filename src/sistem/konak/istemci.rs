@@ -118,7 +118,7 @@ impl Surec {
 #[derive(PartialEq, Clone, Copy)]
 enum Evre { Okunuyor(Instant), Sirada, Yolda }
 struct Bekleyen { geri: Vec<Geri<Option<Resim>>>, sira: u64, evre: Evre, kayit: Option<(u64, u64)>, /** yardımcı bunu işlerken düştü */ suphe: u32 }
-enum Ne { Resim(Anahtar), Coz(String, Geri<Cozum>), Uygulamalar, Menu(Geri<(u64, Vec<MenuOge>)>) }
+enum Ne { Resim(Anahtar), Coz(String, Geri<Cozum>), Uygulamalar, Menu(Geri<(u64, Vec<MenuOge>)>, /** yardımcı yanıtlamadan düşerse bir kez daha sorulacak istek */ Option<(Vec<String>, bool, bool)>) }
 struct Yolda { ne: Ne, son: Instant, surec: u32 }
 struct Bekci {
     g: Sender<Ileti>, no: u32, sira: u64,
@@ -182,13 +182,13 @@ impl Bekci {
         let gecen: Vec<u32> = self.yolda.iter().filter(|(_, y)| y.son <= t).map(|(n, _)| *n).collect();
         for n in gecen {
             let Some(y) = self.yolda.remove(&n) else { continue };
-            ayar::kaydet_satir("hata.txt", &format!("konak: süresi doldu ({})", match y.ne { Ne::Resim(ref a) => if a.kucuk { "küçük resim" } else { "simge" }, Ne::Coz(..) => "kısayol", Ne::Uygulamalar => "uygulamalar", Ne::Menu(_) => "menü" }));
+            ayar::kaydet_satir("hata.txt", &format!("konak: süresi doldu ({})", match y.ne { Ne::Resim(ref a) => if a.kucuk { "küçük resim" } else { "simge" }, Ne::Coz(..) => "kısayol", Ne::Uygulamalar => "uygulamalar", Ne::Menu(..) => "menü" }));
             self.suclu(y.ne);
             self.surec_bitti(y.surec, false);
         }
         if self.simge.as_ref().is_some_and(|s| !s.hazir && s.dogum + 15 * SN <= t) { self.surec_bitti(self.simge.as_ref().map_or(0, |s| s.no), true) }
         // boşta: belleği geri ver, izlenecek bir şey yoksa kapan; çok iş görmüş yardımcı (eklentiler sızdırır) yenilenir
-        let bos = self.yolda.values().all(|y| matches!(y.ne, Ne::Menu(_)));
+        let bos = self.yolda.values().all(|y| matches!(y.ne, Ne::Menu(..)));
         if bos && let Some(s) = &self.simge && s.hazir && self.bosta_siniri(s) <= t {
             let (izle, eski, dinlendi) = (!self.dinleyen.is_empty(), s.adet > 3000, s.dinlendi);
             if eski || dinlendi && !izle { self.simge = None; if izle { self.simge_ac() } }
@@ -219,7 +219,7 @@ impl Bekci {
                 if self.dinleyen.len() == 1 { self.tara = Some(Instant::now() + if l.is_empty() { Duration::ZERO } else { 3 * SN }); if let Some(s) = &mut self.simge { s.gonder(0, &Istek::Izle()) } }
             }
             Ileti::Tazele => if !self.dinleyen.is_empty() && self.tarandi.is_none_or(|t| t.elapsed() > 120 * SN) { self.tara = Some(Instant::now()) },
-            Ileti::Menu(y, zemin, genis, f) => self.menu(y, zemin, genis, f),
+            Ileti::Menu(y, zemin, genis, f) => self.menu(y, zemin, genis, f, true),
             Ileti::Calistir(menu, komut) => if let Some(s) = self.menuler.iter_mut().find(|s| s.cocuk.id() == (menu >> 32) as u32) {
                 // kabuk ya da pencere kapansa da başlayan iş (sıkıştırma) bitsin
                 if !std::mem::replace(&mut s.komutlu, true) { is_siniri(s.is, false, 0) }
@@ -272,7 +272,7 @@ impl Bekci {
         match (ne, y) {
             (Ne::Resim(a), Yanit::Resim(r)) => { self.vurus.remove(&tur_kok(&a)); self.teslim(&a, r) }
             (Ne::Coz(_, f), Yanit::Cozum(c)) => ui(move || f(c)),
-            (Ne::Menu(f), Yanit::Menu(l)) => { let m = if l.is_empty() { 0 } else { (kimlik as u64) << 32 | no as u64 }; ui(move || f((m, l))) }
+            (Ne::Menu(f, _), Yanit::Menu(l)) => { let m = if l.is_empty() { 0 } else { (kimlik as u64) << 32 | no as u64 }; ui(move || f((m, l))) }
             (Ne::Uygulamalar, Yanit::Uygulamalar(l)) => self.uygulamalar(l),
             (ne, _) => self.suclu(ne),
         }
@@ -305,7 +305,7 @@ impl Bekci {
                 if let Some(b) = self.bekleyen.remove(&a) { self.yedek(a, b.geri) }
             }
             Ne::Coz(y, f) => ui(move || f(Cozum { exe: if y.to_lowercase().ends_with(".exe") { y } else { String::new() }, ..Default::default() })),
-            Ne::Menu(f) => ui(move || f((0, Vec::new()))),
+            Ne::Menu(f, _) => ui(move || f((0, Vec::new()))),
             Ne::Uygulamalar => self.uygulamalar(Vec::new()),
         }
     }
@@ -324,6 +324,7 @@ impl Bekci {
             match self.yolda.remove(&n).map(|y| y.ne) {
                 Some(Ne::Resim(a)) => if let Some(b) = self.bekleyen.get_mut(&a) { b.evre = Evre::Sirada; b.suphe += dustu as u32; if b.suphe >= 2 { self.suclu(Ne::Resim(a)) } },
                 Some(ne @ (Ne::Coz(..) | Ne::Uygulamalar)) if self.dusme <= 3 => self.genel.push_front(ne),
+                Some(Ne::Menu(f, Some((y, zemin, genis)))) if dustu => self.menu(y, zemin, genis, f, false),
                 Some(ne) => self.suclu(ne),
                 None => {}
             }
@@ -380,16 +381,19 @@ impl Bekci {
         if let Some(s) = self.surec(surec) { s.gonder(n, &i) }
     }
     /// Menüsünü hâlâ bekleten yardımcıya yeni menü sorulmaz: yedeği açılır (en çok üç).
-    fn menu(&mut self, yollar: Vec<String>, zemin: bool, genis: bool, f: Geri<(u64, Vec<MenuOge>)>) {
+    fn menu(&mut self, yollar: Vec<String>, zemin: bool, genis: bool, f: Geri<(u64, Vec<MenuOge>)>, ilk: bool) {
         let mesgul: Vec<u32> = self.yolda.values().map(|y| y.surec).collect();
         let bos = self.menuler.iter().find(|s| !mesgul.contains(&s.no) && s.adet < 100).map(|s| s.no);
         let n = bos.or_else(|| {
             self.menuler.retain(|s| mesgul.contains(&s.no) || s.adet < 100);
             if self.menuler.len() >= 3 { return None }
             let n = self.no();
-            Surec::ac(n, true, &self.g).ok().map(|s| { self.menuler.push(s); n })
+            // bilgisayar çok yüklüyken süreç açılamayabiliyor: kısa bir aradan sonra bir kez daha
+            let s = Surec::ac(n, true, &self.g).or_else(|_| { std::thread::sleep(Duration::from_millis(150)); Surec::ac(n, true, &self.g) });
+            if let Err(h) = &s { ayar::kaydet_satir("hata.txt", &format!("menü yardımcısı açılamadı: {h}")) }
+            s.ok().map(|s| { self.menuler.push(s); n })
         });
-        match n { Some(n) => self.yolla(n, Ne::Menu(f), Istek::Menu(yollar, zemin, genis), 25 * SN), None => self.suclu(Ne::Menu(f)) }
+        match n { Some(n) => { let yine = ilk.then(|| (yollar.clone(), zemin, genis)); self.yolla(n, Ne::Menu(f, yine), Istek::Menu(yollar, zemin, genis), 25 * SN) } None => self.suclu(Ne::Menu(f, None)) }
         if let Some(s) = n.and_then(|n| self.surec(n)).filter(|s| s.hazir).map(|s| s.no) { for y in self.yolda.values_mut().filter(|y| y.surec == s) { y.son = Instant::now() + 10 * SN } }
     }
 }

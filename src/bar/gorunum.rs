@@ -37,6 +37,8 @@ pub enum Eylem {
     /// İmleç açık bir uygulamada durdu / ayrıldı.
     Onizle(usize, f32), OnizleBirak,
     GorevCubugu, Acilis, KlasorAdi(String), MasaustuGoster, BildirimMerkezi,
+    /// Gizli görev çubuğunu (saatin yanındaki simgeler) bir kullanımlık getir.
+    BildirimSimgeleri,
     /// Gizliyken kenara dokunuldu / bar üstünden çıkıldı.
     Belir, Cekil,
     /// İmleç göstergede: en çok tüketenler sorulsun.
@@ -102,7 +104,7 @@ pub struct BarGorunum {
     surukle: Option<Surukle>,
     bekleyen: Option<(usize, f64)>, onizlenen: Option<usize>,
     /// Güneş çekiliyor: başladığı andaki masa saati farkı.
-    cekiliyor: bool, icerde: bool, soruldu: f64,
+    cekiliyor: bool, /** bırakıldı, yaylanıp dönüyor (başkasının çekişine karışmasın) */ donuyor: bool, icerde: bool, soruldu: f64,
 }
 
 /// Bar üzerindeki parçaların u konumları.
@@ -110,7 +112,7 @@ struct Yerlesim { o: f32, uzun: f32, ogeler: f32, medya: f32, medya_en: f32, gos
 
 impl BarGorunum {
     pub fn yeni(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
-        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, icerde: false, soruldu: -9.0 }
+        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, soruldu: -9.0 }
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
@@ -138,6 +140,10 @@ impl BarGorunum {
     fn sabit_degis(&mut self, p: &Pencere, f: impl FnOnce(&mut Vec<Uyg>)) {
         let mut l = self.sabitler();
         f(&mut l);
+        // programı bilinmeyen pencerenin sabitlenecek bir yolu yoktur
+        let olur = |u: &Uyg| !u.yol.starts_with("pencere:");
+        for k in &mut l { k.uyeler.retain(olur) }
+        l.retain(|u| olur(u) && (!u.klasor() || !u.uyeler.is_empty()));
         let m = model::yaz(&l);
         // öğeler yeniden kurulana kadar yerel sıra geçerli
         let eski = std::mem::take(&mut self.ogeler);
@@ -173,6 +179,7 @@ impl BarGorunum {
             return Menu::yeni().baslik(&u.ad).oge("Ad ver…", simge::KALEM, "", move |v: &mut BarGorunum, p| v.yap(Eylem::KlasorAdi(a), p)).oge("Klasörü dağıt", simge::KLASOR_ACIK, "", move |v, p| v.sabit_degis(p, |l| klasorden(l, &b, None)));
         }
         let mut m = Menu::<BarGorunum>::yeni().baslik(&u.ad);
+        if u.yol.starts_with("pencere:") { let l = o.pencereler.clone(); return m.oge("Pencereyi kapat", simge::KAPAT, "", move |v, p| for h in l { v.yap(Eylem::PencereyiKapat(h), p) }).tehlikeli() }
         if !o.pencereler.is_empty() && !u.yol.starts_with("wbd:") { m = m.oge("Yeni pencere", simge::YENI_PENCERE, "Orta tık", move |v, p| v.yap(Eylem::YeniPencere(i), p)).ayrac() }
         let x = u.clone();
         m = m.oge(if o.sabitli { "Sabitlemeyi kaldır" } else { "Bara sabitle" }, if o.sabitli { simge::IGNE_KALDIR } else { simge::IGNE }, "", move |v, p| v.sabit_degis(p, |l| degistir(l, &x)));
@@ -187,7 +194,8 @@ impl BarGorunum {
         m
     }
     fn bar_menusu(&self) -> Menu<BarGorunum> {
-        Menu::yeni().oge("Masaüstünü göster", simge::MASAUSTU, "Win+D", |v: &mut BarGorunum, p| v.yap(Eylem::MasaustuGoster, p)).oge("Bildirim merkezi", simge::ZIL, "", |v, p| v.yap(Eylem::BildirimMerkezi, p)).ayrac()
+        Menu::yeni().oge("Masaüstünü göster", simge::MASAUSTU, "Win+D", |v: &mut BarGorunum, p| v.yap(Eylem::MasaustuGoster, p)).oge("Bildirim merkezi", simge::ZIL, "", |v, p| v.yap(Eylem::BildirimMerkezi, p))
+            .oge_ise(self.cubuk_gizli, "Bildirim simgeleri", simge::UST, "", |v, p| v.yap(Eylem::BildirimSimgeleri, p)).ayrac()
             .oge("Ayarlar…", simge::AYAR, "", |v, p| v.yap(Eylem::Ayarlar, p))
             .oge(if self.cubuk_gizli { "Windows görev çubuğunu göster" } else { "Windows görev çubuğunu gizle" }, simge::PENCERE, "", |v, p| v.yap(Eylem::GorevCubugu, p))
             .oge("Windows ile başlat", self.acilis, "", |v, p| v.yap(Eylem::Acilis, p)).ayrac()
@@ -274,7 +282,7 @@ impl Gorunum for BarGorunum {
 
         // ---------- güneşi çekme: bırakınca yaylanıp yerine döner
         let geri = c.yaylan(kimlik("cekim"), if self.cekiliyor { gok::kayma() as f32 } else { 0.0 }, 90.0);
-        if !self.cekiliyor && gok::kayma() != 0 && self.halkalar.len() < 99 { gok::kaydir(geri as i64) }
+        if self.donuyor { gok::kaydir(geri as i64); if geri as i64 == 0 { self.donuyor = false } }
         let g = gok::simdi();
 
         // ---------- çekilme: bar iner, çizgi ekran kenarında kalır
@@ -356,13 +364,13 @@ impl Gorunum for BarGorunum {
         let ge = c.bolge_ayrinti(kimlik("gunes"), kut(gunes_u - 16.0, -9.0, 32.0, 15.0), Imlec::El, false, "", Rol::Bilgi);
         if ge.uzerinde && !self.cekiliyor { c.ipucu(&ge, &format!("{}\nTutup çek: masanın gününü gör", gok::gunes_yazisi())) }
         if ge.surukle.is_some() {
-            self.cekiliyor = true;
+            (self.cekiliyor, self.donuyor) = (true, false);
             let an = gok::unix();
             let hedef = gok::yoldaki_an(&g, an, (hu - dr) / (uz - 2.0 * dr));
             gok::kaydir(gok::kayma() + hedef - an);
             c.gi.yay_kur(kimlik("cekim"), gok::kayma() as f32);
         }
-        if ge.birakti || (self.cekiliyor && ge.surukle.is_none()) { self.cekiliyor = false; c.surdur() }
+        if ge.birakti || (self.cekiliyor && ge.surukle.is_none()) { (self.cekiliyor, self.donuyor) = (false, true); c.surdur() }
 
         // hücre: u başlangıcı, eni
         let hucre = |u: f32, en: f32| yon.kutu(tk, u, 0.0, en, tk + KENAR);

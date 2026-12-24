@@ -2,7 +2,7 @@
 pub mod aygit; pub mod ayar; pub mod baslik; pub mod bilesen; pub mod ciz; pub mod dongu; mod erisim; pub mod girdi; mod golge; mod ipucu; pub mod kaydir; pub mod menu; pub mod metin; pub mod pano; pub mod pencere; pub mod resim; pub mod sahne; pub mod simge; mod svg; pub mod tema; pub mod tur;
 
 pub use ciz::{Ciz, Resim, Yol, Yz, olc, olc_sarili, yz};
-pub use dongu::{SistemOlay, Sta, birazdan, etiket, is, is_sonra, is_yolda, kilit, kipli, sistem_dinle, sonra, sonra_iptal, ui, zaman};
+pub use dongu::{SistemOlay, Sta, birazdan, is, is_sonra, is_yolda, kilit, kipli, sistem_dinle, sonra, sonra_iptal, ui, zaman};
 pub use menu::Menu;
 pub use simge::Simge;
 pub use girdi::{Dugme, Etki, Girdi, Imlec, Rol};

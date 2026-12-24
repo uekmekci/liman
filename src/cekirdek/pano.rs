@@ -23,7 +23,9 @@ pub fn koy(bicim: u32, v: &[u8]) -> bool {
         if p.is_null() { return false }
         std::ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
         let _ = GlobalUnlock(b);
-        SetClipboardData(bicim, Some(HANDLE(b.0))).is_ok()
+        let t = SetClipboardData(bicim, Some(HANDLE(b.0))).is_ok();
+        if !t { let _ = GlobalFree(Some(b)); } // pano almadıysa bellek bizimdir
+        t
     }
 }
 /// Verilen biçimdeki baytlar (pano açık olmalı).
@@ -40,20 +42,24 @@ pub fn al(bicim: u32) -> Option<Vec<u8>> {
 }
 thread_local! { static SAHTE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) }; }
 
+fn u16lar(s: &str) -> Vec<u8> { s.encode_utf16().chain([0]).flat_map(|x| x.to_le_bytes()).collect() }
+fn yazi_yaz(u: &[u8]) -> bool { ac() && { unsafe { let _ = EmptyClipboard(); } let t = koy(CF_UNICODETEXT.0 as u32, u); kapat(); t } }
 pub fn yazi_koy(s: &str) { yazi_koy_sonra(s, |_| {}) }
+/// Kopyalar ve sonucu bekler: yalnız arka plan işlerinden.
+pub fn yazi_koy_esz(s: &str) -> bool { let (u, (g, a)) = (u16lar(s), std::sync::mpsc::channel()); calistir(move || { let _ = g.send(yazi_yaz(&u)); }); a.recv().unwrap_or(false) }
 /// Kopyalar; sonuç (kopyalandı mı) arayüz iş parçacığında.
 pub fn yazi_koy_sonra(s: &str, f: impl FnOnce(bool) + Send + 'static) {
     if super::sinamada() { SAHTE.with(|p| *p.borrow_mut() = Some(s.into())); return super::birazdan(move || f(true)) } // sınama kullanıcının panosuna dokunmaz
-    let u: Vec<u8> = s.encode_utf16().chain([0]).flat_map(|x| x.to_le_bytes()).collect();
-    calistir(move || { let t = ac() && { unsafe { let _ = EmptyClipboard(); } let t = koy(CF_UNICODETEXT.0 as u32, &u); kapat(); t }; super::ui(move || f(t)) })
+    let u = u16lar(s);
+    calistir(move || { let t = yazi_yaz(&u); super::ui(move || f(t)) })
 }
 /// Panodaki yazı; sonuç arayüz iş parçacığında.
 pub fn yazi_iste(f: impl FnOnce(Option<String>) + Send + 'static) {
     if super::sinamada() { let y = yazi_al(); return super::birazdan(move || f(y)) }
     calistir(move || { let y = yazi_al(); super::ui(move || f(y)) })
 }
-/// Yalnız pano iş parçacığında.
-fn yazi_al() -> Option<String> {
+/// Yalnız pano iş parçacığında (sınamada her yerde: sahte pano).
+pub fn yazi_al() -> Option<String> {
     if super::sinamada() { return SAHTE.with(|p| p.borrow().clone()) }
     if !ac() { return None }
     let v = al(CF_UNICODETEXT.0 as u32);

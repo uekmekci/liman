@@ -64,7 +64,7 @@ impl Hesap {
     fn ayar_yaz(&self) { let b = |v: bool| v as u8; let m = format!("bilim={}\r\ngecmis={}\r\nradyan={}\r\n", b(self.bilim), b(self.serit), b(self.baglam.radyan)); if !sinamada() { is(move || { ayar::yaz(AYAR, &m); }) } }
     fn gecmis_kaydet(&self) { *kilit(&SON) = Some(self.gecmis.iter().map(|(a, b)| format!("{a}\t{b}\r\n")).collect()); if !sinamada() { is(gecmis_yaz_esz) } }
     fn kur(&mut self, g: &mut Girdi, s: String) { let n = s.len(); self.ifade = s; self.taze = false; g.metin_araligi(kutu_no(), n, n) }
-    fn kopyala(&mut self, s: String, z: f64) { self.kopya_an = z; if sinamada() { pano::yazi_koy(&s) } else { is(move || pano::yazi_koy(&s)) } }
+    fn kopyala(&mut self, s: String, z: f64) { self.kopya_an = z; pano::yazi_koy(&s) }
 
     fn esittir(&mut self, g: &mut Girdi, z: f64) {
         let mut ifade = self.ifade.trim().to_string();

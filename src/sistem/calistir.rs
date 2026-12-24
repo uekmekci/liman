@@ -126,7 +126,7 @@ pub fn ac(yol: &str, f: impl FnOnce(bool) + Send + 'static) {
         // açık panel kapansın, görüntüye girmesin (PrtSc doğrudan `arac` çağırır)
         if y == Yontem::Arac(Arac::Yakala) { std::thread::sleep(Duration::from_millis(200)) }
         let oldu = yurut_esz(&y, &yol);
-        son_yaz_esz(&yol);
+        if !["http:", "https:", "mailto:", "ms-settings:"].iter().any(|b| yol.starts_with(b)) { son_yaz_esz(&yol) }
         oldu
     }, f)
 }

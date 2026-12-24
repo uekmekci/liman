@@ -1,6 +1,6 @@
 //! Arayüz sınamaları: örnek verili sahte dünya, ekrana pencere açılmaz, program başlatılmaz.
 use super::{dis::*, *};
-use crate::{bar::{gorunum::sinama::saatte, panel::sinama::bar_kur}, cekirdek::{sahne::*, sinama_baslat}, gok, sistem::{konak::Uygulama, simge_cikar}};
+use crate::{bar::{gorunum::sinama::saatte, panel::sinama::bar_kur}, cekirdek::{menu::MenuGorunum, sahne::*, sinama_baslat}, gok, sistem::{konak::Uygulama, simge_cikar}};
 use std::{cell::RefCell, path::Path};
 
 const S32: &str = r"C:\Windows\System32\";

@@ -108,6 +108,8 @@ fn pencere(g: Gezgin, d: &durum::Durum) -> windows::core::Result<Pencere> {
     let posta = p.posta::<Gezgin>();
     isler::cakisma_soran(Arc::new(move |c, y| posta.gonder(move |g, p| g.sor(Soru::cakisma(c, y), p))));
     isler::giris_soran(Arc::new(move |s, h, y| posta.gonder(move |g, p| g.sor(Soru::giris(s, h, y), p))));
+    let posta = p.posta::<Gezgin>();
+    isler::birakma_bildir(Arc::new(move |d| posta.gonder(move |g, p| g.getirilen(d, p))));
     let p2 = p.clone();
     isler::birakma_kur(&p, move |o| p2.ile::<Gezgin, _>(|g, p| g.birakma(o, p)).flatten());
     p.dinle(WM_DEVICECHANGE);

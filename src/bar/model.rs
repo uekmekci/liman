@@ -56,8 +56,8 @@ pub fn yaz(l: &[Uyg]) -> String {
 
 fn yeri(l: &[Uyg], u: &Uyg) -> Option<usize> { l.iter().position(|x| x.ayni(u)) }
 pub fn sabitli(l: &[Uyg], u: &Uyg) -> bool { yeri(l, u).is_some() }
-/// Sabitle / kaldır.
-pub fn degistir(l: &mut Vec<Uyg>, u: &Uyg) { if sabitli(l, u) { l.retain(|x| !x.ayni(u)) } else { l.push(u.clone()) } }
+/// Sabitle / kaldır. Programı bilinmeyen pencerenin (`pencere:<no>`) sabitlenecek bir yolu yoktur.
+pub fn degistir(l: &mut Vec<Uyg>, u: &Uyg) { if u.yol.starts_with("pencere:") { return } if sabitli(l, u) { l.retain(|x| !x.ayni(u)) } else { l.push(u.clone()) } }
 /// `u`yu `hedef`in yerine koyar: soldan gelen sağına, sağdan gelen soluna düşer. Hedef yoksa / sabitli değilse sona.
 pub fn tasi(l: &mut Vec<Uyg>, u: &Uyg, hedef: Option<&Uyg>) {
     let (t, i) = (hedef.and_then(|h| yeri(l, h)), yeri(l, u));

@@ -35,6 +35,7 @@ fn bilgiler(s: &Satir, tam: &str, boyut: Option<u64>) -> Vec<(&'static str, Stri
 }
 /// Tür sütunundaki yazı.
 pub fn tur_yazi(s: &Satir, tam: &str) -> String {
+    if let Some(e) = isler::ek_bilgi(tam) { return e }
     if let Some(e) = s.ek.as_ref().filter(|_| !yol::kok(tam)) { return e.clone() }
     if yol::kok(tam) { "Sürücü".into() } else if yol::ftp(tam) && yol::ftp_ayir(tam).1.is_empty() { "FTP sunucusu".into() } else if yol::sunucu(tam) { "Bilgisayar".into() }
     else if yol::ftp(tam) && !s.klasor && s.oz & BAGLANTI != 0 { "Bağlantı".into() } else if s.klasor { if yol::sunucu(&yol::ust(tam)) { "Paylaşım" } else { "Klasör" }.into() } else { bicim::tur(yol::uzanti(&s.ad)) }

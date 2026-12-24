@@ -8,7 +8,7 @@ use std::{sync::{Arc, Mutex, atomic::{AtomicU8, Ordering::SeqCst}, mpsc}, time::
 use windows::{
     Win32::{
         Foundation::*, Security::{Authorization::*, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES}, Storage::FileSystem::*,
-        System::{IO::*, Pipes::*, RemoteDesktop::ProcessIdToSessionId, Threading::*}, UI::WindowsAndMessaging::AllowSetForegroundWindow,
+        System::{IO::*, Pipes::*, RemoteDesktop::ProcessIdToSessionId, Threading::*}, UI::WindowsAndMessaging::{AllowSetForegroundWindow, EnumWindows, PostMessageW, WM_CLOSE},
     },
     core::*,
 };
@@ -36,6 +36,27 @@ pub fn ilk_mi(kanal: &str) -> bool {
 }
 /// Bu kanalda çalışan bir süreç var mı (kendimiz de sayılırız).
 pub fn var_mi(kanal: &str) -> bool { match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &kilit_adi(kanal)) } { Ok(h) => { drop(Tutamac(h)); true } Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult() } }
+
+/// Bizim exe'mizden çalışan öbür süreçler.
+pub fn kardesler() -> Vec<u32> {
+    let (mut l, mut n) = (vec![0u32; 8192], 0);
+    if unsafe { windows::Win32::System::ProcessStatus::EnumProcesses(l.as_mut_ptr(), 32_768, &mut n) }.is_err() { return Vec::new() }
+    let (biz, no) = (exe(std::process::id()), std::process::id());
+    let ad = dosya_adi(&biz).to_string();
+    l[..n as usize / 4].iter().copied().filter(|p| *p != no && *p > 4).filter(|p| { let e = exe(*p); dosya_adi(&e).eq_ignore_ascii_case(&ad) && e.eq_ignore_ascii_case(&biz) }).collect()
+}
+/// Üst düzey pencerelerin süreçleri ve sınıfları.
+fn pencereler() -> Vec<(HWND, u32, String)> { extern "system" fn her(h: HWND, l: LPARAM) -> BOOL { unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) } true.into() } let mut v: Vec<HWND> = Vec::new(); unsafe { let _ = EnumWindows(Some(her), LPARAM(&mut v as *mut _ as _)); } v.into_iter().map(|h| (h, pencere_pid(h), sinif(h))).collect() }
+/// Çalışan 2.x (WPF) kopyasının süreci: aynı kilidi tutar ama konuşulacak borusu yoktur.
+pub fn eski_kopya() -> Option<u32> { pencereler().into_iter().find(|(_, p, s)| s.starts_with("HwndWrapper[") && ["winbardesktop.exe", "kabuk.exe", "liman.exe"].contains(&dosya_adi(&exe(*p)).to_lowercase().as_str())).map(|x| x.1) }
+/// Süreci bitirir (kullanıcı onayladıysa) ve bitmesini bekler.
+pub fn bitir_esz(pid: u32) -> bool { surec(pid, PROCESS_TERMINATE | PROCESS_SYNCHRONIZE).is_some_and(|s| unsafe { TerminateProcess(s.0, 0).is_ok() && WaitForSingleObject(s.0, 5000) == WAIT_OBJECT_0 }) }
+/// Öbür süreçlerimizin pencerelerine kapanmalarını söyler, en çok `sure` bekler. Dönen: hâlâ çalışan var mı (ör. süren bir kopyalama).
+pub fn kapat_hepsini_esz(sure: Duration) -> bool {
+    let (b, l) = (Instant::now(), kardesler());
+    for (h, p, s) in pencereler() { if s == "WinBarDesktop.Pencere" && l.contains(&p) { unsafe { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); } } }
+    loop { if kardesler().is_empty() { return false } if b.elapsed() > sure { return true } std::thread::sleep(Duration::from_millis(200)) }
+}
 
 fn paketle(k: &[String]) -> Vec<u8> {
     let g: Vec<u8> = k.iter().flat_map(|s| s.bytes().filter(|b| *b != 0).chain([0])).collect();

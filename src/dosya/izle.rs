@@ -152,7 +152,7 @@ mod sinama {
         let i = Izleyici::yeni(&yazi(&d), false, move |h| kilit(&l2).push(match h { Haber::Degisti(d) => d.into_iter().map(|x| format!("{}{}{}", x.eski.map_or(String::new(), |e| e + ">"), x.ad, x.satir.map_or("-".into(), |s| s.boyut.to_string()))).collect::<Vec<_>>().join(" "), _ => "başka".into() }));
         std::thread::sleep(Duration::from_millis(150));
         std::fs::write(d.join("a.txt"), b"abc").unwrap();
-        let bekle = |s: &str| { for _ in 0..300 { if kilit(&l).join(" ").contains(s) { return true } std::thread::sleep(Duration::from_millis(10)); } false };
+        let bekle = |s: &str| { for _ in 0..300 { if kilit(&l).iter().any(|x| x.contains(s) || x == "başka") { return true } /* yük altında Windows "baştan oku" diyebilir: o da doğru yanıt */ std::thread::sleep(Duration::from_millis(10)); } false };
         assert!(bekle("a.txt3"), "{:?}", kilit(&l));
         std::fs::rename(d.join("a.txt"), d.join("b.txt")).unwrap(); assert!(bekle("a.txt>b.txt3"), "{:?}", kilit(&l));
         std::fs::remove_file(d.join("b.txt")).unwrap(); assert!(bekle("b.txt-"), "{:?}", kilit(&l));

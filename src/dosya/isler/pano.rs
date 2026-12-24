@@ -1,7 +1,7 @@
 //! Dosya panosu ve sürükle-bırak: Windows Gezgini ile ortak biçimler (`CF_HDROP` + `Preferred DropEffect`), posta eki gibi sanal dosyalar,
 //! kendi bölmelerimiz arasında FTP adresleri. Panoyu yavaş bir program tutuyor olabilir: hep arka plandaki tek iş parçacığında açılır.
 use super::{ftp::ftp_mu, geri, kopya, ortak::*, zip_is, *};
-use std::{cell::RefCell, sync::{Mutex, OnceLock, atomic::{AtomicUsize, Ordering::*}, mpsc::channel}, time::Duration};
+use std::{cell::RefCell, sync::{Mutex, atomic::{AtomicUsize, Ordering::*}, mpsc::channel}, time::Duration};
 use windows::{
     Win32::{
         Foundation::*, Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY,
@@ -33,15 +33,12 @@ fn kesik(v: Option<&[u8]>) -> bool { v.is_some_and(|v| v.len() >= 4 && v[0] & 2 
 #[derive(Default)]
 struct Sahte { l: Vec<(u16, Vec<u8>)>, sira: u32 }
 static SAHTE: Mutex<Sahte> = Mutex::new(Sahte { l: Vec::new(), sira: 1 });
-fn isci() -> &'static Sta { static S: OnceLock<Sta> = OnceLock::new(); S.get_or_init(|| Sta::yeni("pano")) }
 fn sira() -> u32 { if sinamada() { kilit(&SAHTE).sira } else { unsafe { GetClipboardSequenceNumber() } } }
 fn hazir(b: u16) -> bool { if sinamada() { kilit(&SAHTE).l.iter().any(|x| x.0 == b) } else { unsafe { IsClipboardFormatAvailable(b as u32) }.is_ok() } }
-/// Başkası tutuyorsa yarım saniye boyunca dener.
-fn ac() -> bool { (0..12).any(|_| cekirdek_pano::ac(HWND::default())) }
 use crate::cekirdek::pano as cekirdek_pano;
 fn yaz_esz(l: Vec<(u16, Vec<u8>)>) -> bool {
     if sinamada() { let mut s = kilit(&SAHTE); s.l = l; s.sira += 1; return true }
-    if !ac() { return false }
+    if !cekirdek_pano::ac() { return false }
     let _ = unsafe { EmptyClipboard() };
     let r = l.iter().all(|(b, v)| cekirdek_pano::koy(*b as u32, v));
     let _ = unsafe { CloseClipboard() };
@@ -49,7 +46,7 @@ fn yaz_esz(l: Vec<(u16, Vec<u8>)>) -> bool {
 }
 fn oku_esz(bicimler: &[u16]) -> Option<Vec<Option<Vec<u8>>>> {
     if sinamada() { let s = kilit(&SAHTE); return Some(bicimler.iter().map(|b| s.l.iter().find(|x| x.0 == *b).map(|x| x.1.clone())).collect()) }
-    if !ac() { return None }
+    if !cekirdek_pano::ac() { return None }
     let r = bicimler.iter().map(|b| if hazir(*b) { cekirdek_pano::al(*b as u32) } else { None }).collect();
     let _ = unsafe { CloseClipboard() };
     Some(r)
@@ -63,7 +60,7 @@ static YAZILAN: AtomicUsize = AtomicUsize::new(0);
 pub fn koy(yollar: Vec<String>, kes: bool) {
     if yollar.is_empty() { return }
     YAZILAN.fetch_add(1, SeqCst);
-    isci().calistir(move || {
+    cekirdek_pano::calistir(move || {
         let ftp = ftp_mu(&yollar[0]);
         let l = if ftp { vec![(CF_UNICODETEXT.0, u16lar(&yollar.join("\r\n")).collect())] } else { vec![(HDROP_, hdrop_yap(&yollar)), (bicim(CFSTR_PREFERREDDROPEFFECT), (if kes { 2u32 } else { 5 }).to_le_bytes().to_vec())] };
         let oldu = yaz_esz(l);
@@ -79,14 +76,14 @@ pub fn yapistir_is(i: &Is, hedef: &str) -> Sonuc {
     i.yaz("Yapıştırılıyor", -1.0, "");
     let (g, a) = channel();
     // aynı sırada okunur: az önceki "kopyala" kesin bitmiş olur
-    isci().calistir(move || { let s = sira(); let _ = g.send((s, oku_esz(&[HDROP_, bicim(CFSTR_PREFERREDDROPEFFECT)]))); });
+    cekirdek_pano::calistir(move || { let s = sira(); let _ = g.send((s, oku_esz(&[HDROP_, bicim(CFSTR_PREFERREDDROPEFFECT)]))); });
     let (s, v) = loop { match a.recv_timeout(Duration::from_millis(100)) { Ok(x) => break x, Err(_) if i.dur() => return olmadi("Durduruldu"), Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {} Err(_) => return olmadi("Pano okunamadı") } };
     let Some(v) = v else { return olmadi("Pano okunamadı: başka bir program kullanıyor. Yeniden dene") };
     let yollar = v[0].as_deref().map(hdrop_coz).unwrap_or_default();
     if !yollar.is_empty() {
         let kes = kesik(v[1].as_deref());
         let r = aktar_is(i, &yollar, hedef, kes);
-        if kes && r.tamam { isci().calistir(move || kesileni_bosalt_esz(s)) } // ikinci yapıştırma yok olmuş dosyaları aramasın
+        if kes && r.tamam { cekirdek_pano::calistir(move || kesileni_bosalt_esz(s)) } // ikinci yapıştırma yok olmuş dosyaları aramasın
         return r;
     }
     let f = { let f = kilit(&FTP); f.as_ref().filter(|f| f.sira == sira()).map(|f| (f.yollar.clone(), f.kes)) };
@@ -111,7 +108,7 @@ fn kesileni_bosalt_esz(s: u32) {
     if sinamada() { let mut p = kilit(&SAHTE); p.l.clear(); p.sira += 1; return }
     unsafe {
         if let Ok(d) = OleGetClipboard() { let _ = veri_koy(&d, bicim(CFSTR_PASTESUCCEEDED), &2u32.to_le_bytes()); }
-        if sira() == s && ac() { let _ = EmptyClipboard(); let _ = CloseClipboard(); }
+        if sira() == s && cekirdek_pano::ac() { let _ = EmptyClipboard(); let _ = CloseClipboard(); }
     }
 }
 

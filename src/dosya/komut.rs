@@ -372,7 +372,7 @@ impl Gezgin {
         let gercek = l.iter().all(|s| !yol::sanal(&s.tam(&yer)));
         m = m.oge_ise(gercek, "Özellikler", BILGI, "Alt+Enter", |g, p| g.ozellikler(p)).oge("Seçimi ters çevir", SEC_ALAN, "Ctrl+I", |g, _| g.yer_mut().ters_sec());
         // eklentilere binlerce yol vermek onları dakikalarca oyalar; bir kısmını vermek yanlış işi yapar
-        if gercek && yer != yol::AG && n <= 1000 { let u = yol::ust(&l[0].tam(&yer)); m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(l.iter().map(|s| s.tam(&yer)).filter(|t| yol::ust(t) == u).collect())) }
+        if gercek && yer != yol::AG && n <= 1000 { let u = yol::ust(&l[0].tam(&yer)); m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(l.iter().map(|s| s.tam(&yer)).filter(|t| yol::ust(t) == u).collect(), false, self.ekler.1)) }
         m
     }
     fn bos_menu(&self) -> Menu<Gezgin> {
@@ -390,7 +390,7 @@ impl Gezgin {
         if let Some(a) = isler::geri_adi() { m = m.oge(&format!("Geri al: {a}"), GERI_AL, "Ctrl+Z", |g, p| g.geri_al(false, p)) }
         if let Some(a) = isler::yinele_adi() { m = m.oge(&format!("Yinele: {a}"), YINELE, "Ctrl+Y", |g, p| g.geri_al(true, p)) }
         m = m.alt("Sırala", SIRALA, self.siralama_menusu()).oge("Yenile", YENILE, "F5", |g, p| g.yenile(p)).oge("Tümünü seç", HEPSI, "Ctrl+A", |g, _| g.yer_mut().hepsini_sec());
-        if yazilir && !ftp { m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(vec![y.yol.clone()])) }
+        if yazilir && !ftp { m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(vec![y.yol.clone()], true, self.ekler.1)) }
         m
     }
     pub fn yan_menu(&self, y: String) -> Menu<Gezgin> {
@@ -434,8 +434,9 @@ pub fn icerik_topla_esz(y: &str, iptal: &super::depo::Iptal) -> (u64, u64, u64) 
     }
     (t, d, k)
 }
-fn kabuk_yukle(l: Vec<String>) -> impl Fn(menu::MenuPosta<Gezgin>) + 'static {
-    move |m| konak::kabuk_menusu(l.iter().map(PathBuf::from).collect(), move |no, l| m.doldur(if l.is_empty() { Menu::yeni().oge("Başka komut yok", menu::Isaret::Yok, "", |_: &mut Gezgin, _| {}).etkin(false) } else { kabuk_menusu(no, l) }))
+/// `zemin`: klasörün boş alanı. `genis`: sağ tıkta Shift basılıydı (Windows'un ek komutları da gelir).
+fn kabuk_yukle(l: Vec<String>, zemin: bool, genis: bool) -> impl Fn(menu::MenuPosta<Gezgin>) + 'static {
+    move |m| konak::kabuk_menusu_genis(l.iter().map(PathBuf::from).collect(), zemin, genis, move |no, l| m.doldur(if l.is_empty() { Menu::yeni().oge("Başka komut yok", menu::Isaret::Yok, "", |_: &mut Gezgin, _| {}).etkin(false) } else { kabuk_menusu(no, l) }))
 }
 fn kabuk_menusu(no: u64, l: Vec<konak::MenuOge>) -> Menu<Gezgin> {
     l.into_iter().fold(Menu::yeni(), |m, o| {

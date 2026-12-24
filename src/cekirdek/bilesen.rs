@@ -55,7 +55,7 @@ impl Ciz<'_> {
         halka(self, &e, 11.0);
         e.tik
     }
-    /// Yatay kaydırıcı (0-1): sürükle, tıkla, teker, ok tuşları. Değiştiyse true.
+    /// Yatay kaydırıcı (0-1): sürükle, tıkla. Değiştiyse true. Ok tuşlarını sahibi `olay`da işler (odak: `kimlik(("k", ad))`); teker sayfayı kaydırır.
     pub fn kaydirici(&mut self, k: Kutu, ad: &str, deger: &mut f32) -> bool {
         let t = tema::t();
         let id = kimlik(("k", ad));

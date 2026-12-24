@@ -169,7 +169,7 @@ fn kaydedildi(y: PathBuf, baslik: &str, r: Option<Resim>) {
     tamam(baslik, &ad, r, vec![("Klasörde göster", Rc::new(move || cikti::klasorde_goster(a.clone()))), ("Yolu kopyala", Rc::new(move || yazi_kopyala(b.clone(), "Dosya yolu kopyalandı")))])
 }
 fn yazi_kopyala(m: String, baslik: &'static str) {
-    arkada(move || (cikti::yaziyi_panoya_esz(&m), m), move |(oldu, m)| if oldu { tamam(baslik, &m.split_whitespace().collect::<Vec<_>>().join(" "), None, vec![]) } else { hata("Kopyalanamadı", "Panoyu başka bir program kullanıyor.", vec![("Yeniden dene", Rc::new(move || yazi_kopyala(m.clone(), baslik)))]) })
+    arkada(move || (pano::yazi_koy_esz(&m), m), move |(oldu, m)| if oldu { tamam(baslik, &m.split_whitespace().collect::<Vec<_>>().join(" "), None, vec![]) } else { hata("Kopyalanamadı", "Panoyu başka bir program kullanıyor.", vec![("Yeniden dene", Rc::new(move || yazi_kopyala(m.clone(), baslik)))]) })
 }
 /// Yer sorar. Vazgeçilirse katman çizimleriyle geri gelir.
 fn farkli(k: Arc<Kirpik>) {

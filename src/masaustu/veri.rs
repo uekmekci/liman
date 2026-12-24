@@ -178,6 +178,9 @@ fn sakla_oku(m: &str) -> Option<Hava> {
     Some(Hava { yer: Yer { ad: yuzde_coz(ad), enlem: e.parse().ok()?, boylam: by.parse().ok()?, kaynak: yuzde_coz(k), cihaz: c == "1", an: an.parse().ok()? }, ..Hava::coz(j)? })
 }
 
+/// Kayıtlı tahminden (konum, şu anki bulut): öbür süreçlerin ışığı da masanınkiyle aynı olsun.
+pub fn sakli_gok() -> Option<((f64, f64), f32)> { let h = sakla_oku(&ayar::oku(DOSYA)?)?; Some(((h.yer.enlem, h.yer.boylam), h.anlik(gok::unix()).map_or(0.0, |s| s.bulut))) }
+
 // ---------- arayüz tarafı
 #[derive(Default)]
 struct Durum { hava: Option<Rc<Hava>>, hata: Option<Hata>, suruyor: bool, /** şehir değişti: süren isteğin sonucu geçersiz */ eskidi: bool, kez: usize, zamanlayici: usize, son: i64, sehir: String, bulut: Option<f32> }

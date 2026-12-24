@@ -132,8 +132,8 @@ pub fn kisayol(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS, f: impl FnMut() + 'stati
     KISAYOL.with(|k| k.borrow_mut().insert(no, Kisayol { f: Rc::new(RefCell::new(f)), tus, ek, bizde }));
     bizde
 }
-/// Tuş bileşimi şu an bizde mi (ayarlar penceresi).
-pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> bool { KISAYOL.with(|k| k.borrow().values().any(|x| x.tus == tus && x.ek == ek && x.bizde)) }
+/// Tuş bileşimi şu an bizde mi (ayarlar penceresi). None: bu süreç o tuşu hiç istemedi.
+pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> Option<bool> { KISAYOL.with(|k| k.borrow().values().find(|x| x.tus == tus && x.ek == ek).map(|x| x.bizde)) }
 /// Kayıtları yeniler: aynı tuşu ikinci kez kaydetmek de "dolu" der, o yüzden önce bırakılır.
 pub fn kisayol_tazele() { if !super::sinamada() { KISAYOL.with(|k| for (no, x) in k.borrow_mut().iter_mut() { unsafe { if x.bizde { let _ = UnregisterHotKey(Some(ana()), *no); } x.bizde = RegisterHotKey(Some(ana()), *no, x.ek | MOD_NOREPEAT, x.tus.0 as u32).is_ok(); } }) } }
 
@@ -201,7 +201,8 @@ pub fn is_yolda(yol: &std::path::Path, f: impl FnOnce() + Send + 'static) {
 #[derive(Clone)]
 pub struct Sta(Arc<StaIc>);
 struct StaIc { isler: Mutex<VecDeque<Is>>, zil: isize }
-impl Drop for StaIc { fn drop(&mut self) { unsafe { let _ = CloseHandle(HANDLE(self.zil as _)); } } }
+/// Son sahibi bırakınca iş parçacığı uyanır, zili kapatıp çıkar.
+impl Drop for StaIc { fn drop(&mut self) { unsafe { let _ = SetEvent(HANDLE(self.zil as _)); } } }
 impl Sta {
     pub fn yeni(ad: &str) -> Sta {
         let zil = unsafe { CreateEventW(None, false, false, None) }.map_or(0, |h| h.0 as isize);
@@ -211,11 +212,10 @@ impl Sta {
             let _ = windows::Win32::System::Ole::OleInitialize(None);
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             loop {
-                let Some(s) = i.upgrade() else { return CoUninitialize() };
+                let Some(s) = i.upgrade() else { let _ = CloseHandle(HANDLE(zil as _)); return CoUninitialize() };
                 while let Some(f) = { let f = kilit(&s.isler).pop_front(); f } { let _ = catch_unwind(AssertUnwindSafe(f)); }
-                let h = HANDLE(s.zil as _);
                 drop(s);
-                MsgWaitForMultipleObjectsEx(Some(&[h]), 2000, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                MsgWaitForMultipleObjectsEx(Some(&[HANDLE(zil as _)]), INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                 let mut m = MSG::default();
                 while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); }
             }
