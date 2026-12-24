@@ -84,20 +84,25 @@ thread_local! {
     static A: RefCell<Ayarlar> = RefCell::new(Ayarlar::default());
     static DINLE: RefCell<Vec<Rc<dyn Fn(&Ayarlar)>>> = const { RefCell::new(Vec::new()) };
     static KAYIT: Cell<usize> = const { Cell::new(0) };
+    static EKSIK: Cell<bool> = const { Cell::new(false) }; // dosya var ama açılışta okunamadı: eldeki varsayılanlar kullanıcının değil
 }
 pub fn al() -> Ayarlar { A.with(|a| a.borrow().clone()) }
 /// Değişen her ayarda çağrılır (arayüz iş parçacığında).
 pub fn dinle(f: impl Fn(&Ayarlar) + 'static) { DINLE.with(|d| d.borrow_mut().push(Rc::new(f))) }
 /// Okur ve temayı kurar. Süreç başında bir kez.
 pub fn yukle() {
-    let a = match ayar::oku(DOSYA) { Some(m) => Ayarlar::coz(&m), None => Ayarlar::eskiden(&ayar::oku("tema.txt").unwrap_or_default(), &ayar::oku("sehir.txt").unwrap_or_default(), crate::sistem::olcum::pil().is_some()) };
+    let m = ayar::oku(DOSYA);
+    let okunamadi = m.is_none() && ayar::yol(DOSYA).exists();
+    let a = match m { Some(m) => Ayarlar::coz(&m), None => Ayarlar::eskiden(&ayar::oku("tema.txt").unwrap_or_default(), &ayar::oku("sehir.txt").unwrap_or_default(), crate::sistem::olcum::pil().is_some()) };
     A.with(|x| *x.borrow_mut() = a);
+    if okunamadi { EKSIK.set(true); eksigi_tamamla() }
     if let Some((k, b)) = crate::masaustu::sakli_gok() { gok::kur(k, b) }
     uygula()
 }
+fn eksigi_tamamla() { sonra(3000, || if EKSIK.get() { yenile(); eksigi_tamamla() }); }
 /// Başka bir sürecimiz ayarı değiştirdi: yeniden oku. Bu arada burada da değişen varsa (daha yazılmadı) dosyadaki eskidir.
 pub fn yenile() {
-    is_sonra(|| ayar::oku(DOSYA), |m| if let (Some(m), 0) = (m, KAYIT.get()) { let y = Ayarlar::coz(&m); if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) } })
+    is_sonra(|| ayar::oku(DOSYA), |m| if let Some(m) = m && (EKSIK.replace(false) || KAYIT.get() == 0) { let y = Ayarlar::coz(&m); if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) } })
 }
 fn duyur(a: &Ayarlar) { for f in DINLE.with(|d| d.borrow().clone()) { f(a) } }
 /// Ayarı değiştirir: hemen uygulanır, yarım saniye durulunca arka planda yazılır, öbür süreçlerimize duyurulur.
@@ -144,6 +149,16 @@ mod sinama {
         // daha yeni sürümün satırları eski sürümden geçerken kaybolmaz; anlamsız satır taşınmaz
         let y = Ayarlar::coz(&b.yaz()); assert_eq!(y, b); assert!(y.yaz().ends_with("cubuk_gizle=1\r\nbilinmeyen=1\r\n"), "{}", y.yaz());
         let z = Ayarlar::coz("\u{feff}konum=2\r\n=x\r\n"); assert_eq!((z.konum, z.diger.as_str()), (2, ""), "BOM ilk satırı bozmaz");
+    }
+    /// Açılışta başka bir program ayar dosyasını tutuyordu: varsayılanla başlanır ama dosyadaki ayarlar geri gelir, varsayılanlar üstüne yazılmaz.
+    #[test] fn tutulan_dosya() {
+        use std::os::windows::fs::OpenOptionsExt;
+        unsafe { std::env::set_var("WBD_KLASOR", concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama/ayar-tutulan")) }; let y = ayar::yol(DOSYA); // kendi klasörü: başka modülün sınaması aynı dosyaya yazar
+        sinama_baslat(); let ilk = Ayarlar { sehir: "Artvin".into(), konum: 2, ..Default::default() }.yaz(); std::fs::write(&y, &ilk).unwrap();
+        let tutan = std::fs::OpenOptions::new().read(true).share_mode(0).open(&y).unwrap(); yukle(); assert_eq!(al().sehir, ""); drop(tutan);
+        yenile(); degistir(|a| a.saat_stil = 3); // öbür sürecimiz haber verdi, o yarım saniyede burada da ayar değişti
+        assert!(dongu::bekle(8000, || al().sehir == "Artvin"), "gerçek ayarlar hiç gelmedi"); dongu::bekle(900, || false); bosalt_esz();
+        let d = Ayarlar::coz(&std::fs::read_to_string(&y).unwrap()); assert_eq!((d.sehir.as_str(), d.konum), ("Artvin", 2)); let _ = std::fs::remove_file(&y);
     }
     #[test] fn sirali_yazma() {
         // art arda yazmalar birbirini bozmaz, dosyada en son içerik kalır
