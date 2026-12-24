@@ -6,6 +6,8 @@ pub fn boyut(b: u64) -> String {
     let y = |v: f64, basamak: usize, birim: &str| { let s = format!("{v:.basamak$}"); format!("{} {birim}", s.trim_end_matches('0').trim_end_matches('.').replace('.', ",")) };
     match b { 0..1024 => format!("{b} B"), 1024..1_048_576 => y(b as f64 / 1024.0, 1, "KB"), 1_048_576..1_073_741_824 => y(b as f64 / 1_048_576.0, 1, "MB"), 1_073_741_824..1_099_511_627_776 => y(b as f64 / 1_073_741_824.0, 2, "GB"), _ => y(b as f64 / 1_099_511_627_776.0, 2, "TB") }
 }
+/// Dar yer için: "82 GB", "1,2 TB"
+pub fn kisa_boyut(b: u64) -> String { if b < 1 << 30 { boyut(b) } else if b < 1 << 40 { format!("{} GB", b >> 30) } else { boyut(b / (1 << 40) * (1 << 40) + (b % (1 << 40)) / (103 << 30) * (103 << 30)) } }
 /// "1.234.567"
 pub fn sayi(n: u64) -> String { let s = n.to_string(); let mut y = String::new(); for (i, c) in s.chars().enumerate() { if i > 0 && (s.len() - i) % 3 == 0 { y.push('.') } y.push(c) } y }
 

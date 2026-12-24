@@ -20,11 +20,13 @@ pub struct Satir {
     pub ek: Option<String>,
     /// Sekme içinde değişmeyen numara: seçim ve odak buna bağlıdır; sıralama, süzme ve tazeleme bozmaz.
     pub no: u32,
-    anahtar: Vec<u8>,
+    pub(super) anahtar: Vec<u8>,
 }
 pub type Liste = Arc<Vec<Arc<Satir>>>;
 impl Satir {
     pub fn yeni(ad: String, klasor: bool, boyut: u64, tarih: i64, oz: u32) -> Satir { Satir { anahtar: anahtar(&ad), ad, klasor, boyut, tarih, oz, ..Default::default() } }
+    /// Sıradaki yerini adından başka bir şey belirler (sürücünün harfi).
+    pub fn anahtarla(self, a: &str) -> Satir { Satir { anahtar: anahtar(a), ..self } }
     pub fn tam(&self, klasor: &str) -> String { self.yol.clone().unwrap_or_else(|| yol::birlestir(klasor, &self.ad)) }
     pub fn bulutta(&self) -> bool { self.oz & BULUTTA != 0 }
     fn ayni(&self, o: &Satir) -> bool { self.ad == o.ad && self.yol == o.yol && self.klasor == o.klasor && self.boyut == o.boyut && self.tarih == o.tarih && self.oz == o.oz && self.ek == o.ek }

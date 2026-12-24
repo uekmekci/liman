@@ -19,11 +19,13 @@ impl Secim {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nasil { Yeni, Geri, Ileri, Yenile, /** sekmenin ilk açılışı */ Ilk }
-pub struct Yukleme { pub hedef: String, pub nasil: Nasil, pub bas: f64, pub izleyici: Option<Izleyici>, pub giris_denendi: bool }
+pub struct Yukleme { pub hedef: String, pub nasil: Nasil, pub bas: f64, pub izleyici: Option<(IzNo, Izleyici)>, /** okuma sürerken değişenler */ pub bekleyen: Vec<Degisim> }
+/// İzleyicinin numarası: eski izleyicinin geç gelen haberi yeni klasöre işlenmesin.
+pub type IzNo = (u64, u64);
 #[derive(Clone, Debug, Default)]
 pub struct AramaDurum { pub metin: String, pub icerik: bool, pub bitti: bool, pub kesildi: bool }
 /// Satır içi yeniden adlandırma.
-pub struct Adlandirma { pub no: u32, pub metin: String, pub yeni: bool }
+pub struct Adlandirma { pub no: u32, pub metin: String }
 
 pub struct Yer {
     pub no: u64,
@@ -36,7 +38,7 @@ pub struct Yer {
     pub yukleme: Option<Yukleme>, pub hazir: bool, pub hata: Option<String>, pub son_okuma: f64,
     pub bilet: u64, pub surum: u64, pub iptal: Iptal, pub isleniyor: bool, pub bekleyen: Vec<Degisim>,
     pub arama: Option<AramaDurum>,
-    pub izleyici: Option<Izleyici>,
+    pub izleyici: Option<(IzNo, Izleyici)>,
     pub bos_alan: Option<u64>,
     /// Elle hesaplatılan klasör boyutları ve içerik aramasında bulunan satırlar (numaraya göre).
     pub boyutlar: HashMap<u32, u64>, pub alinti: HashMap<u32, Option<String>>,
