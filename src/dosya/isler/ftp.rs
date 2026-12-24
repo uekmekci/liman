@@ -118,7 +118,9 @@ fn sunucu_hatasi(k: u16, s: &str) -> Hata {
 /// Bu köklerin sunucusu UTF-8 bilmiyor: adlar Windows-1254 ile gidip gelir.
 static ESKI_KOD: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 fn eski_kod(kok: &str) -> bool { kilit(&ESKI_KOD).as_ref().is_some_and(|k| k.contains(&kok.to_lowercase())) }
-pub struct Ftp { pub kok: String, a: Akis, gelen: Vec<u8>, taban: String, ozellik: HashSet<String>, tls: bool, iptal: Iptal, son: Instant, /** PASV olmadı, EPSV ile sürdür */ epsv: bool, /** aktarma yarıda kaldı: yanıtlar kaydı, bağlantı yeniden kullanılamaz */ pub yarim: bool }
+/// UTF-8 değilse Windows-1254 sayılır; (yazı, değil miydi).
+fn metne(v: &[u8]) -> (String, bool) { std::str::from_utf8(v).map_or_else(|_| (sayfadan(1254, v), true), |s| (s.into(), false)) }
+pub struct Ftp { pub kok: String, a: Akis, gelen: Vec<u8>, taban: String, ozellik: HashSet<String>, tls: bool, iptal: Iptal, son: Instant, /** PASV olmadı, EPSV ile sürdür */ epsv: bool, /** son yanıt UTF-8 değildi */ eski: bool, /** aktarma yarıda kaldı: yanıtlar kaydı, bağlantı yeniden kullanılamaz */ pub yarim: bool }
 const VERI_SURESI: Duration = Duration::from_secs(60);
 /// Bir klasörün listesi en çok bu kadar bayt (yüz binlerce satır): gerisini yollayan sunucu belleği dolduramaz.
 const LISTE_SINIRI: u64 = 64 << 20;
@@ -130,7 +132,7 @@ impl Ftp {
         let tls = kok.starts_with("ftps");
         let mut a = Akis::Duz(Soket::baglan(&sunucu, kapi, iptal)?);
         if tls && kapi == 990 { a = a.sifrele(&sunucu)? } // örtük TLS
-        let mut f = Ftp { kok: kok.into(), a, gelen: vec![], taban: String::new(), ozellik: HashSet::new(), tls, iptal: iptal.clone(), son: Instant::now(), epsv: false, yarim: false };
+        let mut f = Ftp { kok: kok.into(), a, gelen: vec![], taban: String::new(), ozellik: HashSet::new(), tls, iptal: iptal.clone(), son: Instant::now(), epsv: false, eski: false, yarim: false };
         let (mut k, mut s) = f.yanit()?;
         while k == 120 { (k, s) = f.yanit()? }
         if k != 220 { return Err(sunucu_hatasi(k, &s)) }
@@ -147,6 +149,7 @@ impl Ftp {
         f.komut("OPTS UTF8 ON")?;
         f.iste("TYPE I")?;
         let (k, s) = f.komut("PWD")?;
+        if f.eski { f.eski_say() } // ev klasörünün adı UTF-8 değil
         if k == 257 && let Some(i) = s.find('"') { let t = &s[i + 1..]; let t = t.replace("\"\"", "\0"); f.taban = t[..t.find('"').unwrap_or(0)].replace('\0', "\"").trim_end_matches('/').to_string() }
         Ok(f)
     }
@@ -154,10 +157,17 @@ impl Ftp {
     /// Sunucudaki mutlak yol.
     fn tam(&self, yol: &str) -> String { if let Some(k) = yol.strip_prefix("//") { return format!("/{k}") } let t = format!("{}{yol}", self.taban); if t.is_empty() { "/".into() } else { t } }
     fn kodla(&self, s: &str) -> Vec<u8> { if s.is_ascii() || !eski_kod(&self.kok) { return s.into() } let u: Vec<u16> = s.encode_utf16().collect(); unsafe { let n = WideCharToMultiByte(1254, 0, &u, None, None, None); let mut v = vec![0; n.max(0) as usize]; WideCharToMultiByte(1254, 0, &u, Some(&mut v), None, None); v } }
-    fn coz(&self, v: &[u8]) -> String { match std::str::from_utf8(v) { Ok(s) => s.into(), Err(_) => { kilit(&ESKI_KOD).get_or_insert_default().insert(self.kok.to_lowercase()); sayfadan(1254, v) } } }
+    fn eski_say(&self) { if !self.var("UTF8") { kilit(&ESKI_KOD).get_or_insert_default().insert(self.kok.to_lowercase()); } }
+    /// Listenin yazısı. Sunucu UTF-8 diyorsa ya da başka satırlarda UTF-8 harf varsa bozuk satır tek başına 1254 sayılır; yoksa sunucu 1254 konuşuyordur.
+    fn coz(&self, v: &[u8]) -> String {
+        if let Ok(s) = std::str::from_utf8(v) { return s.into() }
+        if !self.var("UTF8") && !v.split(|b| *b == b'\n').any(|l| !l.is_ascii() && std::str::from_utf8(l).is_ok()) { self.eski_say(); return sayfadan(1254, v) }
+        v.split_inclusive(|b| *b == b'\n').map(|l| metne(l).0).collect()
+    }
     /// Tam bir yanıt (çok satırlı olabilir): (kod, metin).
     fn yanit(&mut self) -> R<(u16, String)> {
         let (mut top, mut ilk, mut okunan) = (String::new(), None::<String>, 0usize);
+        self.eski = false;
         loop {
             while !self.gelen.contains(&b'\n') {
                 let mut t = [0; 4096];
@@ -167,7 +177,8 @@ impl Ftp {
                 if self.gelen.len() > 1 << 16 { return Err(Hata::Ileti("Bu bir FTP sunucusu değil".into())) }
             }
             let i = self.gelen.iter().position(|b| *b == b'\n').unwrap();
-            let l = self.coz(&self.gelen[..i]);
+            let (l, eski) = metne(&self.gelen[..i]);
+            self.eski |= eski;
             self.gelen.drain(..=i);
             okunan += i + 1;
             if okunan > 1 << 20 { return Err(Hata::Ileti("Bu bir FTP sunucusu değil".into())) } // sonu gelmeyen çok satırlı yanıt
