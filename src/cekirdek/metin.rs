@@ -1,6 +1,6 @@
 //! Tek satırlık metin kutusu: imleç, seçim, pano, geri al, kelime atlama, parola gizleme.
 use super::{ciz::*, girdi::*, pano, tur::*};
-use windows::Win32::{Graphics::DirectWrite::*, UI::Input::KeyboardAndMouse::*};
+use windows::Win32::{Graphics::DirectWrite::*, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::{GetCaretBlinkTime, SPI_GETCARETTIMEOUT, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW}}};
 use windows::core::BOOL;
 
 #[derive(Default)]
@@ -108,6 +108,19 @@ impl MetinDurum {
     }
 }
 
+/// İmlecin yanma-sönme aralığı (0: hiç yanıp sönmez) ve son dokunuştan sonra ne kadar sürdüğü (sn): Windows'un ayarları.
+fn yanip_sonme_ayari() -> (f64, f64) {
+    if super::sinamada() { return (0.53, 5.0) }
+    let (ara, mut sure) = (unsafe { GetCaretBlinkTime() }, 5000u32);
+    unsafe { let _ = SystemParametersInfoW(SPI_GETCARETTIMEOUT, 0, Some(&mut sure as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); }
+    (if ara == 0 || ara == u32::MAX { 0.0 } else { ara as f64 / 1000.0 }, (sure as f64 / 1000.0).min(15.0))
+}
+/// (imleç şu an yanıyor mu, kaç sn sonra değişecek). Süre dolunca sabit yanar: açık bırakılan kutu boşta hiç çizim yaptırmaz.
+fn yanip_sonme(gecen: f64, (ara, sure): (f64, f64)) -> (bool, Option<f64>) {
+    if ara == 0.0 || gecen >= sure { return (true, None) }
+    (gecen % (2.0 * ara) < ara, Some((ara - gecen % ara).min(sure - gecen)))
+}
+
 fn u16_say(s: &str) -> u32 { s.chars().map(|c| c.len_utf16() as u32).sum() }
 fn bayt(s: &str, u: u32) -> usize { let mut n = 0; for (i, c) in s.char_indices() { if n >= u { return i } n += c.len_utf16() as u32 } s.len() }
 
@@ -129,6 +142,7 @@ impl Ciz<'_> {
         // parola kipinde bayt konumları noktalara çevrilir
         let cevir = |i: usize| if parola { s[..i].chars().count() * '\u{25CF}'.len_utf8() } else { i };
         let geri = |i: usize| if parola { s.char_indices().nth(i / '\u{25CF}'.len_utf8()).map_or(s.len(), |x| x.0) } else { i };
+        let (yanar, degisir) = if odakta && self.gi.pencere_odakta { yanip_sonme(zaman - m.son_etki, yanip_sonme_ayari()) } else { (false, None) };
         let y2 = Yz { yatay: Hiza::Bas, dikey: Hiza::Orta, sarma: false, ..y };
         if let Some(l) = duzen(&gosterilen, y2, 100_000.0, k.h) {
             let xy = |b: usize| unsafe { let (mut px, mut py, mut mt) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default()); let _ = l.HitTestTextPosition(u16_say(&gosterilen[..cevir(b)]), false, &mut px, &mut py, &mut mt); (px, mt.top, mt.height) };
@@ -146,8 +160,6 @@ impl Ciz<'_> {
             let (a, b) = m.aralik();
             let kay = m.kay;
             let secili = (a != b).then(|| (xy(a).0, xy(b).0));
-            // imleç: pencere öndeyken yanıp söner, 15 sn dokunulmazsa sabit kalır (boşta çizim yok)
-            let yanar = self.gi.pencere_odakta && (zaman - m.son_etki > 15.0 || (zaman - m.son_etki) % 1.06 < 0.53);
             if odakta { let k = self.disari(kutu(k.x + ix - kay, k.y + iy, 1.0, ih)); self.gi.imlec_yeri = Some(k) }
             self.icinde(k, |c| {
                 if let Some((x1, x2)) = secili { c.dolgu(kutu(k.x + x1 - kay, k.y + iy, x2 - x1, ih), 3.0, Renk { a: if odakta { 0.55 } else { 0.25 }, ..Renk::h(0x3D6FE0) }) }
@@ -157,7 +169,7 @@ impl Ciz<'_> {
                 if odakta && yanar { c.dolgu(kutu(c.px(k.x + ix - kay), k.y + iy + 1.0, c.ince() * 1.5, ih - 2.0), 0.0, y.renk) }
             });
         }
-        if odakta && self.gi.pencere_odakta && zaman - m.son_etki < 15.0 { self.sonra(530) }
+        if let Some(d) = degisir { self.sonra((d * 1000.0) as u32 + 1) }
         self.gi.metinler.insert(id, m);
         MetinEtki { degisti, odakta }
     }
@@ -200,6 +212,11 @@ mod sinama {
         s.tikla("Ad"); s.yaz("Çiğ köfte 😀 e\u{301}");
         assert_eq!(ad(&s), "Çiğ köfte 😀 e\u{301}");
         assert!(s.durulma().is_some_and(|x| x < 0.5), "yazdıktan sonra durulmuyor");
+        // yazarken imleç yanıp söner; dokunulmazsa durur, pencere boşta hiç uyanmaz
+        s.t(VK_END); assert!(s.sonraki().is_some_and(|x| x <= 531));
+        s.zaman_ileri(4900.0); assert!(s.sonraki().is_some_and(|x| x <= 101), "{:?}", s.sonraki());
+        s.zaman_ileri(200.0); assert_eq!(s.sonraki(), None, "odaktaki kutu boşta çizim yaptırıyor");
+        s.t(VK_LEFT); s.t(VK_END); assert!(s.sonraki().is_some(), "tuşa basınca yeniden yanıp söner");
         let k = s.bul("Ad").unwrap();
         s.cift_tikla_yer(k.x + 40.0, k.my()); assert_eq!(secim(&s), (6, 12), "çift tık kelimeyi seçer"); // "köfte"
         s.tikla_yer(k.x + 40.0, k.my()); assert_eq!(secim(&s), (0, ad(&s).len()), "üçüncü tık hepsini seçer");
@@ -229,6 +246,12 @@ mod sinama {
         g.metne_yapistir("bir\r\niki\tüç\0dört\u{7}\r\n");
         assert_eq!(g.metinler[&5].yazilan, "bir iki üçdört");
         g.metne_yapistir(&"a".repeat(5_000_000)); assert!(g.metinler[&5].yazilan.len() <= EN_COK + 20);
+    }
+    #[test] fn imlec_yanip_sonmesi() {
+        let a = (0.5, 5.0);
+        assert_eq!([yanip_sonme(0.0, a), yanip_sonme(0.75, a), yanip_sonme(4.75, a)], [(true, Some(0.5)), (false, Some(0.25)), (false, Some(0.25))]);
+        assert_eq!([yanip_sonme(5.0, a), yanip_sonme(0.7, (0.0, 5.0))], [(true, None), (true, None)], "süre doldu / Windows'ta yanıp sönme kapalı: imleç görünür kalır");
+        let g = yanip_sonme_ayari(); assert!(g.0 >= 0.0 && g.1 <= 15.0);
     }
     #[test] fn donusum() { let s = "aş😀b"; assert_eq!(u16_say(s), 5); assert_eq!(bayt(s, 4), 7); assert_eq!(bayt(s, 99), s.len()); assert_eq!(kelime("bir iki", 0, false), 4); assert_eq!(kelime("bir iki", 7, true), 4); assert_eq!(kelime_sonu("köfte 😀 e", 0), 6); assert_eq!(kelime_sonu("a, b", 1), 2); assert_eq!(kelime_sonu("ab", 2), 2); }
 }

@@ -133,7 +133,7 @@ pub fn kisayol(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS, f: impl FnMut() + 'stati
     bizde
 }
 /// Tuş bileşimi şu an bizde mi (ayarlar penceresi). None: bu süreç o tuşu hiç istemedi.
-pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> Option<bool> { KISAYOL.with(|k| k.borrow().values().find(|x| x.tus == tus && x.ek == ek).map(|x| x.bizde)) }
+pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> Option<bool> { if !ayar::deneme().is_empty() { return None } KISAYOL.with(|k| k.borrow().values().find(|x| x.tus == tus && x.ek == ek).map(|x| x.bizde)) }
 /// Kayıtları yeniler: aynı tuşu ikinci kez kaydetmek de "dolu" der, o yüzden önce bırakılır.
 pub fn kisayol_tazele() { if !super::sinamada() && ayar::deneme().is_empty() { KISAYOL.with(|k| for (no, x) in k.borrow_mut().iter_mut() { unsafe { if x.bizde { let _ = UnregisterHotKey(Some(ana()), *no); } x.bizde = RegisterHotKey(Some(ana()), *no, x.ek | MOD_NOREPEAT, x.tus.0 as u32).is_ok(); } }) } }
 

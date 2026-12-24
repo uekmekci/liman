@@ -17,6 +17,8 @@ impl Sahne {
         self.p.girdi(|g| g.sakin = true);
         r
     }
+    /// Görünüm kendini kaç ms sonra yeniden çizdirecek? None: boşta hiç uyanmıyor.
+    #[cfg(test)] pub fn sonraki(&self) -> Option<u32> { self.p.ciz_kare(); SONRAKI.get() }
     pub fn bekle(&self, ms: u64, kosul: impl FnMut() -> bool) -> bool { let r = dongu::bekle(ms, kosul); self.durul(); r }
     pub fn zaman_ileri(&self, ms: f64) { dongu::zaman_ileri(ms); self.durul() }
     fn olay(&self, o: Olay) { kuyruga(self.p.no(), o); dongu::isle(); }

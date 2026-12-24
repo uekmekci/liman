@@ -58,7 +58,14 @@ impl<V: Gorunum> Menu<V> {
     pub fn birlestir(mut self, o: Menu<V>) -> Self { self.l.extend(o.l); self }
 
     /// Fare imlecinin yerinde açar; Menü tuşuyla istendiyse odaktaki öğenin altında.
-    pub fn ac_farede(self, p: &Pencere) { if let Some((_, k)) = KLAVYE.get().filter(|x| x.0 == p.no()) { return self.ac_altinda(p, k) } let mut n = POINT::default(); if !super::sinamada() { unsafe { let _ = GetCursorPos(&mut n); } } self.ac(p, (n.x, n.y, 0, 0)) }
+    pub fn ac_farede(self, p: &Pencere) {
+        if let Some((_, k)) = KLAVYE.get().filter(|x| x.0 == p.no()) { return self.ac_altinda(p, k) }
+        // tıklanan yer: iş yüklü bilgisayarda bu satıra gelene kadar imleç başka yere gitmiş olabilir
+        if let Some((_, (x, y))) = TIK.get().filter(|x| x.0 == p.no()) { return self.ac(p, (x, y, 0, 0)) }
+        let mut n = POINT::default();
+        if !super::sinamada() { unsafe { let _ = GetCursorPos(&mut n); } }
+        self.ac(p, (n.x, n.y, 0, 0))
+    }
     /// Bir öğenin altında (sığmazsa üstünde) açar.
     pub fn ac_altinda(self, p: &Pencere, k: Kutu) { let e = p.ekranda(k); self.ac(p, e) }
     fn ac(mut self, p: &Pencere, capa: (i32, i32, i32, i32)) {
@@ -73,6 +80,8 @@ impl<V: Gorunum> Menu<V> {
 thread_local! {
     /// Menü tuşuna basılan pencere ve odaktaki öğenin yeri (yalnız o tuşun karesi boyunca dolu).
     pub(super) static KLAVYE: std::cell::Cell<Option<(isize, Kutu)>> = const { std::cell::Cell::new(None) };
+    /// Son fare tıklamasının penceresi ve ekrandaki yeri (piksel); araya tuş girince boş.
+    pub(super) static TIK: std::cell::Cell<Option<(isize, (i32, i32))>> = const { std::cell::Cell::new(None) };
 }
 const YUKLENIYOR: &str = "Yükleniyor…";
 const SATIR: f32 = 32.0;
@@ -92,11 +101,14 @@ fn boyut(l: &[Oge], alan_boy: f32) -> (f32, f32) {
     let en = l.iter().map(|o| olc(&o.ad, yz(13.0)).0 + if o.kisayol.is_empty() { 0.0 } else { 28.0 + olc(&o.kisayol, yz(12.0)).0 } + if o.tip.altli() { 26.0 } else { 0.0 }).fold(120.0f32, f32::max).min(420.0) + 24.0 + 2.0 * IC + if isaretli { 28.0 } else { 0.0 };
     (en + 2.0 * PAY, boy(l).min(alan_boy - 16.0) + 2.0 * PAY)
 }
+/// Ekranda bir menü var mı?
+pub(super) fn acik() -> bool { pencereler().iter().any(|p| p.gorunur() && p.ile::<MenuGorunum, _>(|_, _| ()).is_some()) }
 fn kapat_hepsi() { for p in pencereler() { if p.ile::<MenuGorunum, _>(|v, _| v.kapaniyor = true).is_some() { p.gizle(); p.kapat() } } }
 
 fn pencere_ac(p: &Pencere, sahip: isize, l: Vec<Oge>, capa: (i32, i32, i32, i32), tur: Tur, ust: Option<isize>) -> Option<Pencere> {
     // çapanın (imlecin, öğenin) bulunduğu ekran: sahip pencere iki ekrana yayılmışsa onunki değil
-    let (o, e) = (p.olcek(), calisma_nokta(capa.0 + capa.2 / 2, capa.1 + capa.3 / 2));
+    let n = (capa.0 + capa.2 / 2, capa.1 + capa.3 / 2);
+    let (o, e) = (if super::sinamada() { p.olcek() } else { olcek_nokta(n.0, n.1) }, calisma_nokta(n.0, n.1));
     let (w, h) = boyut(&l, e.3 as f32 / o);
     let m = Pencere::ac(Ayar { en_az: (10.0, 10.0), ..Ayar::yeni(tur, "Menü", w, h) }, MenuGorunum { l, sahip, ust, alt: None, secili: None, klavye: false, kapaniyor: false, gelis: 0.0 }).ok()?;
     let (pw, ph, pay) = ((w * o) as i32, (h * o) as i32, (PAY * o) as i32);
@@ -118,7 +130,7 @@ impl MenuGorunum {
         let Some((i, h)) = self.alt.take() else { return };
         let Some(p) = bul(h) else { return };
         // içerik geri alınır: aynı alt menü yeniden açılabilsin
-        if let Some(l) = p.ile::<MenuGorunum, _>(|v, _| { v.kapaniyor = true; v.alt_kapat(); std::mem::take(&mut v.l) }) { if !l.is_empty() && l[0].ad != YUKLENIYOR { self.l[i].tip = Tip::Alt(Some(l)) } }
+        if let Some(l) = p.ile::<MenuGorunum, _>(|v, _| { v.kapaniyor = true; v.alt_kapat(); std::mem::take(&mut v.l) }) { if !l.is_empty() && l[0].ad != YUKLENIYOR { if let Some(o) = self.l.get_mut(i) { o.tip = Tip::Alt(Some(l)) } } }
         p.gizle();
         p.kapat();
     }
@@ -254,9 +266,12 @@ mod sinama {
         s.sag_tikla("Aç");
         let m = sahne_bul::<MenuGorunum>().unwrap();
         assert_eq!(m.adlar(), ["Kes", "Sırala", "Diğer", "Kapalı"]); // sondaki ve art arda ayraç düştü
+        let ac = s.bul("Aç").unwrap();
+        assert_eq!(m.p.yer(), { let o = s.p.olcek(); ((ac.mx() * o).round() as i32 - (PAY * o) as i32, (ac.my() * o).round() as i32 - (PAY * o) as i32) }, "menü tıklanan yerde açılır");
+        assert!(acik());
         m.tikla("Kapalı"); assert!(tik(&s).is_empty());
         m.tikla("Kes"); s.durul(); assert_eq!(tik(&s), ["kes"]);
-        assert!(sahne_bul::<MenuGorunum>().is_none(), "menü kapandı");
+        assert!(sahne_bul::<MenuGorunum>().is_none() && !acik(), "menü kapandı");
         // alt menü: klavyeyle aç, seç
         s.sag_tikla("Aç");
         let m = sahne_bul::<MenuGorunum>().unwrap();

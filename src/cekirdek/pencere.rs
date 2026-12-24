@@ -96,6 +96,9 @@ thread_local! {
     static OLAYLAR: RefCell<VecDeque<(isize, Olay)>> = Default::default();
     static CIZILIYOR: Cell<bool> = const { Cell::new(false) };
 }
+/// Son kaydedilen karenin istediği uyanma (ms): sınama, boşta duran pencerenin hiç uyanmadığını buradan görür.
+#[cfg(test)]
+thread_local! { pub(super) static SONRAKI: Cell<Option<u32>> = const { Cell::new(None) }; }
 /// Sınama kâğıtlarının numarası: çizici bütün sınama iş parçacıklarına ortaktır, numaralar çakışmasın.
 static KAGIT_NO: AtomicIsize = AtomicIsize::new(-1000);
 
@@ -123,6 +126,12 @@ fn gorunme_kancasi() {
     extern "system" fn geldi(_: HWINEVENTHOOK, _: u32, h: HWND, nesne: i32, _: i32, _: u32, _: u32) { if nesne == 0 { let h = h.0 as isize; birazdan(move || if let Some(p) = bul(h) { p.yenile() }) } }
     static BIR: std::sync::Once = std::sync::Once::new();
     BIR.call_once(|| unsafe { SetWinEventHook(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(geldi), std::process::id(), 0, WINEVENT_OUTOFCONTEXT); });
+}
+/// Yeni pencerenin çerçeveli yeri ve boyutu: çalışma alanından büyük olmaz, başlığı ekranın dışında kalmaz (küçük ekran, yüksek ölçek, artık bağlı olmayan ekran).
+fn ekrana_sigdir(yer: Option<(i32, i32)>, (w, h): (i32, i32), e: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let (w, h) = (w.min(e.2), h.min(e.3));
+    let (x, y) = yer.unwrap_or((e.0 + (e.2 - w) / 2, e.1 + (e.3 - h) / 2));
+    (x.clamp(e.0 - 16, e.0 + e.2 - w + 16), y.clamp(e.1, e.1 + e.3 - h), w, h) // 16: kenardaki görünmez çerçeve payı
 }
 fn sinif() -> PCWSTR {
     static BIR: std::sync::Once = std::sync::Once::new();
@@ -176,8 +185,7 @@ impl Pencere {
                     let mut r = RECT { left: 0, top: 0, right: w, bottom: hh };
                     let _ = AdjustWindowRectExForDpi(&mut r, WINDOW_STYLE(GetWindowLongW(hw, GWL_STYLE) as u32), false, WINDOW_EX_STYLE(0), GetDpiForWindow(hw));
                     let (gw, gh) = (r.right - r.left, hh + r.bottom - hh);
-                    let mo = p.ekran_px();
-                    let (x, y) = a.yer.unwrap_or((mo.0 + (mo.2 - gw) / 2, mo.1 + (mo.3 - gh) / 2));
+                    let (x, y, gw, gh) = ekrana_sigdir(a.yer, (gw, gh), a.yer.map_or_else(|| p.calisma_px(), |(x, y)| calisma_nokta(x + gw / 2, y + 16)));
                     let _ = SetWindowPos(hw, None, x, y, gw, gh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
                 } else {
                     let (x, y) = a.yer.unwrap_or_else(|| { let m = p.ekran_px(); (m.0 + (m.2 - w) / 2, m.1 + (m.3 - hh) / 2) });
@@ -265,14 +273,14 @@ impl Pencere {
         if !self.gizle_ic() { return }
         self.0.kapaniyor.set(false);
         self.yuzey_birak();
-        super::ipucu::gizle(self);
+        super::ipucu::gizle(self, false);
     }
     /// Görünmeyen pencere çizim belleği tutmaz.
     fn yuzey_birak(&self) { self.0.bekleyen.take(); cizici::birak(self.0.h) }
     /// İpucu durumuna dokunmadan gizler, yüzeyi tutar (balonun kendisi için).
     pub(super) fn gizle_sessiz(&self) { self.gizle_ic(); }
     pub fn kapat(&self) {
-        super::ipucu::gizle(self);
+        super::ipucu::gizle(self, false);
         let p = self.clone();
         // görünüm o an işleniyor olabilir: sıraya koy
         birazdan(move || {
@@ -430,6 +438,7 @@ impl Pencere {
         korumali("çizim", || v.ciz(&mut c));
         let (surer, sonraki) = (c.surer, c.sonraki);
         let l = c.bitir();
+        #[cfg(test)] SONRAKI.set(sonraki);
         i.surer.set(surer);
         if gi.bitir() { i.kirli.set(true) }
         if !i.kagit { if let Some(ms) = sonraki { unsafe { SetTimer(Some(self.hwnd()), Z_SONRA, ms.max(10), None); } } }
@@ -499,15 +508,19 @@ impl Pencere {
                 let d = i.girdi.try_borrow_mut().map(|mut g| { let d = g.fare_geldi(*x, *y); i.imlec.set(g.imlec()); d }).unwrap_or(false);
                 if d { self.yenile() }
             }
-            Olay::FareCikti => { self.gorunum_olay(&o); if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.fare_gitti()) { self.yenile() } super::ipucu::gizle(self); }
+            Olay::FareCikti => { self.gorunum_olay(&o); if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.fare_gitti()) { self.yenile() } super::ipucu::gizle(self, false); }
             Olay::Bas { d, x, y, adet } => {
-                super::ipucu::gizle(self);
+                super::ipucu::gizle(self, true);
+                let e = self.ekranda(kutu(*x, *y, 0.0, 0.0));
+                super::menu::TIK.set(Some((i.h, (e.0, e.1))));
                 if self.gorunum_olay(&o) { return }
                 if let Ok(mut g) = i.girdi.try_borrow_mut() { g.bas(*d, *x, *y, *adet) }
                 self.ciz_kare(); // basma aynı anda okunsun
                 self.yenile();
             }
             Olay::Birak { d, x, y } => {
+                let e = self.ekranda(kutu(*x, *y, 0.0, 0.0));
+                super::menu::TIK.set(Some((i.h, (e.0, e.1))));
                 if self.gorunum_olay(&o) { return }
                 if let Ok(mut g) = i.girdi.try_borrow_mut() { g.birak(*d, *x, *y) }
                 self.ciz_kare();
@@ -519,7 +532,8 @@ impl Pencere {
                 if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.tekerle(*x, *y, *dikey, *yatay)) { self.yenile() }
             }
             Olay::Tus { tus, ctrl, shift, alt, tekrar } => {
-                super::ipucu::gizle(self);
+                super::menu::TIK.set(None);
+                super::ipucu::gizle(self, false);
                 // panoyu tutan program yavaşsa arayüz beklemesin: arka planda okunur, sonra yapıştırılır
                 if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.yapistirma_mi(*tus, *ctrl, *shift, *alt)) {
                     let h = i.h;
@@ -607,6 +621,13 @@ pub fn calisma_nokta(x: i32, y: i32) -> (i32, i32, i32, i32) {
     (b.rcWork.left, b.rcWork.top, b.rcWork.right - b.rcWork.left, b.rcWork.bottom - b.rcWork.top)
 }
 
+/// Noktanın bulunduğu ekranın ölçeği: yeni pencere oraya hangi boyutla açılmalı.
+pub(super) fn olcek_nokta(x: i32, y: i32) -> f32 {
+    let (mut dx, mut dy) = (96, 96);
+    unsafe { let _ = GetDpiForMonitor(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dx, &mut dy); }
+    dx as f32 / 96.0 * yazi_olcegi()
+}
+
 /// Kuyruktaki pencere olaylarını işler. İşlenen olduysa true.
 pub(super) fn olaylari_isle() -> bool {
     let mut n = 0;
@@ -675,7 +696,7 @@ fn cizici_gozle() {
             if onceki != Some(n) { return kur(Some(n)) } // uykudan dönüşte süre bir anda dolar: ikinci kez de kıpırdamadıysa
             ayar::kaydet_satir("hata.txt", &format!("çizici 20 saniyedir yanıt vermiyor: program kapatılıyor. yığın: {}", cizici::IZ.yigin()));
             ayar::kayit_bosalt();
-            std::process::exit(101);
+            dongu::bitir(101); // `exit` DLL'leri boşaltırken takılı çiziciyi beklerdi
         });
     }
     if !KURULU.replace(true) { kur(None) }
@@ -719,18 +740,21 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let tus = |v: VIRTUAL_KEY| unsafe { GetKeyState(v.0 as i32) } < 0;
     let at = |o: Olay| kuyruga(id, o);
     let normal = i.tur == Tur::Normal;
+    let birakma_yok = || !OLAYLAR.with(|q| q.borrow().iter().any(|(k, o)| *k == id && matches!(o, Olay::Birak { .. })));
     if i.dinlenen.borrow().contains(&m) { at(Olay::Ileti { m, w: w.0, l: l.0 }) }
     unsafe {
         match m {
             WM_MOUSEMOVE => {
                 if !i.izleniyor.replace(true) { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); }
+                // düğme basılı değil ama bırakma hiç gelmedi (yakalamayı başka pencere ya da sürükle-bırak döngüsü aldı): öğe basılı kalmasın
+                if w.0 & 1 == 0 && birakma_yok() { if let Ok(mut g) = i.girdi.try_borrow_mut() { if g.basili != 0 { g.birak_iptal(); drop(g); p.yenile() } } }
                 // pencere duran farenin altında açılınca da gelir: yer değişmediyse sayma
                 if i.son_fare.replace(l.0) != l.0 || w.0 != 0 { let (x, y) = xy(l); at(Olay::FareGit { x, y }) }
             }
             WM_MOUSELEAVE => { i.izleniyor.set(false); i.son_fare.set(-1); at(Olay::FareCikti) }
             WM_NCMOUSEMOVE if normal => { let (x, y) = ekrandan(l); at(Olay::FareGit { x, y }); let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE | TME_NONCLIENT, hwndTrack: h, dwHoverTime: 0 }); return DefWindowProcW(h, m, w, l) }
             WM_NCMOUSELEAVE => at(Olay::FareCikti),
-            WM_NCLBUTTONDOWN if normal && w.0 as u32 == HTMAXBUTTON => { SetCapture(h); let (x, y) = ekrandan(l); at(Olay::Bas { d: Dugme::Sol, x, y, adet: 1 }) }
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if normal && w.0 as u32 == HTMAXBUTTON => { SetCapture(h); let (x, y) = ekrandan(l); at(Olay::Bas { d: Dugme::Sol, x, y, adet: 1 }) }
             WM_NCLBUTTONUP if normal && w.0 as u32 == HTMAXBUTTON => { let (x, y) = ekrandan(l); at(Olay::Birak { d: Dugme::Sol, x, y }) }
             // başlığa basınca sistem ~500 ms sürükleme bekler ve her şey durur: sahte hareket bekleyişi keser
             WM_NCLBUTTONDOWN if normal && w.0 as u32 == HTCAPTION => { let _ = PostMessageW(Some(h), WM_MOUSEMOVE, WPARAM(0), LPARAM(0)); return DefWindowProcW(h, m, w, l) }
@@ -769,7 +793,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 }
             }
             WM_SETFOCUS | WM_KILLFOCUS => at(Olay::Odak(m == WM_SETFOCUS)),
-            WM_CAPTURECHANGED => { if l.0 != id { if let Ok(mut g) = i.girdi.try_borrow_mut() { if g.basili != 0 && !tus(VK_LBUTTON) && !OLAYLAR.with(|q| q.borrow().iter().any(|(k, o)| *k == id && matches!(o, Olay::Birak { .. }))) { g.birak_iptal() } } } }
+            WM_CAPTURECHANGED => { if l.0 != id { if let Ok(mut g) = i.girdi.try_borrow_mut() { if g.basili != 0 && !tus(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON }) && birakma_yok() { g.birak_iptal() } } } }
             WM_ACTIVATE => { p.iz(if w.0 & 0xFFFF != 0 { "etkin" } else { "edilgen" }); at(Olay::Etkin(w.0 & 0xFFFF != 0)); return DefWindowProcW(h, m, w, l) }
             WM_MOUSEACTIVATE if matches!(i.tur, Tur::Katman | Tur::Masaustu) => return LRESULT(MA_NOACTIVATE as isize),
             WM_SETCURSOR => { if (l.0 & 0xFFFF) as u32 == HTCLIENT { imlec_kur(i.imlec.get()); return LRESULT(1) } return DefWindowProcW(h, m, w, l) }
@@ -831,7 +855,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 if let Ok(g) = i.girdi.try_borrow() { if g.bul(Some((x, y))) == 0 && g.tasima.iter().any(|k| k.icinde(x, y)) { return LRESULT(HTCAPTION as isize) } }
                 return LRESULT(HTCLIENT as isize);
             }
-            WM_GETMINMAXINFO => { let b = &mut *(l.0 as *mut MINMAXINFO); if normal { b.ptMinTrackSize = POINT { x: (i.en_az.0 * o) as i32, y: (i.en_az.1 * o) as i32 } } }
+            WM_GETMINMAXINFO => { let b = &mut *(l.0 as *mut MINMAXINFO); if normal { let e = p.calisma_px(); b.ptMinTrackSize = POINT { x: ((i.en_az.0 * o) as i32).min(e.2), y: ((i.en_az.1 * o) as i32).min(e.3) } } } // küçük ekran, yüksek ölçek: yine sığabilsin
             _ => return DefWindowProcW(h, m, w, l),
         }
     }
@@ -841,4 +865,17 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
 impl Ciz<'_> {
     /// Ekranı kapla düğmesinin yeri: Windows 11'in yerleşim önerileri (Snap) bu düğmede açılsın.
     pub fn buyut_dugmesi(&mut self, k: Kutu) { self.p.0.buyut.set(k) }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    #[test] fn kucuk_ekrana_sigar() {
+        let e = (0, 0, 1366, 728);
+        assert_eq!(ekrana_sigdir(None, (1500, 900), e), (0, 0, 1366, 728), "%125 ölçekte pencere ekrandan taşardı, başlığı tutulamazdı");
+        assert_eq!(ekrana_sigdir(None, (1000, 600), e), (183, 64, 1000, 600));
+        assert_eq!(ekrana_sigdir(Some((-7, 0)), (700, 728), e), (-7, 0, 700, 728), "sola yaslı pencere yerinde kalır");
+        assert_eq!(ekrana_sigdir(Some((3000, -900)), (700, 500), e), (682, 0, 700, 500), "artık bağlı olmayan ekrandaki yer");
+        assert_eq!(ekrana_sigdir(Some((-1900, 50)), (700, 500), (-1920, 0, 1920, 1040)), (-1900, 50, 700, 500), "soldaki ikinci ekran");
+    }
 }
