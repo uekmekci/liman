@@ -60,7 +60,6 @@ impl<I: Icerik> Panel<I> {
     pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon::yeni(0), kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, bas: 0.0, sinir: (9999.0, 9999.0), acik: false, kapandiginda: None, yenilenen: None } }
     /// Panelin çizgi boyunca eni ve çizgiden uzaklığı.
     fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); let (en, d) = if self.yer.yon.dikey() { (h, w) } else { (w, h) }; (en.min(self.sinir.0), d.min(self.sinir.1)) }
-    #[cfg(test)]
     pub fn acik_mi(&self) -> bool { self.acik }
     /// Çizgideki aralığı bara bildirir. Yükseliş 1/16 adımla: bar panelin her karesinde değil, görünür bir şey değişince çizilir.
     fn bildir(&self, a: Option<(isize, f32, f32, f32)>) { if ACIK.replace(a) != a { if let Some(f) = &self.yenilenen { f() } } }
