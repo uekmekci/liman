@@ -13,17 +13,28 @@ use windows::{
 #[derive(Clone, Debug)]
 pub struct Duvar { /** baskın renk */ pub renk: Renk, /** ekranı dolduran, bulanıklaştırılmış küçük kopya (kısa kenarı ~128 px) */ pub bulanik: Resim, /** ekranla aynı orandaki küçük, keskin kopya: `parlaklik` buradan okur */ pub kucuk: Resim }
 impl Duvar {
-    /// Ekranın [0,1] oranlı bölgesinin ortalama parlaklığı (0-1) ve sapması: üstüne koyu mu açık mı yazılacağı.
-    pub fn parlaklik(&self, k: Kutu) -> (f32, f32) {
+    /// Ekranın [0,1] oranlı bölgesinin pikselleri (BGRA); ekrandan taşan bölgede kenardakiler.
+    fn pikseller(&self, k: Kutu) -> impl Iterator<Item = &[u8]> {
         let r = &self.kucuk;
         let ara = |b: f32, s: f32, en: u32| { let a = ((b * en as f32) as i32).clamp(0, en as i32 - 1); a as usize..((s * en as f32).ceil() as i32).clamp(a + 1, en as i32) as usize };
+        let xler = ara(k.x, k.sag_x(), r.en);
+        ara(k.y, k.alt_y(), r.boy).flat_map(move |y| xler.clone().map(move |x| &r.veri[(y * r.en as usize + x) * 4..][..4]))
+    }
+    /// Bölgenin ortalama parlaklığı (0-1) ve sapması: üstüne koyu mu açık mı yazılacağı.
+    pub fn parlaklik(&self, k: Kutu) -> (f32, f32) {
         let (mut t, mut t2, mut n) = (0.0f64, 0.0f64, 0.0f64);
-        for y in ara(k.y, k.alt_y(), r.boy) { for x in ara(k.x, k.sag_x(), r.en) {
-            let p = &r.veri[(y * r.en as usize + x) * 4..];
+        for p in self.pikseller(k) {
             let l = (0.0722 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.2126 * p[2] as f64) / 255.0;
             (t, t2, n) = (t + l, t2 + l * l, n + 1.0);
-        } }
+        }
         ((t / n) as f32, (t2 / n - (t / n) * (t / n)).max(0.0).sqrt() as f32)
+    }
+    /// Bölgenin ortalama rengi.
+    pub fn ortalama(&self, k: Kutu) -> Renk {
+        let (mut t, mut n) = ([0u64; 3], 0);
+        for p in self.pikseller(k) { for (t, p) in t.iter_mut().zip(p) { *t += *p as u64 } n += 1 }
+        let [b, g, r] = t.map(|t| t as f32 / (n as f32 * 255.0));
+        Renk { r, g, b, a: 1.0 }
     }
     /// Ekrana yerleşmiş küçük kopyadan kurar.
     pub fn yeni(kucuk: Resim) -> Duvar {
@@ -255,6 +266,7 @@ mod sinama {
         assert!(d.parlaklik(kutu(0.0, 0.0, 0.4, 1.0)).0 > 0.9 && d.parlaklik(kutu(0.6, 0.2, 0.4, 0.3)).0 < 0.15);
         let (o, s) = d.parlaklik(kutu(0.0, 0.0, 1.0, 1.0)); assert!((o - 0.53).abs() < 0.02 && s > 0.35, "{o} {s}");
         assert!(d.parlaklik(kutu(2.0, -3.0, 0.0, 0.0)).0.is_finite());
+        assert!(d.ortalama(kutu(0.0, 0.0, 0.4, 1.0)).parlaklik() > 0.9 && d.ortalama(kutu(0.6, 0.2, 0.4, 0.3)).parlaklik() < 0.15);
         assert!(d.renk.oklch().1 < 0.01, "gri");
         assert_eq!(d.bulanik.en.min(d.bulanik.boy), 128);
         // yeşil orman, küçük kırmızı çiçekler: baskın renk yeşil

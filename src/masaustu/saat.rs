@@ -1,7 +1,7 @@
 //! Masaüstü saati "Ufuk": rakamlar ufuk çizgisinin üstünde durur, güneş (gece gerçek evresiyle ay) günlük yolunu arkalarından izler.
 //! Bütün biçimler aynı sahneyi paylaşır; değişen yalnız çizginin üstünde duran şeydir: rakam, kadran, halka. Güneşin önüne gelen
-//! rakamın çevresinde koyu bir pay kalır: hem okunur hem ışığın arkada olduğu görülür.
-use super::{masa_kaydi, ortulu, veri};
+//! rakamın çevresinde duvar kâğıdının renginde bir pay kalır: hem okunur hem ışığın arkada olduğu görülür.
+use super::{Arc, Duvar, masa_kaydi, ortulu, veri};
 use crate::{ayarlar, cekirdek::*, gok::{self, Gok}};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -27,6 +27,8 @@ fn taban(c: &Ciz, x: f32, w: f32, y: f32, m: &str, s: Yz) { c.yazi(kutu(x, y - s
 pub struct Saat {
     /// Koyu yazı mı, gölgenin gücü, koyu yazının tonu.
     koyu: bool, golge: f32, ton: f32,
+    /// Arkadaki duvar kâğıdı; pencerenin sol üstü ve bir DIP'i, ekranın oranı olarak.
+    pub arka: Option<(Arc<Duvar>, [f32; 4])>,
     /// Güneş bırakıldı, yerine dönüyor; üzerinde imleç var.
     pub donuyor: bool, birakildi: bool, pub uzerinde: bool,
     gunduz: Option<bool>, dalga: Option<f64>,
@@ -46,17 +48,21 @@ impl Saat {
     pub fn oran(&self, x: f32) -> f32 { let o = Self::olcu(); let r = o.f * 0.13; (x - o.kenar - r) / (o.cizgi - 2.0 * r) }
 }
 
+/// Saniyeli biçimde saatin solu, saniyenin solu ve eni.
+fn saniye_yeri(k: Kutu, f: f32, sd: &str) -> (f32, f32, f32) {
+    let (w, kw, ara) = (olc(sd, yz(f).kalin(300).baslik()).0, olc("00", yz(f * 0.36).kalin(400).esit().baslik()).0, f * 0.10);
+    let x = k.mx() - (w + ara + kw) / 2.0;
+    (x, x + w + ara, kw)
+}
 /// Çizginin üstünde duran şey. `k`: çizginin eni, alt kenarı çizgi.
 fn icerik(c: &Ciz, k: Kutu, o: &Olcu, stil: u8, (s, d, sn): (u16, u16, u16), b: Boya) {
     let (f, y, m) = (o.f, k.alt_y() - o.f * 0.012, k.mx());
     let sd = format!("{s:02}:{d:02}");
     match stil {
         3 => {
-            let (r, kr) = (yz(f).kalin(300), yz(f * 0.36).kalin(400).esit());
-            let (w, kw, ara) = (olc(&sd, r.baslik()).0, olc("00", kr.baslik()).0, f * 0.10);
-            let x = m - (w + ara + kw) / 2.0;
-            taban(c, x, w + 4.0, y, &sd, r.renk(b.ana));
-            taban(c, x + w + ara, kw + 4.0, y, &format!("{sn:02}"), kr.renk(b.vurgu));
+            let (x, sx, kw) = saniye_yeri(k, f, &sd);
+            taban(c, x, sx - x, y, &sd, yz(f).kalin(300).renk(b.ana));
+            taban(c, sx, kw + 4.0, y, &format!("{sn:02}"), yz(f * 0.36).kalin(400).esit().renk(b.vurgu));
         }
         4 => {
             let r = o.boy / 2.0;
@@ -99,8 +105,6 @@ fn ay_yolu(m: (f32, f32), r: f32, evre: f32, guney: bool) -> Yol {
     let (ust, alt, w) = ((m.0, m.1 - r), (m.0, m.1 + r), (k.abs() * r).max(0.01));
     Yol::kur(|y| { y.git(ust.0, ust.1); y.yay(r, r, 0.0, false, sag, alt.0, alt.1); y.yay(w, r, 0.0, false, (k < 0.0) == sag, ust.0, ust.1); y.kapat() })
 }
-const SILUET: Renk = Renk::h(0x1A1613);
-
 impl Gorunum for Saat {
     fn ciz(&mut self, c: &mut Ciz) {
         // bırakılan güneş yaylanıp yerine döner
@@ -128,8 +132,9 @@ impl Gorunum for Saat {
         let govde = if g.gunduz { Yol::kur(|p| { p.git(mx - r, my); p.yay(r, r, 0.0, false, true, mx + r, my); p.yay(r, r, 0.0, false, true, mx - r, my); p.kapat() }) } else { ay_yolu((mx, my), r, gok::ay_evresi(u), gok::konum().0 < 0.0) };
         let (hale, hr) = (r * 3.5, isik.karis(g.isik.karis(Renk::BEYAZ, 0.4), k));
         let guc = (0.30 + 0.12 * uz) * (1.0 - 0.45 * k) * if g.gunduz { 1.0 } else { 0.55 };
-        let boya = Boya { ana: ink, soluk: ink.alfa(0.34), vurgu: if k > 0.5 { ink.alfa(0.74) } else { isik } };
-        let siluet = if g.gunduz { SILUET } else { Renk::h(0x141A2E) };
+        // saniye ışığın rengindedir: ışık arkasına geldikçe beyaza döner, yoksa içinde kaybolur
+        let ortu = if stil == 3 { let (_, sx, sw) = saniye_yeri(zemin, o.f, &gok::saat_yaz(u)); ((r + sw / 2.0 - (mx - sx - sw / 2.0).abs()) / r).clamp(0.0, 1.0) * ((my + r - y + o.f * 0.27) / r).clamp(0.0, 1.0) } else { 0.0 };
+        let boya = Boya { ana: ink, soluk: ink.alfa(0.34), vurgu: if k > 0.5 { ink.alfa(0.74) } else { isik.karis(ink, ortu) } };
         let saat = (t.4, t.5, t.6);
         let lekeler = |c: &mut Ciz| for (dx, dy, q) in [(-0.34, -0.30, 0.25), (0.26, -0.42, 0.15), (0.12, 0.20, 0.29), (-0.44, 0.36, 0.13)] { c.daire(n(mx + dx * r, my + dy * r), q * r, Renk::h(0x3A4670).alfa(0.15)) };
         c.icinde(gok_k, |c| {
@@ -140,8 +145,13 @@ impl Gorunum for Saat {
             // ---------- çizginin üstünde duran
             if k < 0.99 { let g = Renk::SIYAH.alfa(self.golge * 0.55 * (1.0 - k)); icerik(c, zemin.kay(0.0, 1.0 + o.f * 0.008), &o, stil, saat, Boya { ana: g, soluk: g.alfa(0.4), vurgu: g }) }
         });
-        // ışığın önüne gelen rakam rengini korur (koyu siluet rakamı kırık gösteriyordu); diskin içinde çevresine koyu bir pay bırakılır: açık rakam açık diskte de okunur
-        if k < 0.99 { let (pay, r) = (o.f * 0.018, siluet.alfa(0.7 * (1.0 - k))); c.icinde(gok_k, |c| c.yolda(&govde, gok_k, |c| for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; icerik(c, zemin.kay(pay * a.cos(), pay * a.sin()), &o, stil, saat, Boya { ana: r, soluk: r, vurgu: r }) })) }
+        // ışığın önüne gelen rakam rengini korur (koyu siluet rakamı kırık gösteriyordu); diskin içinde çevresi duvar kâğıdının oradaki rengidir:
+        // ışık rakamın arkasından kesilmiş gibi durur, açık rakam açık diskte de okunur
+        if k < 0.99 {
+            let arka = self.arka.as_ref().map_or(Renk::h(0x1A1613), |(d, [x, y, en, boy])| d.ortalama(kutu(x + (mx - r) * en, y + (my - r) * boy, 2.0 * r * en, 2.0 * r * boy)));
+            let (pay, r) = (o.f * 0.018, arka.karis(Renk::SIYAH, (1.0 - 0.36 / arka.parlaklik().max(0.01)).clamp(0.1, 0.7f32)).alfa(1.0 - k));
+             c.icinde(gok_k, |c| c.yolda(&govde, gok_k, |c| for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; icerik(c, zemin.kay(pay * a.cos(), pay * a.sin()), &o, stil, saat, Boya { ana: r, soluk: r, vurgu: r }) }))
+        }
         icerik(c, zemin, &o, stil, saat, boya);
 
         // ---------- ufuk ve üstünde yatan ışık

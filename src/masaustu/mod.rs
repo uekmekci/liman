@@ -109,7 +109,7 @@ fn murekkep() {
     let (s, ew, eh) = (saat::olcu(ayarlar::al().saat_stil, ayarlar::al().saat_boyut), ew as f32, eh as f32);
     let k = kutu(((x - ex) as f32 + s.kenar * o) / ew, ((y - ey) as f32 + (s.ust - s.boy) * o) / eh, s.cizgi * o / ew, (s.boy + s.alt) * o / eh);
     let (l, s) = d.parlaklik(k);
-    p.saat.ile::<Saat, _>(|v, _| v.zemin(l, s, d.renk));
+    p.saat.ile::<Saat, _>(|v, _| { v.zemin(l, s, d.renk); v.arka = Some((d, [(x - ex) as f32 / ew, (y - ey) as f32 / eh, o / ew, o / eh])) });
     p.saat.yenile();
 }
 /// Güneş yer değiştirdi: tutamağı üstüne koy, kartın gölgesini ondan uzağa düşür.
@@ -224,7 +224,9 @@ pub mod sinama {
                 gok::kur((41.0, boylam), 0.0); ayarlar::uygula();
                 let p = pencereler().unwrap(); for _ in 0..3 { p.saat.ciz_kare() }
                 let r = p.saat.goruntu().unwrap();
-                r.veri.chunks_exact(4).take((r.en * (r.boy * 2 / 3)) as usize).filter(|p| p.iter().all(|k| *k >= 250)).count()
+                // saniye sayılmaz: ışık arkasındayken bilerek beyazlar
+                let sag = if stil == 3 { r.en as usize * 5 / 7 } else { r.en as usize };
+                r.veri.chunks_exact(4).take((r.en * (r.boy * 2 / 3)) as usize).enumerate().filter(|(i, p)| i % (r.en as usize) < sag && p.iter().all(|k| *k >= 250)).count()
             };
             let (burada, l) = (murekkep(29.0), [60.0, 90.0, 120.0, -30.0, -90.0].map(murekkep));
             let en = *l.iter().max().unwrap();
