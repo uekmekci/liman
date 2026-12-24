@@ -3,7 +3,7 @@
 use crate::{ayarlar, bar::gorunum::{isik_huzmesi, isikli_cizgi}, cekirdek::*, gok, sistem::tek};
 use motor::{Baglam, Deger, Hata};
 use std::sync::Mutex;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::{Foundation::POINT, Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromPoint}, UI::Input::KeyboardAndMouse::*};
 mod birim; pub mod motor; mod ondalik; mod yazim;
 pub use birim::kucuk;
 
@@ -45,13 +45,20 @@ struct Hesap {
     esit_an: f64, kopya_an: f64,
     /// Şerit ilk kez çizildi (en yeni satır görünür başlar).
     acildi: bool,
+    /// Son yazma anı ve o ana dek gösterilen son geçerli sonuç: hata, yazma durunca söylenir.
+    yazi_an: f64, son: Option<Deger>,
+    /// Pencerenin hatırlanan yeri (piksel) ve boyutu (DIP).
+    yer: Option<[i32; 4]>,
+    #[cfg(test)] kare: u32,
 }
 
 static SON: Mutex<Option<String>> = Mutex::new(None);
+static AYAR_SON: Mutex<Option<String>> = Mutex::new(None);
 static YAZ: Mutex<()> = Mutex::new(());
+fn ayar_yaz_esz() { let _k = kilit(&YAZ); let m = kilit(&AYAR_SON).take(); if let Some(m) = m { ayar::yaz(AYAR, &m); } }
 /// Bekleyen son geçmişi yazar; art arda gelen yazmalar sırayı bozamaz.
 fn gecmis_yaz_esz() { let _k = kilit(&YAZ); let m = kilit(&SON).take(); if let Some(m) = m { if !ayar::yaz(GECMIS, &m) { ayar::kaydet_satir("hata.txt", "hesap geçmişi yazılamadı") } } }
-fn oku_gecmis(m: &str) -> Vec<(String, String)> { m.lines().filter_map(|s| { let mut p = s.split('\t'); match (p.next(), p.next(), p.next()) { (Some(a), Some(b), None) => Some((a.to_string(), b.to_string())), _ => None } }).collect() }
+fn oku_gecmis(m: &str) -> Vec<(String, String)> { m.lines().filter(|s| s.len() <= 1024).filter_map(|s| { let mut p = s.split('\t'); match (p.next(), p.next(), p.next()) { (Some(a), Some(b), None) => Some((a.to_string(), b.to_string())), _ => None } }).take(EN_COK).collect() }
 
 fn kutu_no() -> u64 { kimlik("ifade") }
 fn zemin_alti(t: &Tema) -> Renk { Renk::SIYAH.alfa(0.16).ustune(t.panel) }
@@ -59,9 +66,18 @@ fn zemin_alti(t: &Tema) -> Renk { Renk::SIYAH.alfa(0.16).ustune(t.panel) }
 impl Hesap {
     fn yeni(gecmis: Vec<(String, String)>, ayar: &str) -> Hesap {
         let a = |k: &str, y: bool| ayar.lines().filter_map(|s| s.split_once('=')).find(|x| x.0 == k).map_or(y, |x| x.1.trim() == "1");
-        Hesap { ifade: String::new(), baglam: Baglam { radyan: a("radyan", false), yanit: None }, gecmis, silinen: Vec::new(), bilim: a("bilim", false), serit: a("gecmis", true), taze: false, gez: None, esit_an: -9.0, kopya_an: -9.0, acildi: false }
+        let yer = ayar.lines().find_map(|s| s.strip_prefix("yer=")).and_then(|d| { let l: Vec<i32> = d.split(',').filter_map(|x| x.trim().parse().ok()).collect(); (l.len() == 4 && l[0].unsigned_abs() < 100_000 && l[1].unsigned_abs() < 100_000).then(|| [l[0], l[1], l[2].clamp(320, 4000), l[3].clamp(440, 4000)]) });
+        Hesap { ifade: String::new(), baglam: Baglam { radyan: a("radyan", false), yanit: None }, gecmis, silinen: Vec::new(), bilim: a("bilim", false), serit: a("gecmis", true), taze: false, gez: None, esit_an: -9.0, kopya_an: -9.0, acildi: false, yazi_an: -9.0, son: None, yer, #[cfg(test)] kare: 0 }
     }
-    fn ayar_yaz(&self) { let b = |v: bool| v as u8; let m = format!("bilim={}\r\ngecmis={}\r\nradyan={}\r\n", b(self.bilim), b(self.serit), b(self.baglam.radyan)); if !sinamada() { is(move || { ayar::yaz(AYAR, &m); }) } }
+    /// Bekleyen son ayarı yazar; kapanışta süreç bitmeden eşzamanlı boşaltılır (`ayar_yaz_esz`).
+    fn ayar_yaz(&self) {
+        let (b, yer) = (|v: bool| v as u8, self.yer.map_or(String::new(), |y| format!("yer={},{},{},{}\r\n", y[0], y[1], y[2], y[3])));
+        *kilit(&AYAR_SON) = Some(format!("bilim={}\r\ngecmis={}\r\nradyan={}\r\n{yer}", b(self.bilim), b(self.serit), b(self.baglam.radyan)));
+        if !sinamada() { is(ayar_yaz_esz) }
+    }
+    /// Ekranı kaplamış ya da simge durumundaki pencerenin yeri hatırlanmaz: önceki kalır.
+    fn yer_al(&mut self, p: &Pencere) { let ((x, y), (w, h)) = (p.yer(), p.boyut()); if !p.kaplandi() && x > -30_000 { self.yer = Some([x, y, w.round() as i32, h.round() as i32]) } }
+    fn kapanis(&mut self, p: &Pencere) { self.yer_al(p); self.ayar_yaz(); kapat(p) }
     fn gecmis_kaydet(&self) { *kilit(&SON) = Some(self.gecmis.iter().map(|(a, b)| format!("{a}\t{b}\r\n")).collect()); if !sinamada() { is(gecmis_yaz_esz) } }
     fn kur(&mut self, g: &mut Girdi, s: String) { let n = s.len(); self.ifade = s; self.taze = false; g.metin_araligi(kutu_no(), n, n) }
     fn kopyala(&mut self, s: String, z: f64) { self.kopya_an = z; pano::yazi_koy(&s) }
@@ -70,7 +86,7 @@ impl Hesap {
         let mut ifade = self.ifade.trim().to_string();
         let mut s = motor::coz(&ifade, &self.baglam);
         if matches!(s, Err(Hata::Eksik)) { let t = motor::tamamla(&ifade); if t.starts_with(&ifade) { s = motor::coz(&t, &self.baglam); ifade = t } } // yalnız kapanmamış ayraç
-        let Ok(d) = s else { return };
+        let Ok(d) = s else { self.yazi_an = -9.0; return }; // hata varsa beklemeden söylensin
         let (yazi, yalin) = (d.yaz(), d.yalin());
         if yalin != ifade {
             self.gecmis.insert(0, (ifade, yazi));
@@ -184,14 +200,20 @@ impl Hesap {
         let temizle = b == s && s >= self.ifade.len() && c.gi.metin_bekleyen(no, VK_DELETE, false);
         let eski = self.ifade.clone();
         let y = yz(20.0).renk(t.yazi.alfa(0.86));
-        if c.metin_kutusu(no, a.ust(34.0).ic2(2.0, 0.0), &mut self.ifade, "Örn. 12 km kaç mil", y).degisti { let z = c.zaman; self.yazildi(c.gi, &eski, z); c.surdur() }
+        if c.metin_kutusu(no, a.ust(34.0).ic2(2.0, 0.0), &mut self.ifade, "Örn. 12 km kaç mil", y).degisti { let z = c.zaman; self.yazi_an = z; self.yazildi(c.gi, &eski, z); c.surdur() }
         if temizle { self.kur(c.gi, String::new()) }
         let s = motor::coz(&self.ifade, &self.baglam);
-        // yazılırken son geçerli hal soluk durur, sonuç yanıp sönmez
-        let (d, opak) = match &s { Ok(d) => (Some(*d), 1.0), Err(Hata::Eksik) => (motor::coz(&motor::tamamla(&self.ifade), &self.baglam).ok(), 0.42), _ => (None, 0.42) };
-        if kopya { if let Some(d) = d { let z = c.zaman; self.kopyala(d.yaz(), z) } }
-        if let Err(Hata::Soz(m)) = &s { c.yazi(Kutu { h: a.h - 12.0, ..a }, m, yz(16.0).sona().altta().renk(t.uyari.karis(t.yazi, 0.35))); return None }
+        // yazılırken son geçerli hal soluk durur, sonuç yanıp sönmez; hata da ancak yazma durunca söylenir ("1÷0,5" yazılırken "1÷0" hata değildir)
+        let bekle = 0.7 - (c.zaman - self.yazi_an);
+        let erken = bekle > 0.0 && matches!(s, Err(Hata::Soz(_)));
+        if erken { c.sonra((bekle * 1000.0) as u32 + 10) }
+        let (d, opak) = match &s { Ok(d) => (Some(*d), 1.0), Err(Hata::Eksik) => (motor::coz(&motor::tamamla(&self.ifade), &self.baglam).ok(), 0.42), _ if erken => (self.son, 0.42), _ => (None, 0.42) };
+        if !erken { self.son = d }
+        if kopya && !erken { if let Some(d) = d { let z = c.zaman; self.kopyala(d.yaz(), z) } }
+        // sonuç ekran okuyucuya da söylenir
+        if let (Err(Hata::Soz(m)), false) = (&s, erken) { c.bolge_ayrinti(kimlik("sonuc"), a, Imlec::Ok, false, &format!("Sonuç yok: {m}"), Rol::Bilgi); c.yazi(Kutu { h: a.h - 12.0, ..a }, m, yz(16.0).sona().altta().renk(t.uyari.karis(t.yazi, 0.35))); return None }
         let (sayi, ek) = match &d { None => ("0".to_string(), ""), Some(d) => { let y = d.yaz(); (d.b.map_or(y.clone(), |b| y.trim_end_matches(b.ad).trim_end().to_string()), d.b.map_or("", |b| b.ad)) } };
+        c.bolge_ayrinti(kimlik("sonuc"), a, Imlec::Ok, false, format!("Sonuç: {sayi} {ek}").trim_end(), Rol::Bilgi);
         // taban çizgisi ufkun hemen üstünde: rakamlar çizgide durur, virgül kesilmez
         let buyuk = |f: f32| yz(f).baslik().kalin(300).sona().altta().esit();
         let ek_w = if ek.is_empty() { 0.0 } else { olc(ek, yz(20.0)).0 + 8.0 };
@@ -200,7 +222,7 @@ impl Hesap {
         let r = t.yazi.alfa(opak);
         if !ek.is_empty() { c.yazi(kutu(a.x, a.y, a.w, taban + 20.0 * 0.265 - a.y), ek, yz(20.0).sona().altta().renk(t.soluk.alfa(opak))); }
         c.yazi(kutu(a.x, a.y - 8.0, a.w - ek_w, taban + f * 0.26 - a.y + 8.0), &sayi, buyuk(f).renk(r));
-        d
+        d.filter(|_| !erken)
     }
     /// Çizginin hemen altı: birim, açı birimi, sonucun öbür birimlerdeki karşılığı, kopyala.
     fn arac_ciz(&mut self, c: &mut Ciz, k: Kutu, d: Option<Deger>) {
@@ -271,6 +293,7 @@ impl Gorunum for Hesap {
     fn ciz(&mut self, c: &mut Ciz) {
         let (t, gk) = (t(), gok::simdi());
         let mut a = c.alan;
+        #[cfg(test)] { self.kare += 1; }
         c.dolgu(a, 0.0, t.panel);
         if c.gi.odak() == 0 { c.gi.odakla(kutu_no()) }
         // başlık
@@ -332,7 +355,7 @@ impl Gorunum for Hesap {
                 let yazida = p.girdi(|g| { let o = g.odak(); o == 0 || o == kutu_no() }).unwrap_or(true);
                 match VIRTUAL_KEY(*tus) {
                     VK_RETURN if yazida => { p.girdi(|g| self.esittir(g, zaman())); true }
-                    VK_ESCAPE => { if self.ifade.is_empty() { kapat(p) } else { p.girdi(|g| self.kur(g, String::new())); } true }
+                    VK_ESCAPE => { if self.ifade.is_empty() { self.kapanis(p) } else { p.girdi(|g| self.kur(g, String::new())); } true }
                     VK_DELETE if !yazida => { p.girdi(|g| self.kur(g, String::new())); true }
                     VK_BACK if !yazida => { p.girdi(|g| g.metin_tusla(kutu_no(), VK_BACK)); true }
                     k @ (VK_UP | VK_DOWN) if yazida => {
@@ -345,8 +368,9 @@ impl Gorunum for Hesap {
             }
             // odak bir tuştayken yazılan da ifadeye gider
             Olay::Yazi(k) if *k != ' ' => { p.girdi(|g| { g.odakla(kutu_no()); g.metin_yazdir(kutu_no(), &k.to_string()) }); true }
-            Olay::Kapat => { kapat(p); true }
-            Olay::Sistem(SistemOlay::Kapaniyor) => { gecmis_yaz_esz(); true }
+            Olay::Kapat => { self.kapanis(p); true }
+            // Windows kapanıyor: süreç birazdan öldürülür, yazma beklenir
+            Olay::Sistem(SistemOlay::Kapaniyor) => { self.yer_al(p); self.ayar_yaz(); gecmis_yaz_esz(); ayar_yaz_esz(); true }
             _ => false,
         }
     }
@@ -356,17 +380,24 @@ fn kapat(p: &Pencere) { if sinamada() { p.kapat() } else { let p = p.clone(); bi
 
 /// `--hesap`
 pub fn calistir() -> ! {
-    if !tek::ilk_mi("hesap") && tek::gonder_esz("hesap", &["goster".into()]) { dongu::bitir(0) }
+    // öbür kopya daha açılıyor olabilir (yavaş disk, dolu işlemci): kilidi vardır, yanıtı yoktur. Birkaç kez sorulur; o arada kapanırsa kilit bize geçer
+    for _ in 0..8 { if tek::ilk_mi("hesap") { break } if tek::gonder_esz("hesap", &["goster".into()]) { dongu::bitir(0) } }
+    // pencereden önce: açılırken gelen ikinci başlatma da bizi bulsun
+    tek::dinle("hesap", |_| if let Some(p) = bul_tur::<Hesap>() { p.one_getir() });
     dongu::baslat();
     ayarlar::yukle();
     let v = Hesap::yeni(oku_gecmis(&ayar::oku(GECMIS).unwrap_or_default()), &ayar::oku(AYAR).unwrap_or_default());
-    let p = Pencere::ac(Ayar { en_az: (320.0, 440.0), ..Ayar::yeni(Tur::Normal, "Hesap makinesi", 392.0, 680.0) }, v).expect("hesap penceresi");
+    // hatırlanan yer artık bir ekranda değilse (ekran çıkarılmış) ortada açılır
+    let yer = v.yer.filter(|y| unsafe { !MonitorFromPoint(POINT { x: y[0] + 60, y: y[1] + 20 }, MONITOR_DEFAULTTONULL).is_invalid() });
+    let a = Ayar { en_az: (320.0, 440.0), yer: yer.map(|y| (y[0], y[1])), ..Ayar::yeni(Tur::Normal, "Hesap makinesi", yer.map_or(392.0, |y| y[2] as f32), yer.map_or(680.0, |y| y[3] as f32)) };
+    let Ok(p) = Pencere::ac(a, v) else { ayar::kaydet_satir("hata.txt", "hesap penceresi açılamadı"); dongu::bitir(1) };
     baslik::sigdir(&p);
     p.goster();
     p.one_getir();
-    tek::dinle("hesap", |_| if let Some(p) = bul_tur::<Hesap>() { p.one_getir() });
     sistem_dinle(|o| match o { SistemOlay::BizimAyar => ayarlar::yenile(), SistemOlay::Saat => ayarlar::uygula(), _ => {} });
+    is(|| pano::calistir(|| {})); // pano iş parçacığı ilk kopyalamada arayüzde kurulmasın
     dongu::calistir();
+    ayar_yaz_esz();
     gecmis_yaz_esz();
     dongu::bitir(0)
 }
@@ -430,6 +461,56 @@ mod sinama {
         sinama_baslat();
         let mut v = Hesap::yeni((0..60).map(|i| (format!("{i}+0"), i.to_string())).collect(), ""); v.gecmis.truncate(49); v.gecmis_kaydet(); gecmis_yaz_esz();
         assert_eq!(oku_gecmis(&ayar::oku(GECMIS).unwrap()).len(), 49);
+        // başka bir sürümün ya da elle bozulmuş dosyanın sınırı yoktur: 5.000 satır da, 1 MB'lık satır da arayüzü yormaz
+        let buyuk: String = (0..5000).map(|i| format!("{i}+1\t{}\r\n", i + 1)).collect();
+        assert_eq!(oku_gecmis(&buyuk).len(), EN_COK); assert_eq!(oku_gecmis(&format!("{}\t1\n2+2\t4\n", "9".repeat(1 << 20))), [("2+2".to_string(), "4".to_string())]);
+    }
+    /// Her durumda canlandırma biter; girdi yokken tek kare bile çizilmez (imleç zamanlayıcısı dışında).
+    #[test] fn durulur_ve_bosta_cizmez() {
+        sinama_baslat();
+        let kare = |s: &Sahne| s.p.ile::<Hesap, _>(|v, _| v.kare).unwrap();
+        let bak = |s: &Sahne, ne: &str| {
+            let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.0), "{ne}: durulmuyor ({d:?})");
+            s.durul(); let n = kare(s);
+            for _ in 0..60 { dongu::zaman_ileri(1000.0 / 60.0); dongu::pompala(1) }
+            assert_eq!(kare(s), n, "{ne}: boştayken çiziyor");
+        };
+        for (w, h, ayar) in [(392.0, 680.0, ""), (392.0, 680.0, "bilim=1"), (860.0, 620.0, "bilim=1"), (320.0, 440.0, "gecmis=0")] {
+            let s = ac(Hesap::yeni(ornek(), ayar), w, h);
+            bak(&s, "boş");
+            s.yaz("12+3"); bak(&s, "yazınca");
+            s.t(VK_RETURN); bak(&s, "sonuç");
+            s.yaz("÷0"); bak(&s, "hata bekliyor"); s.zaman_ileri(900.0); assert!(s.var("Sıfıra bölünmez")); bak(&s, "hata");
+            sil(&s); s.yaz("12 km"); bak(&s, "birim");
+            let k = s.bul("8").unwrap(); s.fare(k.mx(), k.my()); bak(&s, "üzerinde");
+            s.tikla("Birim seç"); let m = sahne_bul::<menu::MenuGorunum>().unwrap(); assert!(m.durulma().is_some_and(|d| d < 1.0), "birim menüsü"); m.t(VK_ESCAPE); s.durul();
+            s.tikla("Geçmiş şeridi"); bak(&s, "şerit değişince"); s.tikla("Bilimsel tuşlar"); bak(&s, "bilim değişince");
+            s.p.kapat(); s.durul();
+        }
+    }
+    /// "1÷0,5" yazılırken "1÷0" hata diye parlamaz: son geçerli sonuç soluk durur, hata yazma durunca söylenir.
+    #[test] fn hata_yazarken_parlamaz() {
+        sinama_baslat();
+        let s = ac(Hesap::yeni(Vec::new(), ""), 392.0, 680.0);
+        s.yaz("1"); assert!(s.var("Sonuç: 1")); s.yaz("÷"); assert!(s.var("Sonuç: 1"), "yarım ifade");
+        s.yaz("0"); assert!(s.var("Sonuç: 1") && !s.var("Sıfıra bölünmez"), "{:?}", s.adlar());
+        s.yaz(",5"); assert!(s.var("Sonuç: 2")); s.t(VK_BACK); s.t(VK_BACK);
+        s.zaman_ileri(900.0); assert!(s.var("Sonuç yok: Sıfıra bölünmez") && !s.var("Sonuç: 1"));
+        // Enter beklemeden söyler; hata varken Ctrl+C eski sonucu kopyalamaz
+        sil(&s); s.yaz("7"); s.tus(VK_C, true, false, false); s.yaz("÷0"); s.tus(VK_C, true, false, false); assert_eq!(pano::yazi_al().unwrap(), "7");
+        s.t(VK_RETURN); assert!(s.var("Sıfıra bölünmez"), "Enter hatayı hemen gösterir");
+        sil(&s); s.yaz("5 km + 3"); assert!(!s.var("toplanmaz")); s.yaz(" m"); assert!(s.var("Sonuç: 5,003 km"));
+        s.p.kapat(); s.durul();
+    }
+    #[test] fn yer_hatirlanir() {
+        sinama_baslat();
+        let v = Hesap::yeni(Vec::new(), "bilim=1\r\nyer=-1200,80,500,700\r\n"); assert_eq!(v.yer, Some([-1200, 80, 500, 700])); assert!(v.bilim);
+        for bozuk in ["yer=1,2,3", "yer=a,b,c,d", "yer=2147483647,0,400,600", "yer=-2147483648,0,400,600", "yer="] { assert_eq!(Hesap::yeni(Vec::new(), bozuk).yer, None, "{bozuk}") }
+        assert_eq!(Hesap::yeni(Vec::new(), "yer=10,20,5,999999").yer, Some([10, 20, 320, 4000]), "boyut sınırlanır");
+        let s = ac(v, 500.0, 700.0);
+        *kilit(&AYAR_SON) = None;
+        s.t(VK_ESCAPE); s.durul(); assert!(!s.p.acik());
+        assert_eq!(kilit(&AYAR_SON).take().as_deref(), Some("bilim=1\r\ngecmis=1\r\nradyan=0\r\nyer=0,0,500,700\r\n"), "kapanırken yer ve boyut yazılır");
     }
     #[test] fn goruntuler() {
         sinama_baslat();
@@ -440,7 +521,7 @@ mod sinama {
         ] {
             saatte(saat, duvar);
             let s = ac(Hesap::yeni(if bos { Vec::new() } else { ornek() }, ayar), w, h);
-            s.yaz(ifade);
+            s.yaz(ifade); s.zaman_ileri(900.0);
             if ad == "dolu" { let k = s.bul("8").unwrap(); s.fare(k.mx(), k.my()) }
             s.kaydet(Path::new(&format!("target/hesap-{ad}.png")), None);
             s.p.kapat(); s.durul();

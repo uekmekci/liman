@@ -222,8 +222,9 @@ pub fn tamamla(ifade: &str) -> String {
 pub fn aci_var(ifade: &str) -> bool { ayir(ifade).is_ok_and(|l| l.iter().any(|o| matches!(o, Islev(Islev::Sin | Islev::Cos | Islev::Tan | Islev::Asin | Islev::Acos | Islev::Atan)))) }
 
 /// Başlatıcı için: "12*3+%8" → "38,88"; ifade değilse / hesaplanamıyorsa None. Yarım kalan ("12*3+", "(2+3") tamamlanmış sayılır.
+/// Yapıştırılan binlik ayırıcılar (1.234,5 / 1,234.5) hesap makinesindeki gibi okunur.
 pub fn hesapla(ifade: &str) -> Option<String> {
-    let t = tamamla(ifade);
+    let t = tamamla(&super::yazim::duzelt(ifade, 0).0);
     let l = ayir(&t).ok()?;
     let islem = l.iter().enumerate().any(|(i, o)| matches!(o, Islev(_) | Im('+' | '×' | '÷' | '^' | '√' | '!' | '%' | 'm' | '→')) || i > 0 && *o == Im('−'));
     if !islem || !l.iter().any(|o| matches!(o, Sayi(_) | Im('π' | 'e'))) { return None }
@@ -260,7 +261,7 @@ mod sinama {
         assert!(matches!(coz(&"(".repeat(200), &Baglam::default()), Err(Hata::Soz(_)))); assert!(matches!(coz(&"−".repeat(300), &Baglam::default()), Err(Hata::Soz(_)))); assert!(matches!(coz(&"2^".repeat(120), &Baglam::default()), Err(_)));
     }
     #[test] fn baslatici_icin() {
-        for (i, b) in [("12*3+%8", Some("38,88")), ("2+2", Some("4")), ("12*3+", Some("36")), ("(2+3", None), ("(2+3)*(4", Some("20")), ("6700*0.03", Some("201")), ("1250", None), ("-5", None), ("firefox", None), ("7-zip", None), ("7-", None), ("c++", None), ("e", None), ("12 km kaç mil", Some("7,456454 mil")), ("√16", Some("4")), ("1/0", None), ("", None), ("not defteri", None), ("5 km", None), ("sin 30", Some("0,5"))] {
+        for (i, b) in [("12*3+%8", Some("38,88")), ("2+2", Some("4")), ("12*3+", Some("36")), ("(2+3", None), ("(2+3)*(4", Some("20")), ("6700*0.03", Some("201")), ("1250", None), ("-5", None), ("firefox", None), ("7-zip", None), ("7-", None), ("c++", None), ("e", None), ("12 km kaç mil", Some("7,456454 mil")), ("√16", Some("4")), ("1/0", None), ("", None), ("not defteri", None), ("5 km", None), ("sin 30", Some("0,5")), ("1.234,5*2", Some("2.469")), ("1,234.5*2", Some("2.469")), ("2*p", Some("6,28318530718")), ("mp3", None), ("p2p", None), ("a-b", None), ("2p", None)] {
             let b = if i == "(2+3" { Some("5") } else { b };
             assert_eq!(hesapla(i).as_deref(), b, "{i}")
         }
