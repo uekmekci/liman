@@ -257,7 +257,7 @@ impl Kabuk {
             Eylem::Acilis => acilis::kur(!self.acilis, |a| { ile(|k| { k.acilis = a; k.bar(|v| v.acilis = a) }); }),
             Eylem::Belir => { sonra(110, || { ile(|k| if k.imlec_barda() { k.cagrildi = true; k.gorunurluk(); k.cekil_bekle() }); }); }
             Eylem::Cekil => if self.cagrildi { self.cekil_bekle() },
-            Eylem::GostergeSor => { let g = ayarlar::al().gosterge; if matches!(g, 1 | 2) { olcum::en_cok(g == 2, move |l| { ile(|k| { let bas = gosterge(g).map(|x| x.ipucu).unwrap_or_default(); let yazi = std::iter::once(bas).chain(l.iter().map(|(a, d)| format!("{a}  {d}"))).collect::<Vec<_>>().join("\n"); k.bar(|v| if let Some(x) = &mut v.gosterge { x.ipucu = yazi }) }); }) } }
+            Eylem::GostergeSor => { let g = ayarlar::al().gosterge; if matches!(g, 1 | 2) { self.bar(|v| if let Some(x) = &mut v.gosterge { olculuyor(&mut x.ipucu) }); olcum::en_cok(g == 2, move |l| { ile(|k| { let bas = gosterge(g).map(|x| x.ipucu).unwrap_or_default(); let yazi = std::iter::once(bas).chain(l.iter().map(|(a, d)| format!("{a}  {d}"))).collect::<Vec<_>>().join("\n"); k.bar(|v| if let Some(x) = &mut v.gosterge { x.ipucu = yazi }) }); }) } }
         }
     }
     fn cekil_bekle(&mut self) { if !std::mem::replace(&mut self.cekil_bakiyor, true) { cekil_bak(0) } }
@@ -356,6 +356,8 @@ fn gosterge_koy(eski: &mut Option<Gosterge>, mut yeni: Option<Gosterge>) -> bool
     d
 }
 fn pil_yazisi(yuzde: u8, fiste: bool, kalan_dk: Option<u32>) -> String { format!("Pil: %{yuzde}{}", if fiste { ", fişte".to_string() } else { kalan_dk.map_or(String::new(), |d| format!(", {} kaldı", olcum::sure_yazi(d))) }) }
+/// Listenin ilk ölçümü yarım saniye sürer: o arada ipucunda tek satır durur.
+fn olculuyor(ipucu: &mut String) { if !ipucu.contains('\n') { ipucu.push_str("\nÖlçülüyor…") } }
 fn gosterge(tur: u8) -> Option<Gosterge> {
     match tur {
         0 => olcum::pil().map(|p| Gosterge { yuzde: p.yuzde, renk: Renk::h(if p.yuzde <= 15 && !p.fiste { 0xF2777A } else { 0x5EE07A }), ipucu: pil_yazisi(p.yuzde, p.fiste, olcum::pil_kalan()) }),
@@ -385,6 +387,7 @@ fn bagla<I: panel::Icerik>(p: Pencere, bar: &Pencere) -> Pencere {
 }
 /// PrtScn bizde değilse: Windows'un aracı tutuyorsa bir kez sorulur; başka program (OneDrive, Dropbox) tutuyorsa bir süre arada yeniden denenir.
 fn prtsc_bak(kalan: u32) {
+    if !ayar::deneme().is_empty() { return } // deneme masaüstünde tuş hiç alınmaz, soru da sorulmaz
     if dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) != Some(false) { return }
     is_sonra(|| prtsc::windowsun() && ayar::yerel_oku(PRTSC_SORULDU).is_none(), move |sorulur| {
         if sorulur {
@@ -611,6 +614,7 @@ mod sinama {
         assert_eq!(e.as_ref().unwrap().ipucu, "Bellek: 5,1 / 16,0 GB\nchrome  1,2 GB", "imleç üstündeyken gelen liste ölçümle silinmez");
         assert!(gosterge_koy(&mut e, g(41, 1, "Bellek: 5,3 / 16,0 GB")));
         assert!(gosterge_koy(&mut e, g(7, 2, "İşlemci: %7"))); assert_eq!(e.as_ref().unwrap().ipucu, "İşlemci: %7", "tür değişince eski liste gider");
+        let mut m = "İşlemci: %7".to_string(); for _ in 0..2 { olculuyor(&mut m) } assert_eq!(m, "İşlemci: %7\nÖlçülüyor…");
         assert!(gosterge_koy(&mut e, None) && !gosterge_koy(&mut e, None));
     }
     #[test] fn baslik_degisimi() {
