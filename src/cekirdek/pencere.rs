@@ -263,7 +263,7 @@ impl Pencere {
         for f in i.gosterilince.take() { f(self) }
     }
     /// Pencere ekrana çıkmayı bekliyorsa çıkınca, yoksa hemen çalıştırır.
-    fn ekranda_yap(&self, f: impl FnOnce(&Pencere) + 'static) { if self.0.kagit { return } if self.0.ilk.get() != 0 { self.0.gosterilince.borrow_mut().push(Box::new(f)) } else { f(self) } }
+    pub fn ekranda_yap(&self, f: impl FnOnce(&Pencere) + 'static) { if self.0.kagit { return } if self.0.ilk.get() != 0 { self.0.gosterilince.borrow_mut().push(Box::new(f)) } else { f(self) } }
     fn gizle_ic(&self) -> bool {
         let i = &self.0;
         if !i.gorunur.replace(false) { return false }
@@ -510,7 +510,7 @@ impl Pencere {
     fn gorunum_olay(&self, o: &Olay) -> bool {
         let Ok(mut g) = self.0.gorunum.try_borrow_mut() else { return false };
         let Some(v) = g.as_mut() else { return false };
-        korumali("olay", || v.olay(o, self)).unwrap_or(false)
+        korumali(match o { Olay::FareGit { .. } | Olay::FareCikti => "fare", Olay::Bas { .. } | Olay::Birak { .. } => "tık", Olay::Teker { .. } => "tekerlek", Olay::Tus { .. } | Olay::TusBirak { .. } | Olay::Yazi(_) => "tuş", Olay::Odak(_) | Olay::Etkin(_) => "odak", Olay::Sistem(_) => "sistem olayı", Olay::Boyut | Olay::Tasindi => "boyut", _ => "olay" }, || v.olay(o, self)).unwrap_or(false)
     }
     pub(super) fn olay_isle(&self, o: Olay) {
         let i = &self.0;
@@ -812,7 +812,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_ACTIVATE => { p.iz(if w.0 & 0xFFFF != 0 { "etkin" } else { "edilgen" }); at(Olay::Etkin(w.0 & 0xFFFF != 0)); return DefWindowProcW(h, m, w, l) }
             WM_MOUSEACTIVATE if matches!(i.tur, Tur::Katman | Tur::Masaustu) => return LRESULT(MA_NOACTIVATE as isize),
             WM_SETCURSOR => { if (l.0 & 0xFFFF) as u32 == HTCLIENT { imlec_kur(i.imlec.get()); return LRESULT(1) } return DefWindowProcW(h, m, w, l) }
-            WM_GETOBJECT if l.0 as i32 == windows::Win32::UI::Accessibility::UiaRootObjectId => return super::erisim::yanitla(h, w, l),
+            WM_GETOBJECT if l.0 as i32 == windows::Win32::UI::Accessibility::UiaRootObjectId => return super::erisim::yanitla(h, w, l).unwrap_or_else(|| DefWindowProcW(h, m, w, l)),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
                 // ValidateRect yetmez: hiç gösterilmemiş saydam (katmanlı) pencerenin bölgesi kirli kalır, ileti saniyede 200 bin kez döner, zamanlayıcılar durur

@@ -1,7 +1,7 @@
 //! Ekran okuyucu desteği (UI Automation): her pencerenin adlandırılmış öğeleri düz bir liste olarak görünür; okunur, odaklanır, tıklanır.
 //! Çağrılar arayüz iş parçacığına ileti olarak gelir (UseComThreading); her yanıt o anki kareden okunur, durum tutulmaz.
-use super::{dongu::birazdan, girdi::Rol, pencere::{Pencere, bul}, tur::Kutu};
-use std::sync::atomic::Ordering::Relaxed;
+use super::{dongu::{birazdan, is_sonra}, girdi::Rol, pencere::{Pencere, bul}, tur::Kutu};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::{Acquire, Relaxed, Release}};
 use windows::{
     Win32::{Foundation::*, Graphics::Gdi::ClientToScreen, System::{Com::SAFEARRAY, Ole::{SafeArrayCreateVector, SafeArrayPutElement}, Variant::*}, UI::Accessibility::*},
     core::*,
@@ -87,12 +87,19 @@ impl IToggleProvider_Impl for Dugum_Impl {
     fn ToggleState(&self) -> Result<ToggleState> { Ok(if self.oge()?.acik == Some(true) { ToggleState_On } else { ToggleState_Off }) }
 }
 
-/// Bir ekran okuyucu (ya da sınama aracı) öğelerimizi en az bir kez sordu mu? Sormadıysa duyuru da bırakma da boşunadır ve UIA kitaplığını
-/// arayüzde yükletir: ARM'da ilk pencerenin kapanışı 2,7 sn sürdü.
-static SORULDU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-fn dinleyen_var() -> bool { !super::sinamada() && SORULDU.load(Relaxed) && unsafe { UiaClientsAreListening() }.as_bool() }
-/// WM_GETOBJECT yanıtı.
-pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT { SORULDU.store(true, Relaxed); unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) } }
+/// UIA kitaplığı yüklendi mi? İlk çağrısı kitaplığı yükler ve hizmetlerine bağlanır: yeni açılmış bir Windows 11 ARM makinede 0,5-5 sn sürdü.
+/// Bu yüzden arayüzde hiç yapılmaz: ilk soru yüklemeyi arka planda başlatır; kimse sormazsa (ekran okuyucu yoksa) kitaplık bu sürece hiç girmez.
+static HAZIR: AtomicBool = AtomicBool::new(false);
+/// Kitaplık yüklenirken öğelerini soran son pencere (0: soran yok).
+static SORAN: AtomicIsize = AtomicIsize::new(0);
+fn dinleyen_var() -> bool { !super::sinamada() && HAZIR.load(Acquire) && unsafe { UiaClientsAreListening() }.as_bool() }
+/// WM_GETOBJECT yanıtı. None: kitaplık daha yükleniyor, soran şimdilik pencereyi öğesiz görür; yüklenince odaktaki öğe duyurulur, okuyucu yeniden sorar.
+pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+    if HAZIR.load(Acquire) { return Some(unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) }) }
+    if SORAN.swap(h.0 as isize, Relaxed) == 0 { is_sonra(yukle, |_| if let Some(p) = bul(SORAN.load(Relaxed)) { odak_degisti(&p) }) }
+    None
+}
+fn yukle() { unsafe { UiaReturnRawElementProvider(HWND::default(), WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } HAZIR.store(true, Release) }
 /// Klavye odağı değişti: ekran okuyucu yeni öğeyi okusun.
 pub(super) fn odak_degisti(p: &Pencere) { if dinleyen_var() { if let Some(k) = p.girdi(|g| g.odak()).filter(|k| *k != 0) { unsafe { let _ = UiaRaiseAutomationEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), UIA_AutomationFocusChangedEventId); } } } }
 /// Odaktaki öğe klavyeyle değişti (anahtar, kaydırıcı, seçenek): yeni değeri adında, ekran okuyucu yeniden okusun.
@@ -105,24 +112,24 @@ pub(super) fn deger_degisti(p: &Pencere) {
     }
 }
 /// Pencere yok edilmeden: UIA'nın tuttuğu başvurular bırakılır.
-pub(super) fn birak(h: HWND) { if SORULDU.load(Relaxed) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } } }
-/// UIA ilk çağrıda kitaplığını yükler ve hizmetlerine bağlanır: yeni açılmış bir Windows 11 ARM makinede 2,7-5 sn sürdü.
-/// Açılıştan az sonra arka planda bir kez kurulur; ilk soran ekran okuyucu arayüzü bekletmez.
-pub(super) fn isit() { unsafe { UiaReturnRawElementProvider(HWND::default(), WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
+pub(super) fn birak(h: HWND) { if HAZIR.load(Acquire) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } } }
 
 #[cfg(test)]
 mod sinama {
     use super::*;
     use crate::cekirdek::{Ciz, Gorunum, yz, sahne::Sahne, sinama_baslat};
-    /// Kimse sormadıysa kapanan pencere kitaplığı yüklemez; onu arka plandaki ısıtma yükler. İşçi ileti işlemez: ısıtma ona pencere açarsa
+    /// Kitaplığı arayüz yüklemez: ilk soru öğesiz yanıtlanır, yükleme arka planda sürer. İşçi ileti işlemez: yükleme ona pencere açarsa
     /// herkese gönderilen iletiler (tema, saat) bütün bilgisayarı bekletirdi.
-    #[test] fn isitma() {
+    #[test] fn arkada_yuklenir() {
         use windows::Win32::{System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId}, UI::WindowsAndMessaging::EnumThreadWindows};
         unsafe extern "system" fn var(_: HWND, l: LPARAM) -> BOOL { unsafe { *(l.0 as *mut u32) += 1 } true.into() }
         let yuklu = || unsafe { GetModuleHandleW(w!("uiautomationcore.dll")) }.is_ok();
-        let once = yuklu(); birak(HWND::default()); assert_eq!(yuklu(), once);
-        let n = std::thread::spawn(|| unsafe { isit(); let mut n = 0u32; let _ = EnumThreadWindows(GetCurrentThreadId(), Some(var), LPARAM(&mut n as *mut u32 as isize)); n }).join().unwrap();
-        assert!(n == 0 && yuklu());
+        sinama_baslat();
+        let (once, sor) = (yuklu(), || yanitla(HWND::default(), WPARAM(0), LPARAM(UiaRootObjectId as isize)));
+        birak(HWND::default()); assert!(sor().is_none()); assert_eq!(yuklu(), once, "arayüzde yüklendi");
+        assert!(crate::cekirdek::dongu::bekle(60_000, || HAZIR.load(Acquire)) && yuklu() && sor().is_some());
+        let n = std::thread::spawn(|| unsafe { yukle(); let mut n = 0u32; let _ = EnumThreadWindows(GetCurrentThreadId(), Some(var), LPARAM(&mut n as *mut u32 as isize)); n }).join().unwrap();
+        assert_eq!(n, 0);
     }
     struct S(u32);
     impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let mut a = c.alan.ic(8.0); if c.dugme(a.ust(30.0), None, "Kaydet", true).tik { self.0 += 1 } let mut b = true; c.anahtar(a.ust(30.0), "Wi-Fi", &mut b); c.kaydirici(a.ust(20.0), "Ses", &mut 0.4); c.secim(a.ust(20.0), "Yer", &["Alt", "Üst"], &mut 1); c.metin_kutusu_ayrinti(9, a.ust(20.0), &mut "gizli şifre".to_string(), "Parola", yz(13.0), true); } }

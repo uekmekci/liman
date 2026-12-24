@@ -6,7 +6,7 @@
 use super::{ayar, aygit, ciz::*, dongu::{self, kilit}, tur::*};
 use std::{
     collections::HashMap, mem::ManuallyDrop, panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Condvar, Mutex, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}, mpsc::{self, Receiver, Sender, SyncSender}},
+    sync::{Condvar, Mutex, OnceLock, atomic::{AtomicU64, Ordering::{Relaxed, SeqCst}}, mpsc::{self, Receiver, Sender, SyncSender}},
     time::{Duration, Instant},
 };
 use windows::{
@@ -52,6 +52,8 @@ static KANAL: OnceLock<Sender<Gorev>> = OnceLock::new();
 static BITEN: Mutex<Vec<(isize, u64, i32, u64)>> = Mutex::new(Vec::new());
 static ZIL: Condvar = Condvar::new();
 static NABIZ: AtomicU64 = AtomicU64::new(0);
+/// Süren işin başladığı an (ms; 0: boşta). Gözcü bakar.
+pub(super) static BAS: AtomicU64 = AtomicU64::new(0);
 /// Çizici takılırsa nerede beklediği yazılabilsin (`pencere::cizici_gozle`).
 pub(super) static IZ: super::yigin::Iz = super::yigin::Iz::yeni();
 
@@ -73,10 +75,11 @@ pub(super) fn sifirla() { if KANAL.get().is_some() { gonder(Gorev::Sifirla) } }
 pub(super) fn denetle() { if KANAL.get().is_some() { gonder(Gorev::Denetle) } }
 /// Biten iş sayısı: çizici yaşıyor mu diye bakılır.
 pub(super) fn nabiz() -> u64 { NABIZ.load(Relaxed) }
-/// Aygıt kurulabiliyor mu? Çiziciyi bekler: yalnız süreç başında.
-pub(super) fn dene() -> Result<()> {
+/// Aygıt kurulabiliyor mu? Çiziciyi bekler, o arada `f`yi yapar: yalnız süreç başında.
+pub(super) fn dene(f: impl FnOnce()) -> Result<()> {
     let (g, a) = mpsc::sync_channel(1);
     gonder(Gorev::Dene(g));
+    f();
     a.recv_timeout(Duration::from_secs(30)).unwrap_or_else(|_| Err(DXGI_ERROR_DEVICE_REMOVED.into()))
 }
 pub(super) fn isit() { gonder(Gorev::Dene(mpsc::sync_channel(1).0)) }
@@ -110,6 +113,7 @@ fn calis(a: Receiver<Gorev>) {
     IZ.kaydol();
     for g in a {
         let bas = Instant::now();
+        BAS.store((dongu::gecen() * 1e3) as u64 | 1, SeqCst);
         // buradaki bir çökme arayüzü süresiz bekletmesin: aygıt kaybı sayılır, her kareye yanıt verilir
         match g {
             Gorev::Kare(k) => {
@@ -123,6 +127,7 @@ fn calis(a: Receiver<Gorev>) {
             g => if catch_unwind(AssertUnwindSafe(|| c.isle(g))).is_err() { c.sifirla() },
         }
         NABIZ.fetch_add(1, Relaxed);
+        BAS.store(0, SeqCst);
         let ms = bas.elapsed().as_millis();
         if ms >= 500 && !super::sinamada() { ayar::kaydet_satir("takilma.txt", &format!("çizici: {ms} ms")) }
     }

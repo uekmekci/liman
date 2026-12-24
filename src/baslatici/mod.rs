@@ -1,7 +1,7 @@
 //! Başlatıcı: çizgiden yükselen panelin içeriği. Yazınca arar (uygulama, araç, ayar sayfası, hesap, web adresi, dosya); yazmadan tek sayfa:
 //! sabitlenenler, gruplar, son dosyalar, A–Z bütün uygulamalar. Çizimi `cizim.rs`'te.
 use crate::{bar::{model::Uyg, panel::{self, Icerik, Panel}}, cekirdek::*, kabuk::{self, Komut}, sistem::calistir::Guc};
-use std::{collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
+use std::{cell::Cell, collections::{HashMap, HashSet}, rc::Rc, sync::Arc};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod cizim; mod dis; mod dizin; mod dosyalar; mod esle; mod gruplar; mod katalog; mod kullanim;
 #[cfg(test)] mod sinama;
@@ -90,13 +90,19 @@ impl BaslaticiIcerik {
             })
         });
         let s = p.posta::<P>();
-        self.dis.uygulamalar(Box::new(move |l| s.gonder(move |v, _| v.i.liste_geldi(&l))));
+        // sıralama Windows'un dil tablolarını okutur: yeni açılmış yavaş makinede 0,7 sn; arayüzde yapılmaz. O arada yenisi geldiyse eskisi atılır
+        thread_local! { static NO: Cell<u32> = const { Cell::new(0) }; }
+        self.dis.uygulamalar(Box::new(move |l| {
+            let (s, no) = (s.clone(), NO.get() + 1);
+            NO.set(no);
+            is_sonra(move || Katalog::oku(&l), move |k| if NO.get() == no { s.gonder(move |v, _| v.i.liste_geldi(k)) })
+        }));
         self.simge_iste();
     }
-    fn liste_geldi(&mut self, l: &[crate::sistem::konak::Uygulama]) {
-        if l.is_empty() { self.okunamadi = !self.geldi; return } // başarısız okuma: eldeki liste kalır
+    fn liste_geldi(&mut self, k: Option<Katalog>) {
+        let Some(k) = k else { self.okunamadi = !self.geldi; return }; // başarısız okuma: eldeki liste kalır
         (self.geldi, self.okunamadi) = (true, false);
-        self.katalog = Katalog::kur(l);
+        self.katalog = k;
         // sıra numaraları kaydı: eski yerleşim başka uygulamayı gösterir (kare çizilmeden gelen Enter onu açardı)
         self.yer.clear();
         self.tasima_iptal();

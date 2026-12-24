@@ -330,7 +330,7 @@ impl Kabuk {
     fn prtsc_sor(&mut self) {
         self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor("PrtScn tuşu", "Bu tuşu şimdi Windows'un Ekran Alıntısı Aracı kullanıyor. Win Bar Desktop'ın ekran görüntüsü aracını açsın mı?", "Evet, bunu açsın", "Olduğu gibi kalsın", None, |e| {
             if e.is_some() { is(|| { ayar::yerel_yaz(PRTSC_SORULDU, "1"); }) }
-            if e == Some(true) { prtsc_devral() }
+            if e == Some(true) { prtsc::devral() }
         }));
         self.soruyu_getir_sonra();
     }
@@ -435,8 +435,6 @@ fn prtsc_bak(kalan: u32) {
 }
 /// AltGr, Windows'ta Ctrl+Alt'tır: Türkçe Q'da @ € ₺ yazarken (AltGr basılıyken boşluk, E ile T'nin arasındaki R) genel kısayol çalışmasın.
 fn altgr() -> bool { unsafe { GetAsyncKeyState(VK_RMENU.0 as i32) < 0 } }
-/// Kullanıcı istedi: tuş Windows'un aracından alınır. Gezgin tuşu ayarı okuyunca bırakır, o yüzden birkaç kez denenir.
-pub fn prtsc_devral() { is_sonra(prtsc::devral, |oldu| if oldu { for ms in [300, 1500, 5000] { sonra(ms, || if dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) == Some(false) { dongu::kisayol_tazele(); pencere::hepsini_yenile() }); } }) }
 const PRTSC_SORULDU: &str = "prtsc-sorusu.txt";
 /// Windows'un evet / hayır kutusu: kendi penceremiz henüz yokken.
 fn sor(m: &str) -> bool { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &windows::core::HSTRING::from(m), windows::core::w!("Win Bar Desktop"), windows::Win32::UI::WindowsAndMessaging::MB_YESNO | windows::Win32::UI::WindowsAndMessaging::MB_ICONQUESTION | windows::Win32::UI::WindowsAndMessaging::MB_SETFOREGROUND) == windows::Win32::UI::WindowsAndMessaging::IDYES } }
@@ -546,7 +544,10 @@ pub fn calistir(acilista: &[String]) -> ! {
     // her biri iş parçacığı açar: yük altında (oturum açılışı, antivirüs) biri 100 ms'yi aşabiliyor. Hepsi kendi turunda başlar:
     // tur bütçesini aşan olursa döngü araya girer, bar öbürlerini beklemeden görünür. Sıra: görev çubuğu, dinleyiciler, ağır pencereler.
     let gizle = a.cubuk_gizle;
-    birazdan(move || { cubuk::izle(|g| birazdan(move || { ile(|k| k.cubuk_durumu(g)); })); cubuk::bekciyi_baslat(); if gizle { cubuk::gizle() } });
+    birazdan(move || { cubuk::izle(|g| birazdan(move || { ile(|k| k.cubuk_durumu(g)); })); cubuk::bekciyi_baslat();
+        // ilk kare yavaş makinede saniyeler sürebilir: o arada Windows'un çubuğu yerinde kalır, ekran barsız kalmaz
+        if gizle { ile(|k| k.bar.ekranda_yap(|_| cubuk::gizle())); }
+    });
     isleyen(|k| { ile(|x| x.komut(k)); });
     ayarlar::dinle(|_| birazdan(|| { ile(Kabuk::ayar_degisti); }));
     ile(Kabuk::ayar_degisti);
@@ -564,7 +565,7 @@ pub fn calistir(acilista: &[String]) -> ! {
         SistemOlay::Guc | SistemOlay::Gorunurluk => { ile(|k| { k.gosterge_yenile(); k.olc() }); }
         SistemOlay::Saat => { ayarlar::uygula() }
         SistemOlay::BizimAyar => ayarlar::yenile(),
-        SistemOlay::Ayar => { ile(|k| k.yerlestir()); } // çalışma alanı değişmiş olabilir
+        SistemOlay::Ayar => { ile(|k| k.yerlestir()); prtsc::bak() } // çalışma alanı ya da tuşun sahibi değişmiş olabilir
         SistemOlay::Kapaniyor => { ayarlar::bosalt_esz(); cubuk::geri_yukle_esz(); }
         _ => {}
     });

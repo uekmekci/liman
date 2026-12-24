@@ -56,7 +56,7 @@ thread_local! {
 }
 
 static BASLANGIC: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-fn gecen() -> f64 { BASLANGIC.get_or_init(Instant::now).elapsed().as_secs_f64() }
+pub(super) fn gecen() -> f64 { BASLANGIC.get_or_init(Instant::now).elapsed().as_secs_f64() }
 /// Süreç başından beri saniye (sınamada sanal olarak ileri alınabilir).
 pub fn zaman() -> f64 { gecen() + SANAL_MS.get() / 1000.0 }
 #[cfg(test)] pub fn zaman_ileri(ms: f64) { SANAL_MS.set(SANAL_MS.get() + ms) }
@@ -341,11 +341,15 @@ static GOZCU_UYKU: Mutex<bool> = Mutex::new(false);
 static GOZCU_UYUYOR: AtomicBool = AtomicBool::new(false);
 static GOZCU_ZIL: Condvar = Condvar::new();
 /// 250 ms'den uzun süren her arayüz işini takilma.txt'ye yazar: başladığında bir satır (program o an kapatılsa da kanıt kalır), bitince süresi.
-/// Arayüz boştayken gözcü de uyur: bilgisayarı uyandırmaz.
+/// Çizicinin yarım saniyeyi aşan işinin de yığınını yazar. İkisi de boştayken gözcü uyur: bilgisayarı uyandırmaz.
 fn gozcu() {
     let ms = || (gecen() * 1e3) as u64;
+    let (mut cizim, mut yazilan) = (0, 0); // çizicinin son görülen ve son yazılan işi
     loop {
-        if MESGUL_BAS.load(SeqCst) == 0 {
+        let c = super::cizici::BAS.load(SeqCst);
+        if c != 0 && c != yazilan && c == cizim && ms().saturating_sub(c) > 500 { yazilan = c; let y = super::cizici::IZ.yigin(); ayar::kaydet_satir("takilma.txt", &format!("çizici sürüyor\n  yığın: {y}")) }
+        cizim = c;
+        if c == 0 && MESGUL_BAS.load(SeqCst) == 0 {
             let mut u = kilit(&GOZCU_UYKU);
             GOZCU_UYUYOR.store(true, SeqCst);
             while MESGUL_BAS.load(SeqCst) == 0 && !std::mem::take(&mut *u) { u = GOZCU_ZIL.wait(u).unwrap_or_else(|z| z.into_inner()) }
@@ -354,11 +358,13 @@ fn gozcu() {
         let b = MESGUL_BAS.load(SeqCst);
         std::thread::sleep(Duration::from_millis(260));
         if b == 0 || MESGUL_BAS.load(SeqCst) != b || ms().saturating_sub(b) > 5_000 { continue } // 5 sn'lik sıçrama: bilgisayar uyumuş
+        // nerede beklediği: hemen, sürüyorsa 2 saniye sonra bir kez daha (uzun donmada ikisi aynı yeri gösterir). İlki dosyadan önce: soğuk diske
+        // yazmak takılmanın kendisinden uzun sürebiliyor, yığın bitmiş işin arkasından alınıyordu
+        let ilk = UI_IZ.yigin();
         let e = match ILETI.load(Relaxed) { 0 => kilit(&ETIKET).clone(), m => format!("ileti {m:04X}") };
-        ayar::kaydet_satir("takilma.txt", &format!("başladı: {e}"));
-        // nerede beklediği: hemen, sürüyorsa 2 saniye sonra bir kez daha (uzun donmada ikisi aynı yeri gösterir)
+        ayar::kaydet_satir("takilma.txt", &format!("başladı: {e}\n  yığın: {ilk}"));
         let mut n = 0;
-        while MESGUL_BAS.load(SeqCst) == b { if n == 0 || n == 70 { let y = UI_IZ.yigin(); if !y.is_empty() { ayar::kaydet_satir("takilma.txt", &format!("  yığın: {y}")) } } n += 1; std::thread::sleep(Duration::from_millis(25)) }
+        while MESGUL_BAS.load(SeqCst) == b { if n == 70 { let y = UI_IZ.yigin(); if !y.is_empty() { ayar::kaydet_satir("takilma.txt", &format!("  yığın: {y}")) } } n += 1; std::thread::sleep(Duration::from_millis(25)) }
         ayar::kaydet_satir("takilma.txt", &format!("bitti: {} ms: {e}", ms() - b));
     }
 }
@@ -512,7 +518,7 @@ pub fn baslat() {
         etiket("açılış"); mesgul_ol(); // döngü başlayana kadar
         ac("kare", 1 << 18, false, kare_dongusu);
         ac("gozcu", 1 << 18, false, gozcu);
-        sonra(2000, || is(|| { super::aygit::yazi_isit(); super::erisim::isit() })); // ilk kare ekrana çıktıktan sonra
+        sonra(2000, || is(super::aygit::yazi_isit)); // ilk kare ekrana çıktıktan sonra
     }
     uyandir();
 }

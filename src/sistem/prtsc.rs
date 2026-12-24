@@ -1,6 +1,6 @@
 //! PrtSc tuşu: Windows'un Ekran Alıntısı Aracı onu kendine ayırabiliyor (Windows 11 22H2'den beri öntanımlı). Yalnız kullanıcı isterse devralınır;
 //! eski değer saklanır, program kaldırılırken geri konur.
-use crate::cekirdek::{ayar, is_sonra, kilit, pencere, sinamada, surum};
+use crate::cekirdek::{ayar, dongu, is_sonra, kilit, pencere, sinamada, surum};
 use std::{path::Path, sync::{Mutex, atomic::{AtomicU8, Ordering::SeqCst}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, System::Registry::*, UI::WindowsAndMessaging::*}, core::*};
 
@@ -19,15 +19,20 @@ static OKUNDU: Mutex<Option<Instant>> = Mutex::new(None);
 /// Kayıt defterinden okur; değiştiyse true.
 pub fn tazele_esz() -> bool { *kilit(&OKUNDU) = Some(Instant::now()); let y = 1 + oku().map_or(surum() >= 22_621, |d| d != 0) as u8; KIMDE.swap(y, SeqCst) != y }
 /// Tuş, Windows'un kendi ekran görüntüsü aracına mı ayrılmış? Değer hiç yazılmamışsa Windows 11 22H2'den beri açık sayılır.
-/// Beklemez (çizerken de çağrılır): son bilineni söyler, eskiyse işçide yeniden okur ve değiştiyse pencereleri yeniler.
+/// Beklemez (çizerken de çağrılır): son bilineni söyler, eskiyse işçide yeniden okur.
 pub fn windowsun() -> bool {
     if sinamada() { return false }
     let eski = { let mut o = kilit(&OKUNDU); let e = o.is_none_or(|t| t.elapsed() > Duration::from_secs(2)); if e { *o = Some(Instant::now()) } e };
-    if eski { is_sonra(tazele_esz, |d| if d { pencere::hepsini_yenile() }) }
+    if eski { bak() }
     KIMDE.load(SeqCst) == 2
 }
-/// Tuşu Windows'un aracından alır. Ardından `dongu::kisayol_tazele` çağrılmalı.
-pub fn devral() -> bool {
+/// Windows'un ayarı değişmiş olabilir: işçide okunur.
+pub fn bak() { is_sonra(tazele_esz, |d| if d { degisti() }) }
+/// Tuşun sahibi değişti. Tuş Windows'un elindeyken yapılmış kaydımız sonradan canlanmaz (26100 ve 26200'de denendi): yeniden kaydedilir.
+fn degisti() { dongu::kisayol_tazele(); pencere::hepsini_yenile() }
+/// Kullanıcı istedi: tuş Windows'un aracından alınır. Gezgin tuşu ayarı okuyunca bırakır, o yüzden birkaç kez denenir.
+pub fn devral() { is_sonra(devral_esz, |oldu| if oldu { for ms in [300, 1500, 5000] { dongu::sonra(ms, degisti); } }) }
+fn devral_esz() -> bool {
     if sinamada() { return true }
     let o = oku();
     if o != Some(0) && (!yaz_eski(&ayar::yerel_yol(ESKI), o) || !yaz(Some(0))) { return false }

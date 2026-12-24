@@ -102,7 +102,7 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     { let k = Kur { ekran: (1366, 768), sinir: Some((560.0, 420.0)), saat: 9.0, duvar: 0x2F5D43, ..k.clone() }; let b = ac(k.clone()); b.resim("alcak", &k); }
     { let b = ac(Kur { sinir: Some((360.0, 480.0)), ..k.clone() }); b.kesit("dar"); b.yaz("ses"); b.kesit("dar-ara"); }
     for (konum, ad) in [(1, "ust"), (2, "sol"), (3, "sag")] { let k = Kur { ekran: (2400, 1400), konum, saat: 11.0, duvar: 0x2F5D43, ..k.clone() }; let b = ac(k.clone()); b.resim(ad, &k); }
-    { let b = ac(Kur { dolu: false, ..k.clone() }); b.s.zaman_ileri(400.0); b.kesit("yukleniyor"); b.s.zaman_ileri(11_000.0); assert!(b.s.p.ile::<P, _>(|v, _| !v.i.okunamadi).unwrap(), "süren okuma hata sayıldı"); b.v(|v| v.liste_geldi(&[])); b.s.p.yenile(); b.kesit("liste-yok"); }
+    { let b = ac(Kur { dolu: false, ..k.clone() }); b.s.zaman_ileri(400.0); b.kesit("yukleniyor"); b.s.zaman_ileri(11_000.0); assert!(b.s.p.ile::<P, _>(|v, _| !v.i.okunamadi).unwrap(), "süren okuma hata sayıldı"); b.v(|v| v.liste_geldi(None)); b.s.p.yenile(); b.kesit("liste-yok"); }
     { let b = ac(Kur { dizin_yok: true, ..k.clone() }); b.yaz("sınıf"); b.kesit("dizin-yok"); }
     { let b = ac(Kur { bekle: true, ..k.clone() }); b.yaz("not"); b.s.zaman_ileri(500.0); b.kesit("araniyor"); assert!(b.v(|v| v.araniyor.is_some())); }
 }
@@ -206,11 +206,11 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     const PAINT: &str = r"aç shell:AppsFolder\Microsoft.Paint_x!App";
     // seçili satır: yeni liste geldi, kare çizilmeden Enter
     b.yaz("paint"); assert_eq!(b.secili(), "Paint"); b.gun();
-    b.v(|v| v.liste_geldi(&yeni())); b.s.p.ile::<P, _>(|v, p| v.i.tus(VK_RETURN, false, false, p));
+    b.v(|v| v.liste_geldi(Katalog::oku(&yeni()))); b.s.p.ile::<P, _>(|v, p| v.i.tus(VK_RETURN, false, false, p));
     b.s.durul(); let l = b.gun(); assert!(!l.iter().any(|x| x.starts_with("aç ") && x != PAINT), "{l:?}");
     assert_eq!(b.secili(), "Paint");
     // açık menü (arama sonucundaki satırın)
-    let m = b.menu("Paint"); b.v(|v| v.liste_geldi(&uygulamalar())); m.tikla("Aç"); b.s.durul();
+    let m = b.menu("Paint"); b.v(|v| v.liste_geldi(Katalog::oku(&uygulamalar()))); m.tikla("Aç"); b.s.durul();
     let l = b.gun(); assert!(l.contains(&PAINT.into()), "{l:?}");
 }
 /// Boşta işlemci harcanmaz: her durumda canlandırma kısa sürede durulur (bekleyen durum sabit durur, süre dolunca tek kare çizilir).
@@ -225,22 +225,24 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     b.s.tikla("Aramayı temizle"); b.s.tikla("Başa dön"); b.s.tikla("Araçlar grubu"); d(&b, "grup"); b.v(|v| v.adla(AdNe::Grup(0))); d(&b, "adlama"); b.s.t(VK_ESCAPE);
     b.v(|v| v.sayfa_ac(Sayfa::Ev)); b.s.p.yenile(); b.s.durul(); let k = b.s.bul("Paint").unwrap(); b.s.bas(Dugme::Sol, k.mx(), k.my()); b.s.fare(k.mx() - 40.0, k.my() + 60.0); d(&b, "sürükleme"); b.s.t(VK_ESCAPE); b.s.birak(Dugme::Sol, 300.0, 300.0);
     drop(b);
-    { let b = ac(Kur { dolu: false, ..Kur::default() }); d(&b, "okunuyor"); b.v(|v| v.liste_geldi(&[])); d(&b, "okunamadı"); }
+    { let b = ac(Kur { dolu: false, ..Kur::default() }); d(&b, "okunuyor"); b.v(|v| v.liste_geldi(None)); d(&b, "okunamadı"); }
     { let b = ac(Kur { bekle: true, ..Kur::default() }); b.yaz("not"); d(&b, "aranıyor"); }
     { let b = ac(Kur { dizin_yok: true, sinir: Some((360.0, 480.0)), ..Kur::default() }); b.yaz("sınıf"); d(&b, "dizin yok, dar"); b.s.tikla("Aramayı temizle"); b.yaz("qwxz"); d(&b, "sonuç yok"); }
 }
 /// Kapandıktan iki dakika sonra yalnız ilk karenin simgeleri tutulur; erken açılırsa hiçbiri bırakılmaz; bırakılan, satırı görününce yine gelir.
 #[test] fn kapaninca_bellek_birakilir() {
     let b = ac(Kur::default());
-    const PAINT: &str = r"shell:AppsFolder\Microsoft.Paint_x!App";
     let say = || b.v(|v| v.simgeler.len());
     let gez = || { for _ in 0..14 { b.s.tekerle(300.0, 400.0, -6.0) } b.yaz("sınav") };
     let ac_yine = || { panel::ac::<BaslaticiIcerik>(&b.s.p, b.yer, 33.0, 0.0); b.s.durul() };
+    // Windows'un bu sürümünde olmayan programın simgesi hiç gelmez
+    let ilkler: Vec<String> = b.v(|v| v.ilk_simgeler().into_iter().filter(|y| v.simgeler.contains_key(y)).collect());
     let ilk = say(); gez(); let hepsi = say(); assert!(hepsi > ilk + 10, "simgeler satırı görününce istenir: {ilk} {hepsi}");
     panel::kapat::<BaslaticiIcerik>(&b.s.p); b.s.durul(); b.s.zaman_ileri(60_000.0); assert_eq!(say(), hepsi);
     ac_yine(); b.s.zaman_ileri(70_000.0); assert_eq!(say(), hepsi, "açıkken bırakıldı");
     panel::kapat::<BaslaticiIcerik>(&b.s.p); b.s.durul(); b.s.zaman_ileri(121_000.0);
-    let kalan = say(); assert!(kalan <= ilk && kalan >= 8, "{kalan} {ilk}"); assert_eq!(b.v(|v| (v.simgeler.contains_key(PAINT), v.istenen.iter().filter(|y| !v.simgeler.contains_key(*y)).cloned().collect::<Vec<_>>())), (true, vec![]));
+    let kalan = say(); assert!(kalan <= ilk && kalan >= 8, "{kalan} {ilk}"); assert_eq!(b.v(|v| v.istenen.iter().filter(|y| !v.simgeler.contains_key(*y)).cloned().collect::<Vec<_>>()), Vec::<String>::new());
+    b.v(|v| for y in ilkler { assert!(v.simgeler.contains_key(&y), "ilk karenin simgesi bırakıldı: {y}") });
     ac_yine(); assert!(b.s.var("Paint")); gez(); assert_eq!(say(), hepsi);
 }
 /// Yavaş diskte ayarlar okunmadan yapılan değişiklik, dosyadaki kullanımı ve grupları ezmez.

@@ -301,7 +301,7 @@ impl AyarGorunum {
                     (Some(_), Some(true)) => {
                         Self::not(c, a, "PrtScn tuşunu şimdi Windows'un Ekran Alıntısı Aracı kullanıyor.", uyari);
                         let d = a.ust(34.0); a.ust(14.0);
-                        if c.dugme(kutu(d.x, d.y, 210.0, 34.0), None, "Bu tuşu bana ver", false).tik { kabuk::prtsc_devral() }
+                        if c.dugme(kutu(d.x, d.y, 210.0, 34.0), None, "Bu tuşu bana ver", false).tik { prtsc::devral() }
                     }
                     (Some(false), Some(false)) => Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari),
                     _ => {}

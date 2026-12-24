@@ -50,6 +50,8 @@ fn ek_adlar(u: &Uygulama, tek: bool) -> Vec<Vec<char>> {
 }
 
 impl Katalog {
+    /// Boş liste, okunamamış listedir.
+    pub fn oku(l: &[Uygulama]) -> Option<Katalog> { (!l.is_empty()).then(|| Katalog::kur(l)) }
     pub fn kur(l: &[Uygulama]) -> Katalog {
         let mut say: HashMap<String, u32> = HashMap::new();
         for u in l.iter().filter(|u| !u.exe.is_empty()) { *say.entry(u.exe.to_lowercase()).or_default() += 1 }
