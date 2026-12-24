@@ -24,7 +24,7 @@ impl Kayit {
 }
 
 /// Kayıt var ama okunamıyor (virüs koruması tutuyor): "yok" sayılmaz, üstüne de yazılmaz; birazdan yeniden bakılır.
-const OKUNAMADI: Kayit = Kayit { durum: 0, pid: 0, bas: 0, takildi: true };
+const OKUNAMADI: Kayit = Kayit { durum: 0, pid: 0, bas: u64::MAX, takildi: true };
 /// Sahibi okunamayan kayıt da bizimdir: bekçi "başkasının" deyip çekilirse kullanıcı görev çubuksuz kalır.
 fn bizimki(k: &Kayit, pid: u32) -> bool { k.pid == pid || k.pid == 0 }
 
@@ -122,7 +122,9 @@ impl Cubuk {
         if !d.yanitli() { return Some(z + 1000) }
         // var olan kayıt doğrudur: şimdiki durum, ölen kopyamızın kurduğu olabilir. Kayıtsız gizli çubuk da kullanıcının ayarı değildir.
         let ilk = self.imza.1[0];
-        let asil = d.kayit().map_or_else(|| if d.gorunur(ilk) { d.durum() } else { 0 }, |k| k.durum);
+        let k = d.kayit();
+        if k == Some(OKUNAMADI) { if z < self.bekle_bas + 60_000 { return Some(z + 2000) } self.iste = false; self.evre = Evre::Bosta; return None }
+        let asil = k.map_or_else(|| if d.gorunur(ilk) { d.durum() } else { 0 }, |k| k.durum);
         if !d.kayit_yaz(&Kayit { durum: asil, pid: self.pid, bas: self.bas, takildi: false }) { self.iste = false; self.evre = Evre::Bosta; return None }
         self.hatira = Some(asil);
         self.kayiyor = otomatik_kur(d);
@@ -511,6 +513,14 @@ mod sinama {
         let (mut c, mut d) = gizlenmis(2); d.kayit = Some(Kayit::default()); d.goster(1); kos(&mut c, &mut d, 300_000, 310_000);
         assert!(d.hepsi(false) && c.evre == Evre::Gizli); assert_eq!(d.kayit, Some(Kayit { durum: 2, pid: 7, bas: 70, takildi: false }));
         d.kayit = Some(OKUNAMADI); c.goster(); kos(&mut c, &mut d, 320_000, 330_000); assert!(d.hepsi(true)); assert_eq!(d.durum, 2, "asıl ayar bellektendir");
+    }
+    #[test] fn okunamayan_kayitla_gizlenmez() {
+        // önceki kopyanın kaydı o an okunamıyor: üstüne yazılsaydı kullanıcının asıl ayarı kaybolurdu. Okununca sürer, hiç okunmazsa çubuk görünür kalır
+        let (mut c, mut d) = (Cubuk::yeni(7, 70), Sahte { kayit: Some(OKUNAMADI), ..Sahte::yeni(1) }); c.gizle(0); kos(&mut c, &mut d, 0, 10_000);
+        assert_eq!((c.evre, d.gizleme, d.kayit.clone()), (Evre::Bekle, 0, Some(OKUNAMADI)));
+        d.kayit = Some(Kayit { durum: 2, pid: 5, bas: 50, takildi: false }); kos(&mut c, &mut d, 10_000, 20_000); assert!(d.hepsi(false)); assert_eq!(d.kayit.as_ref().unwrap().durum, 2);
+        let (mut c, mut d) = (Cubuk::yeni(7, 70), Sahte { kayit: Some(OKUNAMADI), ..Sahte::yeni(1) }); c.gizle(0); kos(&mut c, &mut d, 0, 100_000);
+        assert_eq!((c.evre, c.iste, d.gizleme, c.adim(&mut d, 100_000)), (Evre::Bosta, false, 0, None));
     }
     #[test] fn bosta_uyur() { let (mut c, mut d) = gizlenmis(0); assert_eq!(c.adim(&mut d, 500_000), None, "işi yokken vakit istemez"); }
     #[test] fn zorla_kapatilinca() {
