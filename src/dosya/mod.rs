@@ -8,6 +8,7 @@ use gezgin::*; use soru::Soru;
 impl Gorunum for Gezgin {
     fn ciz(&mut self, c: &mut Ciz) {
         let p = c.p.clone();
+        for f in std::mem::take(&mut self.odak_istek) { f(c.gi) }
         self.hedefler.clear();
         self.simgeler.kare_basi();
         c.dolgu(c.alan, 0.0, t().panel);
@@ -70,6 +71,12 @@ impl Gezgin {
             Uzerinde(x, y) => {
                 let b = if self.sorular.is_empty() { bul(self, x, y) } else { None };
                 let yol_ = b.as_ref().and_then(|(h, _)| match h { Hedef::Klasor(y) if y == yol::PC || y == yol::AG || yol::sunucu(y) => None, Hedef::Klasor(y) => Some(y.clone()), Hedef::Sekme(i) => Some(self.sekmeler[*i].hedef().to_string()).filter(|y| !yol::liste(y)), Hedef::Sik => Some("wbd:sik".into()) });
+                // listenin kenarında beklerken kayar
+                if let Some(s) = [false, true].into_iter().find(|s| self.hedefler.iter().any(|(k, _, i)| *i == liste_id(*s) && k.icinde(x, y))) {
+                    let k = self.hedefler.iter().find(|h| h.2 == liste_id(s)).unwrap().0;
+                    let d = if y < k.y + 40.0 { -24.0 } else if y > k.alt_y() - 24.0 { 24.0 } else { 0.0 };
+                    if d != 0.0 { let id = kimlik(("liste-kay", s)); p.girdi(|g| { let z = (g.kaydirma(id) + d).max(0.0); g.kaydir_kur(id, z) }); p.yenile() }
+                }
                 let id = b.as_ref().filter(|_| yol_.is_some() || matches!(b, Some((Hedef::Sekme(_), _)))).map(|b| b.1);
                 if self.ustunde.map(|u| u.0) != id { self.ustunde = id.map(|i| (i, dongu::zaman())); p.yenile() }
                 if let Some((Hedef::Sekme(i), id)) = b { if i != self.aktif {

@@ -49,7 +49,7 @@ impl Gezgin {
         }
         let y = self.bolme(sag);
         let pc = y.hedef() == yol::PC && y.arama.is_none();
-        self.hedefler.push((k, Hedef::Klasor(y.yol.clone()), liste_id(sag)));
+        if y.arama.is_none() { self.hedefler.push((k, Hedef::Klasor(y.yol.clone()), liste_id(sag))) }
         // bölmenin boş yeri: seçimi bırakır, çerçeve çeker, çift tık geri götürür
         let e = c.bolge_ayrinti(liste_id(sag), k, Imlec::Ok, true, "Dosya listesi", Rol::Bilgi);
         let sutunlar = if pc || self.karo || self.bolme(sag).hata.is_some() { vec![] } else { let u = k.ust(BASLIK); self.basliklar(c, sag, u.ic2(KENAR, 0.0)) };

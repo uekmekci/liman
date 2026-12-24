@@ -158,6 +158,9 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     s.zaman_ileri(1500.0); s.yaz("b"); assert_eq!(s.secili(), ["b klasör"]);
     // seçim çerçevesi
     let r = s.bul("dosya 10.txt").unwrap(); s.surukle((r.x + 40.0, r.alt_y() + 60.0), (r.x + 90.0, r.y - 20.0)); assert_eq!(s.secili(), ["dosya 3.txt", "dosya 10.txt"]); assert!(s.g(|g| g.kement.is_none()));
+    // çizim sırasında gelen odak istekleri: satıra tıklayınca klavye listeye geçer
+    s.ctrl(VK_F); s.tikla("dosya 1.txt"); s.t(VK_DOWN); assert_eq!(s.secili(), ["dosya 2.txt"]); s.tikla("Yeniden adlandır (F2)"); s.dur(20); s.yaz("Q"); assert_eq!(s.y(|y| y.adlanan.as_ref().unwrap().metin.clone()), "Q.txt"); s.t(VK_ESCAPE);
+    let r = s.bul("dosya 10.txt").unwrap(); s.surukle((r.x + 40.0, r.alt_y() + 60.0), (r.x + 90.0, r.y - 20.0));
     // sıralama seçimi korur
     s.tikla("Sırala: Boyut"); s.tikla("Sırala: Boyut"); assert_eq!(s.adlar()[..4], ["a klasör", "b klasör", "dosya 10.txt", "dosya 3.txt"]); assert_eq!(s.secili().len(), 2);
 }

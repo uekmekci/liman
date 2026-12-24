@@ -1,5 +1,5 @@
 //! Komutlar, kısayollar ve sağ tık menüleri.
-use super::{bicim, gezgin::*, isler::{self, *}, sekme::Nasil, soru::*, tara::*, yerler, yol};
+use super::{bicim, gezgin::*, isler::{self, *}, metin_gor, sekme::Nasil, soru::*, tara::*, yerler, yol};
 use crate::{cekirdek::*, sistem::{calistir, konak}};
 use std::path::PathBuf;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -84,7 +84,7 @@ impl Gezgin {
                 y.adlanan = Some(super::sekme::Adlandirma { no, metin: ad });
                 y.odak = y.gor.iter().position(|s| s.no == no);
                 y.getir = true;
-                p.girdi(|g| g.metin_araligi(kutu_id(AD), 0, uz));
+                self.odakla(p, move |g| g.metin_araligi(kutu_id(AD), 0, uz));
                 p.yenile();
             }
             _ => { let yer = self.yer(); let var = if yer.arama.is_some() { vec![] } else { yer.gor.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var }; self.sor(Soru::Toplu(t), p) }
@@ -108,7 +108,7 @@ impl Gezgin {
             }
         }
         let sag = self.sagda;
-        p.girdi(|g| g.odakla(liste_id(sag)));
+        self.odakla(p, move |g| g.odakla(liste_id(sag)));
         self.bekleyeni_isle(no, p);
         p.yenile();
     }
@@ -120,7 +120,7 @@ impl Gezgin {
         let (no, yer) = (y.no, y.yol.clone());
         let tam = yol::birlestir(&yer, &ad);
         if !y.suz.is_empty() { self.yer_mut().suz.clear(); self.duzenle(no, p) }
-        self.is_yap(p, true, move |b| if klasor { isler::klasor_yap(yer, ad, b) } else { isler::dosya_yap(yer, ad, b) }, move |g, p, s| if s.tamam { let yeni = s.yeni.first().cloned().unwrap_or(tam); if let Some(y) = g.bul(no) { y.sec_sonra = Some((vec![yeni], true)); if y.yukleme.is_none() { g.secilecegi_sec(no, p) } } });
+        self.is_yap(p, true, move |b| if klasor { isler::klasor_yap(yer, ad, b) } else { isler::dosya_yap(yer, ad, b) }, move |g, p, s| if s.tamam { let yeni = s.yeni.first().cloned().unwrap_or(tam); if let Some(y) = g.bul(no) { y.sec_sonra = Some((vec![yeni], true)); if y.yukleme.is_none() { g.secilecegi_sec(no, false, p) } } });
     }
     pub fn toplu_uygula(&mut self, t: Toplu, p: &Pencere) { let l = t.adlar(); self.oniz.birak_yollar(&t.yollar); let l = t.yollar.iter().cloned().zip(l).collect(); self.is_yap(p, true, move |b| isler::toplu_adlandir(l, b), |_, _, _| {}) }
 
@@ -176,8 +176,8 @@ impl Gezgin {
     pub fn gizli_degis(&mut self, p: &Pencere) { self.gizli = !self.gizli; let a = self.aktif; for (i, y) in self.sekmeler.iter_mut().enumerate() { if i != a { y.izleyici = None } } if let Some(y) = self.ikinci.as_mut().filter(|_| !self.cift) { y.izleyici = None } self.yenile(p) }
     pub fn oniz_degis(&mut self, p: &Pencere) { self.oniz_acik = !self.oniz_acik; if !self.oniz_acik { self.oniz.birak("") } self.kaydet(p); p.yenile() }
     pub fn yan_degis(&mut self, p: &Pencere) { self.yan_acik = !self.yan_acik; self.kaydet(p); p.yenile() }
-    pub fn adres_ac(&mut self, p: &Pencere) { let y = &self.yer().yol; let m = if y == yol::PC || y == yol::AG { String::new() } else { y.clone() }; self.adres = Some(Adres { metin: m, ..Default::default() }); p.girdi(|g| g.metin_sec(kutu_id(ADRES))); p.yenile() }
-    pub fn ara_odakla(&mut self, p: &Pencere) { self.adres = None; p.girdi(|g| g.metin_sec(kutu_id(ARA))); p.yenile() }
+    pub fn adres_ac(&mut self, p: &Pencere) { let y = &self.yer().yol; let m = if y == yol::PC || y == yol::AG { String::new() } else { y.clone() }; self.adres = Some(Adres { metin: m, ..Default::default() }); self.odakla(p, |g| g.metin_sec(kutu_id(ADRES))); p.yenile() }
+    pub fn ara_odakla(&mut self, p: &Pencere) { self.adres = None; self.odakla(p, |g| g.metin_sec(kutu_id(ARA))); p.yenile() }
     pub fn adrese_git(&mut self, p: &Pencere) {
         let Some(a) = self.adres.take() else { return };
         let m = a.secili.and_then(|i| a.oneriler.get(i).cloned()).unwrap_or(a.metin);
@@ -225,6 +225,7 @@ impl Gezgin {
             (VK_UP, false, false, true) => self.yukari(p),
             (VK_F5, ..) => self.yenile(p),
             (VK_F6, ..) => self.cift_degis(p),
+            _ if odak.0 == metin_gor::metin_id() && ctrl && matches!(v, VK_C | VK_A) => if let Some(m) = self.oniz.metin() { if v == VK_A { m.hepsini_sec() } else if let Some(s) = m.secili() { pano::yazi_koy(&s) } },
             _ if odak.1 => return self.yazarken(v, odak.0, p),
             (VK_ESCAPE, ..) => {
                 if let Some(i) = self.isler.last() { i.iptal.et() }
@@ -370,7 +371,8 @@ impl Gezgin {
         }
         let gercek = l.iter().all(|s| !yol::sanal(&s.tam(&yer)));
         m = m.oge_ise(gercek, "Özellikler", BILGI, "Alt+Enter", |g, p| g.ozellikler(p)).oge("Seçimi ters çevir", SEC_ALAN, "Ctrl+I", |g, _| g.yer_mut().ters_sec());
-        if gercek && yer != yol::AG { let u = yol::ust(&l[0].tam(&yer)); m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(l.iter().map(|s| s.tam(&yer)).filter(|t| yol::ust(t) == u).collect())) }
+        // eklentilere binlerce yol vermek onları dakikalarca oyalar; bir kısmını vermek yanlış işi yapar
+        if gercek && yer != yol::AG && n <= 1000 { let u = yol::ust(&l[0].tam(&yer)); m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(l.iter().map(|s| s.tam(&yer)).filter(|t| yol::ust(t) == u).collect())) }
         m
     }
     fn bos_menu(&self) -> Menu<Gezgin> {

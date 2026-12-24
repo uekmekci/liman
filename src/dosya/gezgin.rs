@@ -11,6 +11,7 @@ pub struct Bildirim { pub yazi: String, pub son: f64, pub hata: bool, /** yanın
 /// Adres kutusu açıkken: yazılan, öneriler ve seçili öneri.
 #[derive(Default)]
 pub struct Adres { pub metin: String, pub oneriler: Vec<String>, pub secili: Option<usize>, pub bilet: u64 }
+pub type OdakIstek = Box<dyn Fn(&mut Girdi)>;
 /// Boş yerden çekilen seçim çerçevesi (içerik koordinatında).
 pub struct Kement { pub sag: bool, pub bas: (f32, f32), pub onceki: Secim }
 #[derive(Clone, Debug, PartialEq)]
@@ -32,13 +33,14 @@ pub struct Gezgin {
     /// Odaktaki satırın yeri: menü tuşu orada açar.
     pub odak_kutu: Kutu,
     pub soru_no: u64,
+    pub odak_istek: Vec<OdakIstek>,
     sayac: u64, olcu: (f32, f32), kayit: usize, sakla: Option<Durum>,
 }
 
 impl Gezgin {
     /// `acilan`: dışarıdan verilen klasör; yoksa son oturum.
     pub fn olustur(d: Durum, sik: Vec<String>, acilan: Option<String>) -> Gezgin {
-        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
+        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
         match acilan {
             Some(y) => { g.sekme_ekle(y); g.sakla = Some(d) }
             None => {
@@ -57,9 +59,11 @@ impl Gezgin {
     pub fn basla(&mut self, p: &Pencere) {
         self.yerleri_yenile(p);
         self.gorunenleri_ac(p);
-        p.girdi(|g| g.odakla(liste_id(false)));
+        self.odakla(p, |g| g.odakla(liste_id(false)));
         p.yenile();
     }
+    /// Klavye odağını değiştirir. Çizim sırasında girdi durumu meşguldür: istek bir sonraki karenin başında uygulanır.
+    pub fn odakla(&mut self, p: &Pencere, f: impl Fn(&mut Girdi) + 'static) { if p.girdi(|g| f(g)).is_none() { self.odak_istek.push(Box::new(f)); p.yenile() } }
 
     // ---------- bölmeler
     pub fn bolme(&self, sag: bool) -> &Yer { match &self.ikinci { Some(y) if sag => y, _ => &self.sekmeler[self.aktif] } }
@@ -70,7 +74,7 @@ impl Gezgin {
     /// Ekranda olan bölmeler.
     pub fn yerler_acik(&self) -> impl Iterator<Item = &Yer> { std::iter::once(&self.sekmeler[self.aktif]).chain(self.ikinci.as_ref().filter(|_| self.cift)) }
     fn gorunur_mu(&self, no: u64) -> bool { self.yerler_acik().any(|y| y.no == no) }
-    pub fn bolme_sec(&mut self, sag: bool, p: &Pencere) { self.sagda = sag && self.cift; p.girdi(|g| g.odakla(liste_id(self.sagda))); }
+    pub fn bolme_sec(&mut self, sag: bool, p: &Pencere) { self.sagda = sag && self.cift; let s = self.sagda; self.odakla(p, move |g| g.odakla(liste_id(s))) }
     /// Görünür olup henüz okunmamış ya da arkadayken eskimiş olanları okur.
     fn gorunenleri_ac(&mut self, p: &Pencere) {
         let l: Vec<(u64, String, bool)> = self.yerler_acik().filter(|y| y.yukleme.is_none() && (!y.hazir && y.hata.is_none() || y.hazir && y.izleyici.is_none() && y.arama.is_none() && !yol::sanal(&y.yol))).map(|y| (y.no, y.yol.clone(), y.hazir)).collect();
@@ -194,7 +198,7 @@ impl Gezgin {
                 let (mut d, posta, iz, yer, gizli) = (std::mem::take(&mut y.bekleyen), p.posta::<Gezgin>(), y.izleyici.as_ref().map(|i| i.0), yer.clone(), self.gizli);
                 is_yolda(std::path::Path::new(&yer.clone()), move || { for x in &mut d { x.satir = tek_esz(&yer, &x.ad).filter(|s| gizli || s.oz & GIZLI == 0) } posta.gonder(move |g, p| if let Some(y) = g.bul(no) { if y.izleyici.as_ref().map(|i| i.0) == iz { y.bekleyen.splice(0..0, d); g.bekleyeni_isle(no, p) } }) });
             }
-            self.secilecegi_sec(no, p);
+            self.secilecegi_sec(no, true, p);
             if !yol::sanal(&yer) { self.boslugu_oku(no, &yer, p) }
         }
     }
@@ -245,10 +249,11 @@ impl Gezgin {
         if yazi_kutusu { self.kement = None; p.baslik(&format!("{} – Dosyalar", yol::ad(&hedef))); }
         self.kaydet(p);
     }
-    pub fn secilecegi_sec(&mut self, no: u64, p: &Pencere) {
+    /// `kesin`: liste tam; aranan yoksa artık bekleme.
+    pub fn secilecegi_sec(&mut self, no: u64, kesin: bool, p: &Pencere) {
         let Some(y) = self.bul(no) else { return };
         let Some((l, ad)) = y.sec_sonra.take() else { return };
-        if y.yollari_sec(&l) { if ad { self.adlandir(p) } } else { y.sec_sonra = Some((l, ad)) } // izleyicinin haberi henüz gelmemiş olabilir
+        if y.yollari_sec(&l) { if ad { self.adlandir(p) } } else if !kesin { y.sec_sonra = Some((l, ad)) } // izleyicinin haberi henüz gelmemiş olabilir
     }
     fn basarisiz(&mut self, no: u64, k: u32, p: &Pencere) {
         let Some((hedef, nasil)) = self.bul(no).and_then(|y| y.yukleme.as_ref().map(|u| (u.hedef.clone(), u.nasil))) else { return };
@@ -313,7 +318,7 @@ impl Gezgin {
         let bitir = move |g: &mut Gezgin, p: &Pencere, s: Option<(Liste, Vec<Arc<Satir>>)>| {
             let Some(y) = g.bul(no) else { return };
             y.isleniyor = false;
-            match s { Some(_) if y.surum != surum => { let yer = y.yol.clone(); if y.yukleme.is_none() { g.yukle(no, yer, Nasil::Yenile, p) } } Some((h, l)) => { y.kur(h, l); if y.sec_sonra.is_some() { g.secilecegi_sec(no, p) } p.yenile() } None => {} }
+            match s { Some(_) if y.surum != surum => { let yer = y.yol.clone(); if y.yukleme.is_none() { g.yukle(no, yer, Nasil::Yenile, p) } } Some((h, l)) => { y.kur(h, l); if y.sec_sonra.is_some() { g.secilecegi_sec(no, false, p) } p.yenile() } None => {} }
             g.bekleyeni_isle(no, p);
         };
         if !cok { let s = yap(); return bitir(self, p, s) }

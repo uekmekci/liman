@@ -111,8 +111,8 @@ impl Gezgin {
     pub fn soru_odakla(&mut self, p: &Pencere) {
         let f = match self.sorular.front() { Some(Soru::Metin { deger, .. }) => Some((0, deger.starts_with("ftp://").then_some(deger.len()))), Some(Soru::Toplu(_)) => Some((0, None)), Some(Soru::Giris { kullanici, .. }) => Some((if kullanici.is_empty() { 0 } else { 1 }, None)), _ => None };
         self.soru_no += 1;
-        p.girdi(|g| g.yay_kur(kimlik(("soru", self.soru_no)), 0.0));
-        p.girdi(|g| match f { Some((i, None)) => g.metin_sec(metin_kimlik(i)), Some((i, Some(u))) => g.metin_araligi(metin_kimlik(i), u, u), None => g.odakla(0) });
+        let no = self.soru_no;
+        self.odakla(p, move |g| { g.yay_kur(kimlik(("soru", no)), 0.0); match f { Some((i, None)) => g.metin_sec(metin_kimlik(i)), Some((i, Some(u))) => g.metin_araligi(metin_kimlik(i), u, u), None => g.odakla(0) } });
     }
     fn soru_bitir(&mut self, k: Karar, p: &Pencere) {
         let Some(s) = self.sorular.pop_front() else { return };
