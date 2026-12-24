@@ -222,8 +222,10 @@ pub fn tamamla(ifade: &str) -> String {
 pub fn aci_var(ifade: &str) -> bool { ayir(ifade).is_ok_and(|l| l.iter().any(|o| matches!(o, Islev(Islev::Sin | Islev::Cos | Islev::Tan | Islev::Asin | Islev::Acos | Islev::Atan)))) }
 
 /// Başlatıcı için: "12*3+%8" → "38,88"; ifade değilse / hesaplanamıyorsa None. Yarım kalan ("12*3+", "(2+3") tamamlanmış sayılır.
+/// Yapıştırılan binlik ayırıcılar (1.234,5 / 1,234.5) hesap makinesindeki gibi okunur.
 pub fn hesapla(ifade: &str) -> Option<String> {
-    let t = tamamla(ifade);
+    if ifade.len() > 1024 { return None } // başlatıcıya yapıştırılan uzun metin
+    let t = tamamla(&super::yazim::duzelt(ifade, 0).0);
     let l = ayir(&t).ok()?;
     let islem = l.iter().enumerate().any(|(i, o)| matches!(o, Islev(_) | Im('+' | '×' | '÷' | '^' | '√' | '!' | '%' | 'm' | '→')) || i > 0 && *o == Im('−'));
     if !islem || !l.iter().any(|o| matches!(o, Sayi(_) | Im('π' | 'e'))) { return None }
@@ -234,6 +236,24 @@ pub fn hesapla(ifade: &str) -> Option<String> {
 mod sinama {
     use super::*;
     fn h(s: &str) -> String { match coz(s, &Baglam::default()) { Ok(d) => d.yaz(), Err(Hata::Soz(s)) => format!("! {s}"), Err(Hata::Eksik) => "…".into(), Err(Hata::Bos) => String::new() } }
+    /// Rastgele dizilen parçalar: hiçbir ifade çökmez, bitmeyen hesap yoktur, düzeltme imleci karakter ortasında bırakmaz.
+    #[test] fn rastgele_ifade() {
+        use super::super::yazim::*;
+        let p: Vec<&str> = "0 1 9 99999999999999999999 0,000000000000000000000001 , . ( ) + - − × * / ÷ ^ ! % √ ² ³ ⁻¹ π e sin( cos⁻¹( tan ln( log( mod yanıt km m² L sa dk °C °F kg GB İ ı ş ₺ 😀 10^28 → = ' ’".split(' ').chain([" ", "\u{a0}", "km/sa"]).collect();
+        let mut t = 0x9E37_79B9_7F4A_7C15u64;
+        let mut r = |n: usize| { t ^= t << 13; t ^= t >> 7; t ^= t << 17; (t >> 20) as usize % n };
+        let bas = std::time::Instant::now();
+        for _ in 0..60_000 {
+            let s: String = (0..1 + r(9)).map(|_| p[r(p.len())]).collect();
+            let sinir: Vec<usize> = s.char_indices().map(|x| x.0).chain([s.len()]).collect();
+            let i = sinir[r(sinir.len())];
+            let (d, k) = duzelt(&s, i); assert!(d.is_char_boundary(k), "{s:?} {i} → {d:?} {k}");
+            let (y, k) = isaret(&s, i); assert!(y.is_char_boundary(k), "{s:?}");
+            let _ = (eklenecek(&s[..i], p[r(p.len())]), birim_ekle(&s, "km"), tamamla(&s), aci_var(&s), hesapla(&s));
+            for radyan in [true, false] { if let Ok(v) = coz(&s, &Baglam { radyan, ..Baglam::default() }) { let _ = (v.yaz(), v.yalin()); if let Some(b) = v.b { birim::oneriler(v.d, b); } } }
+        }
+        assert!(bas.elapsed().as_secs() < 60, "{:?}", bas.elapsed());
+    }
     /// Eski sürümün 1.474 ifadesi. vektor.txt'de bilerek değişen 28 satır yenidir: tam üs ve kök artık tam (eskisi 99,99² = 9.998,000099999999), "%18" yazımı geçerli.
     #[test] fn eski_surumle_ayni() {
         let mut n = 0;
@@ -260,7 +280,7 @@ mod sinama {
         assert!(matches!(coz(&"(".repeat(200), &Baglam::default()), Err(Hata::Soz(_)))); assert!(matches!(coz(&"−".repeat(300), &Baglam::default()), Err(Hata::Soz(_)))); assert!(matches!(coz(&"2^".repeat(120), &Baglam::default()), Err(_)));
     }
     #[test] fn baslatici_icin() {
-        for (i, b) in [("12*3+%8", Some("38,88")), ("2+2", Some("4")), ("12*3+", Some("36")), ("(2+3", None), ("(2+3)*(4", Some("20")), ("6700*0.03", Some("201")), ("1250", None), ("-5", None), ("firefox", None), ("7-zip", None), ("7-", None), ("c++", None), ("e", None), ("12 km kaç mil", Some("7,456454 mil")), ("√16", Some("4")), ("1/0", None), ("", None), ("not defteri", None), ("5 km", None), ("sin 30", Some("0,5"))] {
+        for (i, b) in [("12*3+%8", Some("38,88")), ("2+2", Some("4")), ("12*3+", Some("36")), ("(2+3", None), ("(2+3)*(4", Some("20")), ("6700*0.03", Some("201")), ("1250", None), ("-5", None), ("firefox", None), ("7-zip", None), ("7-", None), ("c++", None), ("e", None), ("12 km kaç mil", Some("7,456454 mil")), ("√16", Some("4")), ("1/0", None), ("", None), ("not defteri", None), ("5 km", None), ("sin 30", Some("0,5")), ("1.234,5*2", Some("2.469")), ("1,234.5*2", Some("2.469")), ("2*p", Some("6,28318530718")), ("mp3", None), ("p2p", None), ("a-b", None), ("2p", None)] {
             let b = if i == "(2+3" { Some("5") } else { b };
             assert_eq!(hesapla(i).as_deref(), b, "{i}")
         }

@@ -7,15 +7,17 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 /// Gölge payı.
 const PAY: f32 = 16.0;
 
-pub struct Igne { k: Arc<Kirpik>, zum: f32, opak: f32, /** farenin ve pencerenin sürükleme başındaki yeri */ tut: Option<((i32, i32), (i32, i32))>, gosterge: f64, _c: Canli }
+pub struct Igne { k: Arc<Kirpik>, zum: f32, opak: f32, /** farenin ve pencerenin sürükleme başındaki yeri */ tut: Option<((i32, i32), (i32, i32))>, gosterge: f64, /** gölge payı (piksel): açılıştaki ölçekle sabit kalır; başka ölçekli ekrana taşınınca resim bulanmasın */ pay: i32, _c: Canli }
 
-/// Görüntüyü kesildiği yerin tam üstüne koyar.
-pub fn ac(k: Arc<Kirpik>, yer: Px) {
-    let v = Igne { k, zum: 1.0, opak: 1.0, tut: None, gosterge: 0.0, _c: Canli::yeni() };
-    let Ok(p) = Pencere::ac(Ayar { yer: Some((yer.x, yer.y)), ..Ayar::yeni(Tur::Panel, "Sabitlenen görüntü", 100.0, 100.0) }, v) else { return };
+/// Görüntüyü kesildiği yerin tam üstüne koyar. Pencere açılamazsa false.
+pub fn ac(k: Arc<Kirpik>, yer: Px) -> bool {
+    let v = Igne { k, zum: 1.0, opak: 1.0, tut: None, gosterge: 0.0, pay: 0, _c: Canli::yeni() };
+    let Ok(p) = Pencere::ac(Ayar { yer: Some((yer.x, yer.y)), ..Ayar::yeni(Tur::Panel, "Sabitlenen görüntü", 100.0, 100.0) }, v) else { return false };
     let b = (PAY * p.olcek()).round() as i32;
+    p.ile::<Igne, _>(|v, _| v.pay = b);
     p.yerlestir(yer.x - b, yer.y - b, yer.w + 2 * b, yer.h + 2 * b);
     p.belir(0.0, 0.0, 160);
+    true
 }
 
 /// Farenin ekrandaki yeri. İletideki yer, pencere o arada taşındıysa eskimiştir; titremesin diye imlecin kendisi okunur.
@@ -32,7 +34,7 @@ impl Igne {
         let enaz = (40.0 * p.olcek() / en.min(boy)).min(1.0);
         let z = z.clamp(enaz, (6000.0 / en.max(boy)).max(1.0).min(8.0));
         let z = if (z - 1.0).abs() < 0.04 { 1.0 } else { z }; // özgün boyuta otur
-        let (b, (x, y), o) = ((PAY * p.olcek()).round() as i32, p.yer(), z / self.zum);
+        let (b, (x, y), o) = (self.pay, p.yer(), z / self.zum);
         self.zum = z;
         self.gosterge = zaman() + 0.9;
         let kay = |v: i32, m: i32| m - ((m - v - b) as f32 * o).round() as i32 - b;
@@ -53,7 +55,7 @@ impl Igne {
 }
 impl Gorunum for Igne {
     fn ciz(&mut self, c: &mut Ciz) {
-        let k = c.px_kutu(c.alan.ic((PAY * c.olcek).round() / c.olcek));
+        let k = c.px_kutu(c.alan.ic(self.pay as f32 / c.olcek));
         c.golge(k, 0.0, 10.0, Renk::SIYAH.alfa(0.42 * self.opak));
         c.resim(k, &self.k.r, self.opak);
         let g = gok::simdi();
@@ -79,8 +81,8 @@ impl Gorunum for Igne {
         let ekranda = |x: f32, y: f32| { let (a, b) = p.yer(); (a + (x * p.olcek()).round() as i32, b + (y * p.olcek()).round() as i32) };
         match o {
             Olay::Bas { d: Dugme::Sol, x, y, adet } => {
-                let en = p.boyut().0;
-                if *x > en - PAY - 38.0 && *y < PAY + 38.0 { return false }
+                let (en, b) = (p.boyut().0, self.pay as f32 / p.olcek());
+                if *x > en - b - 38.0 && *y < b + 38.0 { return false }
                 if *adet == 2 { p.kapat() } else { self.tut = Some((ekranda(*x, *y), p.yer())) }
                 true
             }
@@ -90,11 +92,14 @@ impl Gorunum for Igne {
             Olay::Birak { d: Dugme::Orta, .. } => { p.kapat(); true }
             Olay::Odak(false) => { self.tut = None; false }
             Olay::Teker { x, y, dikey, ctrl, .. } => { if *ctrl { self.opak = (self.opak + 0.1 * dikey.signum()).clamp(0.2, 1.0) } else { self.olcekle(self.zum * 1.1f32.powf(*dikey), ekranda(*x, *y), p) } true }
-            Olay::Tus { tus, ctrl, shift, .. } => {
+            // AltGr (Ctrl+Alt) kısayol değildir
+            Olay::Tus { tus, ctrl, shift, alt: false, tekrar } => {
                 let k = if *shift { 10 } else { 1 };
                 let git = |dx: i32, dy: i32| { let ((x, y), (w, h)) = (p.yer(), p.boyut_px()); p.yerlestir(x + dx, y + dy, w, h) };
                 match VIRTUAL_KEY(*tus) {
                     VK_ESCAPE => p.kapat(),
+                    // basılı tutulan tuş tek iş yapar
+                    VK_C | VK_S if *ctrl && *tekrar => {}
                     VK_C if *ctrl => super::kopyala(self.k.clone()), VK_S if *ctrl => super::kaydet(self.k.clone()),
                     VK_ADD | VK_OEM_PLUS => self.olcekle(self.zum * 1.1, Igne::orta(p), p), VK_SUBTRACT | VK_OEM_MINUS => self.olcekle(self.zum / 1.1, Igne::orta(p), p), VK_0 | VK_NUMPAD0 => self.olcekle(1.0, Igne::orta(p), p),
                     VK_LEFT => git(-k, 0), VK_RIGHT => git(k, 0), VK_UP => git(0, -k), VK_DOWN => git(0, k),

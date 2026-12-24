@@ -84,11 +84,22 @@ impl Ondalik {
         if m > EN { return sigdir((0, m), s as u32, self.eksi != o.eksi) }
         Some(Ondalik { m, s: s as u32, eksi: self.eksi != o.eksi })
     }
-    /// Bölümden kalan (işareti bölünenin).
-    pub fn kalan(self, o: Ondalik) -> Option<Ondalik> { self.cikar(self.bol(o)?.kirp().carp(o)?) }
+    /// Bölümden kalan (işareti bölünenin). Bölümden geri hesaplanmaz: 28 basamağa yuvarlanan büyük bölüm eksi kalan verir.
+    pub fn kalan(self, o: Ondalik) -> Option<Ondalik> {
+        if o.m == 0 { return None }
+        let s = self.s.max(o.s);
+        let (a, b, mut k): (_, _, Genis) = (carp(self.m, on(s - self.s)), carp(o.m, on(s - o.s)), (0, 0));
+        for i in (0..256).rev() {
+            k = (k.0 << 1 | k.1 >> 127, k.1 << 1 | if i >= 128 { a.0 >> (i - 128) } else { a.1 >> i } & 1);
+            if k >= b { let (alt, borc) = k.1.overflowing_sub(b.1); k = (k.0 - b.0 - borc as u128, alt) }
+        }
+        sigdir(k, s, self.eksi)
+    }
     /// Tam üsler ondalık çarpmayla tam çıkar (99,99² = 9.998,0001); kesirli üs kayan noktayla.
     pub fn us(self, u: Ondalik) -> Option<Ondalik> {
         let Some(n) = u.tam_sayi().filter(|n| n.abs() <= 100_000) else { return Ondalik::f(self.f64().powf(u.f64())) };
+        // 0,5^-60: 1'den küçüğün büyük kuvveti 28 basamakta anlamlı rakamını yitirir, önce tersi alınır
+        if n < 0 && self.m != 0 && self.m < on(self.s) { return Ondalik::tam(1).bol(self)?.us(u.eksile()) }
         let (mut s, mut t, mut k) = (Ondalik::tam(1), self, n.unsigned_abs());
         let mut dene = || { while k > 0 { if k & 1 == 1 { s = s.carp(t)? } k >>= 1; if k > 0 { t = t.carp(t)? } } Some(s) };
         match dene() { Some(v) if n < 0 => Ondalik::tam(1).bol(v), None if n < 0 => Some(Ondalik::default()), v => v }
@@ -160,11 +171,14 @@ mod sinama {
         assert_eq!(y(o("0,0000000000000000000000000003").bol(o("2"))), "0,0000000000000000000000000002");
         assert_eq!(y(o("1").bol(o("0"))), "yok");
         assert_eq!(y(o("-7,5").kalan(o("2"))), "-1,5");
+        // bölüm yukarı yuvarlanınca kalan işaret değiştirirdi
+        assert_eq!(y(o("79228162514264337593543950335").kalan(o("2"))), "1"); assert_eq!(y(o("-79228162514264337593543950335").kalan(o("2"))), "-1"); assert_eq!(y(o("20000000000000000000000000001").kalan(o("-3"))), "0"); assert_eq!(y(o("70000000000000000000000000000").kalan(o("0,3"))), "0,1"); assert_eq!(y(o("5,75").kalan(o("0,0000000000000000000000000004"))), "0");
     }
     #[test] fn us_ve_kok() {
         assert_eq!(y(o("99,99").us(o("2"))), "9998,0001"); assert_eq!(y(o("10").us(o("28"))), "10000000000000000000000000000"); assert_eq!(y(o("10").us(o("29"))), "yok");
         assert_eq!(y(o("2").us(o("-2"))), "0,25"); assert_eq!(y(o("10").us(o("-40"))), "0"); assert_eq!(y(o("0").us(o("0"))), "1");
         assert_eq!(y(o("0,01").karekok()), "0,1"); assert_eq!(o("2").karekok().unwrap().yaz(20, false), "1,4142135623730950488");
+        assert_eq!(y(o("0,5").us(o("-60"))), "1152921504606846976"); assert_eq!(y(o("-0,1").us(o("-27"))), "-1000000000000000000000000000"); assert_eq!(y(o("0,001").us(o("-10"))), "yok");
         assert_eq!(y(o("-1").karekok()), "yok"); assert_eq!(y(o("0").karekok()), "0");
     }
     #[test] fn kayan_nokta() {

@@ -8,16 +8,25 @@ const PAY: f32 = 14.0;
 const EN: f32 = 380.0;
 
 pub struct Bildirim { pub baslik: String, pub alt: String, pub hata: bool, pub kucuk: Option<Resim>, pub eylemler: Vec<(&'static str, Rc<dyn Fn()>)> }
-struct Gorunen { b: Bildirim, bitis: f64, _c: Canli }
+struct Gorunen { b: Bildirim, bitis: f64, /** fare üstünde dursa da bundan sonra kapanır */ en_gec: f64, ustunde: bool, _c: Canli }
 
 /// Sağ alt köşeye, iş alanının içine açar; eskisinin yerini alır.
 pub fn goster(b: Bildirim) {
     kapat();
     let sure = if b.hata { 12.0 } else if b.eylemler.is_empty() { 2.2 } else { 6.0 };
     let boy = 14.0 * 2.0 + 56.0 + if b.eylemler.is_empty() { 0.0 } else { 44.0 };
-    if let Some(p) = kose(boy, Gorunen { b, bitis: zaman() + sure, _c: Canli::yeni() }) { p.belir(0.0, 12.0, 200) }
+    if let Some(p) = kose(boy, Gorunen { b, bitis: zaman() + sure, en_gec: zaman() + 60.0, ustunde: false, _c: Canli::yeni() }) { p.belir(0.0, 12.0, 200); sure_bekle(p, sure) }
 }
-pub fn kapat() { if let Some(p) = bul_tur::<Gorunen>() { p.kapat() } }
+/// Kapanış çizime bağlı değildir: ekran kapalıyken, kilitliyken ya da çizim aygıtı düşmüşken kare gelmez, süreç açık kalırdı.
+fn sure_bekle(p: Pencere, sn: f64) {
+    sonra((sn * 1000.0) as u32 + 10, move || match p.ile::<Gorunen, _>(|v, _| { let t = zaman(); if v.ustunde { v.bitis = t + 2.5 } v.bitis.min(v.en_gec) - t }) {
+        Some(kalan) if kalan > 0.0 => sure_bekle(p, kalan),
+        Some(_) => { p.kaybol(0.0, 8.0, 140); sonra(180, move || p.kapat()); }
+        None => {}
+    });
+}
+/// Önce gizler (hemen), sonra kapatır (sırası gelince): ardından çekilen ekran görüntüsünde bildirim kalmasın.
+pub fn kapat() { if let Some(p) = bul_tur::<Gorunen>() { p.gizle(); p.kapat() } }
 fn kose<V: Gorunum>(boy: f32, v: V) -> Option<Pencere> {
     let (_, i) = pencere::ekran(HWND::default());
     let p = Pencere::ac(Ayar { yer: Some((i.0, i.1)), ..Ayar::yeni(Tur::Katman, "Win Bar Desktop", EN + 2.0 * PAY, boy + 2.0 * PAY) }, v).ok()?;
@@ -54,10 +63,9 @@ impl Gorunum for Gorunen {
             for (i, (ad, f)) in self.b.eylemler.iter().enumerate() { if c.dugme(a.sutun(i, n, 8.0), None, ad, false).tik { let f = f.clone(); birazdan(move || f()); kapansin = true } }
         }
         // fare üstündeyken bekler
-        let ustunde = e.uzerinde || c.fare().is_some_and(|f| k.icinde(f.x, f.y));
-        if ustunde { self.bitis = self.bitis.max(c.zaman + 2.5) }
-        let kalan = self.bitis - c.zaman;
-        if kapansin { c.p.kapat() } else if kalan <= 0.0 { let p = c.p.clone(); birazdan(move || { p.kaybol(0.0, 8.0, 140); sonra(180, move || p.kapat()); }) } else { c.sonra((kalan * 1000.0) as u32 + 10) }
+        self.ustunde = e.uzerinde || c.fare().is_some_and(|f| k.icinde(f.x, f.y));
+        if self.ustunde { self.bitis = self.bitis.max(c.zaman + 2.5) }
+        if kapansin { c.p.kapat() }
     }
 }
 
@@ -67,6 +75,8 @@ pub fn say(sn: u32, bitince: impl FnOnce(bool) + 'static) {
     kapat();
     let Some(p) = kose(64.0, Sayac { bas: zaman(), sn, bitince: Some(Box::new(bitince)) }) else { return };
     p.goster();
+    let q = p.clone();
+    sonra(sn * 1000 + 50, move || { q.ile::<Sayac, _>(|v, p| v.bitir(p, true)); }); // çizilmese de biter
     // etkinleşmeyen pencere tuş almaz: Esc sayım süresince genel kısayoldur
     if !sinamada() { p.dinle(WM_HOTKEY); unsafe { let _ = RegisterHotKey(Some(p.hwnd()), 1, MOD_NOREPEAT, VK_ESCAPE.0 as u32); } }
 }

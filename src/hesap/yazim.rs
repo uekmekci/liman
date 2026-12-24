@@ -2,12 +2,15 @@
 use super::motor;
 
 fn harf(c: Option<char>) -> bool { c.is_some_and(|c| c.is_alphabetic() && c != 'π') }
-/// 1.234.567 ya da 1.234,5: noktaları kuşkusuz binlik ayırıcı.
-fn binlik(s: &str) -> bool {
-    let (tam, kesir) = s.split_once(',').map_or((s, None), |(a, b)| (a, Some(b)));
-    let l: Vec<&str> = tam.split('.').collect();
+/// 1.234.567 ya da 1.234,5: noktaları kuşkusuz binlik ayırıcı; İngilizce yazımda (1,234.56, 1,234,567) virgülleri. Atılacak ayırıcıyı verir.
+fn binlik(s: &str) -> Option<char> {
     let rakam = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    l.len() > 1 && (l.len() > 2 || kesir.is_some()) && (1..=3).contains(&l[0].len()) && rakam(l[0]) && l[1..].iter().all(|g| g.len() == 3 && rakam(g)) && kesir.is_none_or(rakam)
+    [('.', ','), (',', '.')].into_iter().find(|&(g, o)| {
+        let (tam, kesir) = s.split_once(o).map_or((s, None), |(a, b)| (a, Some(b)));
+        let l: Vec<&str> = tam.split(g).collect();
+        // "1,234." yazılmakta olan bir Türkçe sayı da olabilir: İngilizce yazım ancak kesri de varsa kuşkusuzdur
+        l.len() > 1 && (l.len() > 2 || kesir.is_some()) && (1..=3).contains(&l[0].len()) && rakam(l[0]) && l[1..].iter().all(|x| x.len() == 3 && rakam(x)) && kesir.is_none_or(|k| rakam(k) && (g == '.' || !k.is_empty()))
+    }).map(|x| x.0)
 }
 /// Düzeltilmiş metin ve imlecin yeni yeri.
 pub fn duzelt(s: &str, imlec: usize) -> (String, usize) {
@@ -19,7 +22,7 @@ pub fn duzelt(s: &str, imlec: usize) -> (String, usize) {
         let sonra = |n: usize| kalan.chars().nth(n);
         if c.is_ascii_digit() {
             let son = s[i..].find(|c: char| !c.is_ascii_digit() && c != '.' && c != ',').map_or(s.len(), |k| i + k);
-            if binlik(&s[i..son]) { for (k, c) in s[i..son].char_indices() { if yeni.is_none() && i + k >= imlec { yeni = Some(y.len()) } if c != '.' { y.push(c) } } i = son; continue }
+            if let Some(g) = binlik(&s[i..son]) { for (k, c) in s[i..son].char_indices() { if yeni.is_none() && i + k >= imlec { yeni = Some(y.len()) } if c != g { y.push(if c == '.' { ',' } else { c }) } } i = son; continue }
         }
         i += c.len_utf8();
         match c {
@@ -71,7 +74,10 @@ mod sinama {
     use super::*;
     fn d(s: &str) -> String { duzelt(s, s.len()).0 }
     #[test] fn duzeltme() {
-        for (a, b) in [("2*3-1/4", "2×3−1÷4"), ("2.5", "2,5"), ("1.234,56+1.234.567", "1234,56+1234567"), ("1.250", "1,250"), ("1.25,5", "1,25,5"), ("2×p", "2×π"), ("pi/2", "π÷2"), ("πi", "π"), ("πo", "po"), ("5 km/sa", "5 km/sa"), ("5  &km", "5 km"), ("5 km->", "5 km→"), (" 3", "3"), ("₺1.250,50", "1250,50"), ("5 kp", "5 kp")] { assert_eq!(d(a), b, "{a}") }
+        for (a, b) in [("2*3-1/4", "2×3−1÷4"), ("2.5", "2,5"), ("1.234,56+1.234.567", "1234,56+1234567"), ("1.250", "1,250"), ("1.25,5", "1,25,5"), ("2×p", "2×π"), ("pi/2", "π÷2"), ("πi", "π"), ("πo", "po"), ("5 km/sa", "5 km/sa"), ("5  &km", "5 km"), ("5 km->", "5 km→"), (" 3", "3"), ("₺1.250,50", "1250,50"), ("5 kp", "5 kp"),
+            // İngilizce yazım: virgül binlik, nokta ondalık (yalnız kuşkusuz olduğunda)
+            ("1,234.56", "1234,56"), ("$1,234,567.5+1", "1234567,5+1"), ("1,234,567", "1234567"), ("1,234", "1,234"), ("1,234.", "1,234,"), ("12,34.5", "12,34,5"), ("1,234.5.6", "1,234,5,6")] { assert_eq!(d(a), b, "{a}") }
+        assert_eq!(duzelt("1,234.5+1", 7), ("1234,5+1".into(), 6));
         assert_eq!(duzelt("2*3", 2), ("2×3".into(), 3)); assert_eq!(duzelt("2*3", 0).1, 0); assert_eq!(duzelt("1.234,5+1", 8).0, "1234,5+1"); assert_eq!(duzelt("1.234,5+1", 7).1, 6);
     }
     #[test] fn tuslar() { for (o, t, b) in [("2", "π", "×π"), ("", "π", "π"), ("2+", "(", "("), ("(2)", "3", "×3"), ("2", "3", "3"), ("2", "sin(", "×sin("), ("√", "4", "4"), ("π", "yanıt", "×yanıt")] { assert_eq!(eklenecek(o, t), b) } }
