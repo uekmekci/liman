@@ -3,8 +3,8 @@ use super::*;
 use std::{collections::HashMap, os::windows::ffi::OsStrExt, panic::{AssertUnwindSafe, catch_unwind}, path::PathBuf, sync::{Condvar, Mutex, atomic::{AtomicU64, Ordering::*}, mpsc::{RecvTimeoutError, channel}}, time::{Duration, Instant}};
 use windows::{
     Win32::{
-        Foundation::*, Storage::FileSystem::*,
-        System::{Com::*, Diagnostics::Debug::*, IO::*, Ioctl::*, LibraryLoader::*, RestartManager::*, Threading::*},
+        Foundation::*, Globalization::{LCMAP_UPPERCASE, LCMapStringEx, LOCALE_NAME_INVARIANT}, Storage::FileSystem::*,
+        System::{Com::*, Diagnostics::Debug::*, IO::*, Ioctl::*, LibraryLoader::*, Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState}, RestartManager::*, Threading::*},
         UI::Shell::{SHCNE_UPDATEDIR, SHCNF_PATHW, SHChangeNotify},
     },
     core::*,
@@ -24,8 +24,15 @@ pub fn son_ad(yol: &str) -> &str { let y = yol.trim_end_matches(['\\', '/']); y.
 pub fn ust_klasor(yol: &str) -> &str { let y = yol.trim_end_matches('\\'); match y.rfind('\\') { Some(i) if y[..i].ends_with(':') => &y[..i + 1], Some(i) if !y[..i].starts_with(r"\\") || y[2..i].contains('\\') => &y[..i], _ => "" } }
 /// Adı ikiye böler: gövde ve noktalı uzantı (`.gitignore` bütünüyle gövdedir).
 pub fn govde_uzanti(ad: &str) -> (&str, &str) { match ad.rfind('.') { Some(i) if i > 0 => ad.split_at(i), _ => (ad, "") } }
-/// Büyük / küçük harf gözetmeyen karşılaştırma anahtarı (NTFS gibi: i ile İ ayrı).
-pub fn anahtar(s: &str) -> String { s.to_uppercase() }
+/// Büyük / küçük harf gözetmeyen karşılaştırma anahtarı, dosya sisteminin kurallarıyla: i ile İ, ı ile I, ß ile SS ayrı adlardır.
+/// (`to_uppercase` bunları eşit sayar: aynı klasörde yan yana durabilen iki dosya "aynı ad" görünürdü.)
+pub fn anahtar(s: &str) -> String {
+    if s.is_ascii() { return s.to_ascii_uppercase() }
+    let u: Vec<u16> = s.encode_utf16().collect();
+    let mut t = vec![0u16; u.len()];
+    if unsafe { LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE, &u, Some(&mut t), None, None, Default::default()) } as usize != u.len() { return s.into() }
+    String::from_utf16_lossy(&t)
+}
 pub fn ayni(a: &str, b: &str) -> bool { anahtar(a.trim_end_matches('\\')) == anahtar(b.trim_end_matches('\\')) }
 /// Dosya sistemindeki gerçek yer: bağlantı, `subst` ve eşlenmiş sürücü çözülmüş.
 pub fn gercek(yol: &str) -> Option<String> {
@@ -60,11 +67,12 @@ pub fn ad_kusuru(ad: &str) -> Option<String> {
 }
 /// Uzaktan ya da zip'ten gelen adı Windows'ta oluşturulabilir yapar.
 pub fn ad_temizle(ad: &str) -> String {
-    let mut s: String = ad.chars().map(|c| if (c as u32) < 32 || "\"<>|:*?\\/".contains(c) { '_' } else { c }).collect();
+    // önce 255 birime kes (sunucudan megabaytlık "ad" gelebilir), sonra sonu düzelt: kesilen yer nokta ya da boşlukla bitmesin
+    let mut u = 0;
+    let mut s: String = ad.chars().take_while(|c| { u += c.len_utf16(); u <= 255 }).map(|c| if (c as u32) < 32 || "\"<>|:*?\\/".contains(c) { '_' } else { c }).collect();
     let n = s.trim_end_matches(['.', ' ']).len();
     if n < s.len() { let k = s.len() - n; s.truncate(n); s.push_str(&"_".repeat(k)) }
-    if ad_kusuru(&s).is_some() { s.insert(0, '_') }
-    while s.encode_utf16().count() > 255 { s.pop(); }
+    if ad_kusuru(&s).is_some() { s.insert(0, '_'); if s.encode_utf16().count() > 255 { s.pop(); } }
     s
 }
 
@@ -121,12 +129,13 @@ pub fn iz(yol: &str, sinir: u64, iptal: &Iptal) -> std::result::Result<Iz, u32> 
     let mut t = Iz { adet: 1, boyut: k.oge.boyut, tarih: if k.oge.klasor { 0 } else { k.oge.tarih } };
     let mut y = if k.oge.klasor && !k.baglanti { vec![k.oge.yol] } else { vec![] };
     while let Some(d) = y.pop() {
-        listele(&d, &mut |k| {
+        let r = listele(&d, &mut |k| {
             if k.oge.ad.to_ascii_lowercase().contains(".wbd-parca") { return true } // kendi yarım dosyamız: yazılırken ya da antivirüs tutarken görünebilir
             t.adet += 1; t.boyut += k.oge.boyut;
             if !k.oge.klasor { t.tarih = t.tarih.max(k.oge.tarih) } else if !k.baglanti { y.push(k.oge.yol) }
             !iptal.edildi() && t.boyut <= sinir
-        })?;
+        }); // okunamayan alt klasör atlanır: tek bir "izin yok" bütün ağacı 0 bayt göstermesin (kutuya sığar sanılmasın)
+        if let (Err(e), true) = (r, t.adet == 1) { return Err(e) }
         if iptal.edildi() { return Err(ERROR_CANCELLED.0) }
         if t.boyut > sinir { break }
     }
@@ -239,6 +248,8 @@ pub fn yurut_ile(deneme: Deneme, b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send 
         let r = std::thread::Builder::new().name("dosya işi".into()).spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             let _ = SetThreadErrorMode(SEM_FAILCRITICALERRORS, None); // boş kart okuyucu soru penceresi açmasın
+            dongu::arka_oncelik();
+            if !sinamada() { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED); } // uzun kopyanın ortasında bilgisayar uyumasın; iş parçacığı bitince kendiliğinden kalkar
             j.kaydol();
             let s = catch_unwind(AssertUnwindSafe(|| f(&j))).unwrap_or_else(|_| olmadi("Beklenmeyen bir hata oldu; ayrıntısı hata.txt dosyasında"));
             CoUninitialize();
@@ -261,7 +272,8 @@ pub fn yurut_ile(deneme: Deneme, b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send 
             }
         }
     };
-    if std::thread::Builder::new().name("iş bekçisi".into()).stack_size(1 << 18).spawn(bekci).is_err() { b2(IsDurum::Bitti(olmadi(hata_metni(8)))) }
+    // iş parçacığı açmak yüklü bilgisayarda 100 ms'yi aşabiliyor: çağıran (arayüz) değil, işçi açar
+    is(move || if std::thread::Builder::new().name("iş bekçisi".into()).stack_size(1 << 18).spawn(bekci).is_err() { b2(IsDurum::Bitti(olmadi(hata_metni(8)))) });
     iptal
 }
 

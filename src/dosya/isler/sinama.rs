@@ -165,3 +165,42 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     assert!(s.tamam); assert_eq!(agac(&birlestir(&k, "k")), agac(&format!(r"{k}\h\k"))); eprintln!("1000 küçük dosya: {ms} ms");
     assert_eq!(kopya::kalici_sil(&Is::default(), &[k]).0, 1);
 }
+/// Kimlik karşılaştırması dosya sisteminin kurallarıyla: ı / I, i / İ, ß / SS ayrı adlardır ve birbirinin yerine geçmez.
+#[test] fn harf_kurallari() {
+    let _t = tek();
+    for (a, b, ayni_ad) in [("ı", "I", false), ("i", "İ", false), ("ß", "SS", false), ("ǆ", "ǅ", false), ("ſ", "S", false), ("i", "I", true), ("ş", "Ş", true), ("ǆ", "Ǆ", true), ("çğö", "ÇĞÖ", true), ("", "", true)] { assert_eq!(anahtar(a) == anahtar(b), ayni_ad, "{a} {b}"); assert_eq!(ayni(&format!(r"C:\{a}"), &format!(r"C:\{b}\")), ayni_ad) }
+    let k = alan("harf"); yaz(&format!(r"{k}\1\ısı.txt"), "noktasız"); yaz(&format!(r"{k}\2\ISI.txt"), "büyük"); yaz(&format!(r"{k}\h\isi.txt"), "noktalı"); let h = birlestir(&k, "h");
+    // "ısı" ayrı dosyadır: soru sorulmaz, "isi"nin üzerine yazılmaz. "ISI" ise "isi" ile aynı addır: sorulur
+    let (s, _) = bekle(|b| kopyala(vec![format!(r"{k}\1\ısı.txt")], h.clone(), false, b)); assert!(s.tamam, "{s:?}"); assert!(sorular().is_empty());
+    let a = agac(&h); assert_eq!(a.len(), 2, "{:?}", a.keys()); assert_eq!(a.get("ısı.txt"), Some(&Some("noktasız".as_bytes().to_vec()))); assert_eq!(a.get("isi.txt"), Some(&Some("noktalı".as_bytes().to_vec())));
+    yanitla(vec![(CakismaYanit::Atla, false)]); let (s, _) = bekle(|b| kopyala(vec![format!(r"{k}\2\ISI.txt")], h.clone(), false, b)); assert_eq!(s.ileti, "Hiçbir öğe kopyalanmadı"); assert_eq!(sorular().len(), 1); assert_eq!(agac(&h), a);
+    // toplu adlandırma: "ı" ile "I" iki ayrı ad
+    for a in ["x", "y"] { yaz(&birlestir(&k, a), a) }
+    let (s, _) = bekle(|b| toplu_adlandir(vec![(birlestir(&k, "x"), "ı".into()), (birlestir(&k, "y"), "I".into())], b)); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&k, "ı")), b"x"); assert_eq!(oku(&birlestir(&k, "I")), b"y");
+    // kutuya giden iki dosya geri alınınca kendi adına döner
+    let (s, _) = bekle(|b| sil(y(&k, &["ı", "I"]), false, b)); assert!(s.tamam, "{s:?}"); let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&k, "ı")), b"x"); assert_eq!(oku(&birlestir(&k, "I")), b"y");
+    assert_eq!(ad_temizle(&format!("{}.. ", "ç".repeat(300))).encode_utf16().count(), 255); assert_eq!(ad_temizle(&format!("{}. ç", "a".repeat(253))), format!("{}__", "a".repeat(253))); let b0 = Instant::now(); assert_eq!(ad_temizle(&"x".repeat(4 << 20)).len(), 255); assert!(b0.elapsed() < Duration::from_millis(500), "megabaytlık ad takılmaz");
+}
+/// Kutuya sığmayan öğe: kabuk gizli bir soru penceresinde sonsuza dek beklerdi. İş biter, hiçbir şey kalıcı silinmez, neden söylenir.
+#[test] fn kutuya_sigmayan() {
+    use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::FSCTL_SET_SPARSE}}; use std::os::windows::io::AsRawHandle;
+    let _t = tek(); sinama_baslat();
+    let k = alan("sigmayan"); let dev = birlestir(&k, "dev.bin"); let kucuk = birlestir(&k, "küçük.txt"); yaz(&kucuk, "x");
+    // seyrek dosya: diskte yer tutmaz, boyu diskin tamamından büyük
+    let f = std::fs::File::create(uzun(&dev)).unwrap(); let (mut n, mut top) = (0u32, 0u64);
+    if unsafe { DeviceIoControl(HANDLE(f.as_raw_handle()), FSCTL_SET_SPARSE, None, 0, None, 0, Some(&mut n), None) }.is_err() { return } // NTFS değil
+    unsafe { GetDiskFreeSpaceExW(&windows::core::HSTRING::from(birim_koku(&k)), None, Some(&mut top), None).unwrap() }; f.set_len(top + (1 << 30)).unwrap(); drop(f);
+    let (s, _) = bekle(|b| sil(vec![kucuk.clone(), dev.clone()], false, b)); assert!(!s.tamam && s.ileti.contains("sığmıyor") && s.ileti.contains("Shift+Del"), "{s:?}"); assert!(var(&dev) && var(&kucuk));
+    // ön denetim atlansa bile (boy yanlış hesaplandı, dosya bu arada büyüdü): kabuğun gizli sorusu kapatılır
+    let b0 = Instant::now(); let (d2, k2) = (dev.clone(), kucuk.clone());
+    let (s, _) = bekle(move |b| yurut(b, move |i| { let (a, h) = kutu::at(i, &[k2, d2]); Sonuc { tamam: h.is_empty(), ileti: h.join("|"), yeni: a.into_iter().map(|k| k.yol).collect() } }));
+    assert!(b0.elapsed() < Duration::from_secs(20), "iş takıldı"); assert!(s.ileti.contains("sığmıyor"), "{s:?}"); assert!(var(&dev), "kalıcı silinmedi"); assert!(s.yeni.iter().all(|y| !var(y)) && (var(&kucuk) || s.yeni == [kucuk.clone()]), "{s:?}");
+    std::fs::remove_file(uzun(&dev)).unwrap();
+    // okunamayan alt klasör toplamı sıfırlamaz: geri kalanı sayılır (kutu denetimi ve "klasör boyutu" buna dayanır)
+    yaz(&format!(r"{k}\ağaç\a.bin"), vec![1u8; 5000]); yaz(&format!(r"{k}\ağaç\kilitli\b.bin"), vec![1u8; 700]); yaz(&format!(r"{k}\ağaç\alt\c.bin"), vec![1u8; 30]);
+    let kilit_ = std::fs::OpenOptions::new().read(true).share_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(uzun(&format!(r"{k}\ağaç\kilitli"))).unwrap();
+    assert!(listele(&format!(r"{k}\ağaç\kilitli"), &mut |_| true).is_err(), "sınamanın varsayımı: klasör okunamıyor");
+    let z = iz(&birlestir(&k, "ağaç"), u64::MAX, &Iptal::default()).unwrap(); assert_eq!((z.adet, z.boyut), (5, 5030));
+    let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); toplam_boyut(vec![birlestir(&k, "ağaç"), kucuk.clone()], Iptal::default(), move |b| *kilit(&t2) = Some(b)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); assert_eq!(*kilit(&t), Some(5031));
+    drop(kilit_); assert!(iz(&format!(r"{k}\yok"), u64::MAX, &Iptal::default()).is_err());
+}

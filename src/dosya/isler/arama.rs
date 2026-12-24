@@ -107,7 +107,7 @@ pub fn ara(kok: String, a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sy
         let iplik = if a.icerik { d.iplik } else { d.iplik.max(2) };
         let o = Arc::new(Ortak { desen: Desen::yeni(&a.metin), a, iptal, kuyruk: Mutex::new((VecDeque::from([Gorev::Klasor(kok.clone())]), 0)), zil: Condvar::new(), bulunan: Default::default(), sayi: 0.into(), kok_hatasi: Default::default() });
         let bosalt = || { let l = std::mem::take(&mut *kilit(&o.bulunan)); if !l.is_empty() { ver(Parca::Ogeler(l)) } };
-        let isciler: Vec<_> = (0..iplik).filter_map(|_| { let (o, k) = (o.clone(), kok.clone()); std::thread::Builder::new().name("arama".into()).spawn(move || o.calis(&k)).ok() }).collect();
+        let isciler: Vec<_> = (0..iplik).filter_map(|_| { let (o, k) = (o.clone(), kok.clone()); std::thread::Builder::new().name("arama".into()).spawn(move || { dongu::arka_oncelik(); o.calis(&k) }).ok() }).collect();
         if isciler.is_empty() { return ver(Parca::Hata(hata_metni(8))) }
         let bas = Instant::now();
         while !isciler.iter().all(|h| h.is_finished()) {
@@ -121,7 +121,8 @@ pub fn ara(kok: String, a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sy
         if o.sayi.load(Relaxed) >= EN_COK { return ver(Parca::Hata("Çok fazla sonuç var; ilk 20.000'i gösteriliyor. Aramayı daralt".into())) }
         ver(Parca::Bitti)
     };
-    if std::thread::Builder::new().name("arama yöneticisi".into()).stack_size(1 << 18).spawn(yonet).is_err() { v2(Parca::Hata(hata_metni(8))) }
+    // iş parçacığını arayüz açmaz (yüklü bilgisayarda 100 ms'yi aşabiliyor): işçi açar
+    is(move || if std::thread::Builder::new().name("arama yöneticisi".into()).stack_size(1 << 18).spawn(yonet).is_err() { v2(Parca::Hata(hata_metni(8))) });
 }
 
 #[cfg(test)]

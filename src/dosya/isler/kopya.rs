@@ -20,7 +20,8 @@ pub fn soran(f: CakismaSor) { *kilit(&SORAN) = Some(f) }
 /// Arayüze sorar ve yanıtı bekler. Aynı anda tek soru; soran yoksa öğe atlanır.
 pub fn sor(i: &Is, kaynak: Oge, hedef: Oge, kalan: usize) -> (CakismaYanit, bool) {
     static TEK: Mutex<()> = Mutex::new(());
-    let _t = kilit(&TEK);
+    // başka işin sorusu yanıtlanana dek bekler; iptal bu beklemeyi de keser
+    let _t = loop { match TEK.try_lock() { Ok(t) => break t, Err(std::sync::TryLockError::Poisoned(z)) => break z.into_inner(), _ if i.dur() => return (CakismaYanit::Vazgec, true), _ => std::thread::sleep(Duration::from_millis(50)) } };
     let Some(f) = kilit(&SORAN).clone() else { return (CakismaYanit::Atla, true) };
     let (g, a) = channel();
     ui(move || f(Cakisma { kaynak, hedef, kalan }, Box::new(move |y, h| { let _ = g.send((y, h)); })));

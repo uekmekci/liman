@@ -3,8 +3,8 @@
 //! Windows'un motoru sığmayan öğeyi sessizce KALICI siler: önce kutunun yeri ve büyüklüğü denetlenir (`engel`), sonra her öğenin
 //! gerçekten kutuya gideceği motorun kendisinden doğrulanır (`PreDeleteItem`), gitmeyecekse iş durdurulur.
 use super::{ortak::*, *};
-use std::{collections::HashMap, sync::Mutex, time::Duration};
-use windows::{Win32::{Foundation::*, Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser}, Storage::FileSystem::*, System::{Com::*, Registry::*, Threading::*}, UI::{Shell::*, WindowsAndMessaging::GetShellWindow}}, core::*};
+use std::{collections::HashMap, sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::Duration};
+use windows::{Win32::{Foundation::*, Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser}, Storage::FileSystem::*, System::{Com::*, Registry::*, Threading::*}, UI::{Shell::*, WindowsAndMessaging::{EnumThreadWindows, GetClassNameW, GetShellWindow, PostMessageW, WM_CLOSE}}}, core::*};
 
 /// Kutudaki öğe: özgün yolu ve (biliniyorsa) kutudaki `$R…` yolu.
 #[derive(Clone, Debug, PartialEq)]
@@ -58,7 +58,8 @@ impl IFileOperationProgressSink_Impl for Izleyici_Impl {
     fn PostDeleteItem(&self, _: u32, o: Ref<IShellItem>, h: HRESULT, yeni: Ref<IShellItem>) -> Result<()> {
         let mut s = kilit(&self.o);
         let yol = yolu(o).unwrap_or_default();
-        if h.is_ok() { s.atilan.push(Kutuda { yol: yol.clone(), yer: yolu(yeni) }) } else { s.hatalar.push((yol.clone(), hr(h))) }
+        // kutuya giden öğenin yeni yeri gelir; gelmediyse kabuk onu kalıcı silmiştir: "kutuya taşındı" denmez
+        match (h.is_ok(), yolu(yeni)) { (true, Some(r)) => s.atilan.push(Kutuda { yol: yol.clone(), yer: Some(r) }), (true, None) => s.hatalar.push((yol.clone(), KALICI)), _ => s.hatalar.push((yol.clone(), hr(h))) }
         *kilit(&self.durum) = Ilerleme { ne: "Siliniyor".into(), oran: s.atilan.len() as f32 / self.toplam as f32, ayrinti: son_ad(&yol).into() };
         Ok(())
     }
@@ -78,6 +79,18 @@ impl IFileOperationProgressSink_Impl for Izleyici_Impl {
     fn ResumeTimer(&self) -> Result<()> { Ok(()) }
 }
 
+/// Kendi kodumuz: kabuk öğeyi kutuya koymadan sildi.
+const KALICI: u32 = 0xE000_0002;
+/// Kabuk, kutuya sığmayan öğe için "kalıcı silinsin mi?" penceresini GİZLİ açar (FOF_NO_UI) ve yanıtını sonsuza dek bekler: iş hiç bitmez.
+/// İş sürerken o iş parçacığının iletişim pencereleri kapatılır (= hayır): hiçbir şey silinmez, öğeler hata olarak döner.
+unsafe extern "system" fn soruyu_kapat(h: HWND, kapandi: LPARAM) -> BOOL {
+    unsafe {
+        let mut c = [0u16; 16];
+        let n = GetClassNameW(h, &mut c) as usize;
+        if c[..n] == [35, 51, 50, 55, 55, 48] { let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)); (*(kapandi.0 as *const AtomicBool)).store(true, Relaxed) } // "#32770"
+    }
+    true.into()
+}
 /// Kutuya atar. Önce `engel` sorulmuş olmalı. Tek iş parçacıklı COM ister (`yurut` böyledir).
 pub fn at(i: &Is, yollar: &[String]) -> (Vec<Kutuda>, Vec<String>) {
     #[cfg(test)] assert!(yollar.iter().all(|y| y.contains(r"\target\sinama\")), "sınama kendi alanının dışında silemez");
@@ -87,6 +100,9 @@ pub fn at(i: &Is, yollar: &[String]) -> (Vec<Kutuda>, Vec<String>) {
     if !kabuk() { return (vec![], vec!["Windows kabuğu çalışmıyor; geri dönüşüm kutusu şimdi kullanılamıyor".into()]) }
     let o = Arc::new(Mutex::new(Olanlar::default()));
     let mut hatalar = Vec::new();
+    let (bitti, kapandi, bu) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), unsafe { GetCurrentThreadId() });
+    let (b2, k2) = (bitti.clone(), kapandi.clone());
+    let _ = std::thread::Builder::new().name("kutu bekçisi".into()).stack_size(1 << 16).spawn(move || while !b2.load(Relaxed) { std::thread::sleep(Duration::from_millis(150)); if !b2.load(Relaxed) { unsafe { let _ = EnumThreadWindows(bu, Some(soruyu_kapat), LPARAM(Arc::as_ptr(&k2) as isize)); } } });
     let mut calis = || -> Result<()> { unsafe {
         let f: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
         f.SetOperationFlags(FOF_ALLOWUNDO | FOF_NO_UI | FOF_NO_CONNECTED_ELEMENTS | FOF_WANTNUKEWARNING | FOFX_RECYCLEONDELETE)?;
@@ -98,11 +114,13 @@ pub fn at(i: &Is, yollar: &[String]) -> (Vec<Kutuda>, Vec<String>) {
         f.PerformOperations()
     } };
     let r = calis();
+    bitti.store(true, Relaxed);
     let s = std::mem::take(&mut *kilit(&o));
     // kabuk yolu kendi yazımıyla döndürür; geri alma bizim yolumuzla eşleşsin
     let atilan: Vec<Kutuda> = s.atilan.into_iter().map(|k| match yollar.iter().find(|y| ayni(y, &k.yol)) { Some(y) => Kutuda { yol: y.clone(), ..k }, None => k }).collect();
-    let bizim = |k: u32| if k == 0x80004004 || k == 0x80270000 { "geri dönüşüm kutusuna alınamadı".to_string() } else { hata_metni(k) };
+    let bizim = |k: u32| if k == KALICI { "geri dönüşüm kutusuna alınamadı, kalıcı olarak silindi".to_string() } else if k == 0x80004004 || k == 0x80270000 { "geri dönüşüm kutusuna alınamadı".to_string() } else { hata_metni(k) };
     if !i.dur() {
+        if kapandi.load(Relaxed) { hatalar.push("Seçilenler geri dönüşüm kutusuna sığmıyor".into()) }
         hatalar.extend(s.hatalar.into_iter().map(|(y, k)| if matches!(k, 32 | 0x80270024 | 0x80270027) { hata_satiri(&y, 32) } else { format!("{}: {}", son_ad(&y), bizim(k)) }));
         if let (Err(e), true) = (r, atilan.len() < yollar.len() && hatalar.is_empty()) { hatalar.push(bas(bizim(kod(&e)))) }
         if hatalar.is_empty() && let Some(y) = yollar.iter().find(|y| !atilan.iter().any(|k| k.yol == **y) && var(y)) { hatalar.push(format!("{}: geri dönüşüm kutusuna alınamadı", son_ad(y))) }
