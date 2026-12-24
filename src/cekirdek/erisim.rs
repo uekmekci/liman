@@ -1,6 +1,7 @@
 //! Ekran okuyucu desteği (UI Automation): her pencerenin adlandırılmış öğeleri düz bir liste olarak görünür; okunur, odaklanır, tıklanır.
 //! Çağrılar arayüz iş parçacığına ileti olarak gelir (UseComThreading); her yanıt o anki kareden okunur, durum tutulmaz.
 use super::{dongu::birazdan, girdi::Rol, pencere::{Pencere, bul}, tur::Kutu};
+use std::sync::atomic::Ordering::Relaxed;
 use windows::{
     Win32::{Foundation::*, Graphics::Gdi::ClientToScreen, System::{Com::SAFEARRAY, Ole::{SafeArrayCreateVector, SafeArrayPutElement}, Variant::*}, UI::Accessibility::*},
     core::*,
@@ -86,13 +87,17 @@ impl IToggleProvider_Impl for Dugum_Impl {
     fn ToggleState(&self) -> Result<ToggleState> { Ok(if self.oge()?.acik == Some(true) { ToggleState_On } else { ToggleState_Off }) }
 }
 
+/// Bir ekran okuyucu (ya da sınama aracı) öğelerimizi en az bir kez sordu mu? Sormadıysa duyuru da bırakma da boşunadır ve UIA kitaplığını
+/// arayüzde yükletir: ARM'da ilk pencerenin kapanışı 2,7 sn sürdü.
+static SORULDU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn dinleyen_var() -> bool { !super::sinamada() && SORULDU.load(Relaxed) && unsafe { UiaClientsAreListening() }.as_bool() }
 /// WM_GETOBJECT yanıtı.
-pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) } }
+pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT { SORULDU.store(true, Relaxed); unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) } }
 /// Klavye odağı değişti: ekran okuyucu yeni öğeyi okusun.
-pub(super) fn odak_degisti(p: &Pencere) { if !super::sinamada() && unsafe { UiaClientsAreListening() }.as_bool() { if let Some(k) = p.girdi(|g| g.odak()).filter(|k| *k != 0) { unsafe { let _ = UiaRaiseAutomationEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), UIA_AutomationFocusChangedEventId); } } } }
+pub(super) fn odak_degisti(p: &Pencere) { if dinleyen_var() { if let Some(k) = p.girdi(|g| g.odak()).filter(|k| *k != 0) { unsafe { let _ = UiaRaiseAutomationEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), UIA_AutomationFocusChangedEventId); } } } }
 /// Odaktaki öğe klavyeyle değişti (anahtar, kaydırıcı, seçenek): yeni değeri adında, ekran okuyucu yeniden okusun.
 pub(super) fn deger_degisti(p: &Pencere) {
-    if super::sinamada() || !unsafe { UiaClientsAreListening() }.as_bool() { return }
+    if !dinleyen_var() { return }
     let k = p.girdi(|g| g.odak()).unwrap_or(0);
     if let Some(o) = ogeler(p.no()).into_iter().find(|o| o.kimlik == k) {
         let (ne, deger) = o.acik.map_or_else(|| (UIA_NamePropertyId, VARIANT::from(o.ad.as_str())), |a| (UIA_ToggleToggleStatePropertyId, VARIANT::from(a as i32)));
@@ -100,11 +105,16 @@ pub(super) fn deger_degisti(p: &Pencere) {
     }
 }
 /// Pencere yok edilmeden: UIA'nın tuttuğu başvurular bırakılır.
-pub(super) fn birak(h: HWND) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
+pub(super) fn birak(h: HWND) { if SORULDU.load(Relaxed) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } } }
 
 #[cfg(test)]
 mod sinama {
     use super::*;
+    /// Kimse sormadıysa kapanan pencere UIA kitaplığını yüklemez: ilk yükleme arayüzü ARM'da 2,7 sn durdurdu.
+    #[test] fn sorulmadan_kitaplik_yuklenmez() {
+        let yuklu = || unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(w!("uiautomationcore.dll")) }.is_ok();
+        let once = yuklu(); birak(HWND::default()); assert_eq!(yuklu(), once);
+    }
     use crate::cekirdek::{Ciz, Gorunum, yz, sahne::Sahne, sinama_baslat};
     struct S(u32);
     impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let mut a = c.alan.ic(8.0); if c.dugme(a.ust(30.0), None, "Kaydet", true).tik { self.0 += 1 } let mut b = true; c.anahtar(a.ust(30.0), "Wi-Fi", &mut b); c.kaydirici(a.ust(20.0), "Ses", &mut 0.4); c.secim(a.ust(20.0), "Yer", &["Alt", "Üst"], &mut 1); c.metin_kutusu_ayrinti(9, a.ust(20.0), &mut "gizli şifre".to_string(), "Parola", yz(13.0), true); } }
