@@ -35,7 +35,7 @@ struct Ileti { yazi: String, hata: bool, /** ilk çizildiği an */ an: Option<f6
 
 pub struct BaslaticiIcerik {
     dis: Rc<dyn Dis>, p: Option<Pencere>,
-    katalog: Katalog, geldi: bool, /** ilk okuma başarısız oldu (konak yeniden dener) */ okunamadi: bool, kuruldu: f64, /** kaçıncı açılış */ acilis: u64,
+    katalog: Katalog, geldi: bool, /** ilk okuma başarısız oldu (konak yeniden dener) */ okunamadi: bool, kuruldu: f64, /** kaçıncı açılış */ acilis: u64, /** dosya adları bu açılışta tazelendi */ adlar: u64,
     simgeler: HashMap<String, Resim>, istenen: HashSet<String>,
     sabit: Vec<Uyg>, gruplar: Vec<Grup>, /** gruplar.txt yok: liste gelince hazır gruplar kurulur */ grupsuz: bool,
     kullanim: Kullanim, son: Vec<Dosya>,
@@ -65,7 +65,7 @@ fn web_adresi(s: &str) -> Option<String> {
 impl BaslaticiIcerik {
     fn yeni(dis: Rc<dyn Dis>) -> BaslaticiIcerik {
         BaslaticiIcerik {
-            dis, p: None, katalog: Katalog::kur(&[]), geldi: false, okunamadi: false, kuruldu: zaman(), acilis: 0, simgeler: HashMap::new(), istenen: HashSet::new(), sabit: vec![], gruplar: vec![], grupsuz: false, kullanim: Kullanim::default(), son: vec![],
+            dis, p: None, katalog: Katalog::kur(&[]), geldi: false, okunamadi: false, kuruldu: zaman(), acilis: 0, adlar: 0, simgeler: HashMap::new(), istenen: HashSet::new(), sabit: vec![], gruplar: vec![], grupsuz: false, kullanim: Kullanim::default(), son: vec![],
             sorgu: String::new(), dosya: vec![], ara_no: 0, araniyor: None, dizin_yok: false, sayfa: Sayfa::Ev, adlama: None, secili: None, duyur: false, tasinan: None,
             yer: vec![], baslik: vec![], harf: vec![], boy: 0.0, kirli: true, yer_en: 0.0, liste: (Kutu::default(), 0.0), harf_istek: None, ileti: None, bekleyen: None, #[cfg(test)] sinir: None,
         }
@@ -154,6 +154,11 @@ impl BaslaticiIcerik {
         self.dosya.retain(|d| s.bul(&esle::Ad::yeni(&d.ad)).is_some());
         let no = sayfa_no(&self.sayfa, true);
         if let Some(p) = &self.p { p.girdi(|g| g.kaydir_kur(no, 0.0)); }
+        // klasörler her açılışta değil, ilk harfte okunur: uygulama açıp geçene diski taratma
+        if s.boy() > 0 && std::mem::replace(&mut self.adlar, self.acilis) != self.acilis && let Some(p) = &self.p {
+            let p = p.posta::<P>();
+            self.dis.adlari_tazele(Box::new(move || p.gonder(|v, _| if v.i.sorgu.trim().chars().count() >= 2 { v.i.dis.adlarda_ara(v.i.sorgu.trim(), v.i.yanitla()) })));
+        }
         if s.boy() < 2 { self.dosya.clear(); dizin::vazgec(); return }
         self.araniyor = Some(zaman());
         self.dis.dosya_ara(self.sorgu.trim(), self.yanitla());
@@ -360,8 +365,7 @@ impl Icerik for BaslaticiIcerik {
         self.simge_iste();
         let s = p.posta::<P>();
         self.dis.son_dosyalar(Box::new(move |l| s.gonder(move |v, _| if v.i.son != l { v.i.son = l; if v.i.sorgu.is_empty() { v.i.kirli = true; v.i.secili = None } })));
-        let s = p.posta::<P>();
-        self.dis.tazele(Box::new(move || s.gonder(|v, _| if v.i.sorgu.trim().chars().count() >= 2 { v.i.dis.adlarda_ara(v.i.sorgu.trim(), v.i.yanitla()) })));
+        self.dis.tazele();
     }
     fn kapandi(&mut self, p: &Pencere) {
         self.ara_no += 1; dizin::vazgec(); self.tasima_iptal();

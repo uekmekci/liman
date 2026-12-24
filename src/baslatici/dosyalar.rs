@@ -71,6 +71,8 @@ pub fn tazele(bitince: impl Fn() + Send + Sync + 'static) {
         }
     })
 }
+/// Listelerden biri daha hiç okunmadı: "bulunamadı" demek için erken.
+pub fn ilk_tarama() -> bool { let k = kilit(&KOKLER); k.is_empty() || k.iter().any(|k| k.an.is_none()) }
 /// Ad listelerini bırakır (taranmakta olan hariç); bir sonraki `tazele` yeniden okur.
 pub fn bosalt() { for k in kilit(&KOKLER).iter_mut().filter(|k| !k.taraniyor) { (k.l, k.an) = (Arc::default(), None) } }
 fn bilinen(k: &GUID) -> Option<PathBuf> { unsafe { let p = SHGetKnownFolderPath(k, KF_FLAG_DONT_VERIFY, None).ok()?; let y = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); y.filter(|y| !y.is_empty()).map(PathBuf::from) } }

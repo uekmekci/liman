@@ -28,7 +28,8 @@ impl Dis for Sahte {
         self.simge.borrow_mut().entry(e.clone()).or_insert_with(|| simge_cikar::cikar(&e, 96, false)).clone()
     }
     fn simge(&self, _: &str, _: Box<dyn FnOnce(Option<Resim>) + Send>) {}
-    fn tazele(&self, _: Box<dyn Fn() + Send + Sync>) {}
+    fn tazele(&self) {}
+    fn adlari_tazele(&self, _: Box<dyn Fn() + Send + Sync>) { self.l.borrow_mut().push("adlar".into()) }
     fn son_dosyalar(&self, f: Box<dyn FnOnce(Vec<Dosya>) + Send>) { let s = gok::unix(); let l = if self.dolu { [(3, 1200), (0, 9000), (6, 90_000), (2, 900_000)].iter().map(|(i, once)| Dosya::yeni(DOSYALAR[*i].0, false, s - once)).collect() } else { vec![] }; ui(move || f(l)) }
     fn dosya_ara(&self, yazi: &str, f: Yaniti) {
         self.l.borrow_mut().push(format!("ara {yazi}"));
@@ -241,6 +242,14 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     panel::kapat::<BaslaticiIcerik>(&b.s.p); b.s.durul(); b.s.zaman_ileri(121_000.0);
     let kalan = say(); assert!(kalan <= ilk && kalan >= 8, "{kalan} {ilk}"); assert!(b.v(|v| v.simgeler.contains_key(PAINT) && v.istenen.len() == kalan));
     ac_yine(); assert!(b.s.var("Paint")); gez(); assert_eq!(say(), hepsi);
+}
+/// Dosya adları her açılışta değil, o açılışın ilk harfinde bir kez taranır: açıp geçmek diski yormaz.
+#[test] fn ad_taramasi_ilk_harfte() {
+    let b = ac(Kur::default());
+    let say = || b.gun().iter().filter(|x| *x == "adlar").count();
+    assert_eq!(say(), 0, "yazılmadan tarandı"); b.yaz("no"); b.yaz("t"); assert_eq!(say(), 1);
+    b.s.tikla("Aramayı temizle"); b.yaz("s"); assert_eq!(say(), 0);
+    panel::hemen_kapat::<BaslaticiIcerik>(&b.s.p); panel::ac::<BaslaticiIcerik>(&b.s.p, b.yer, 33.0, 0.0); b.s.durul(); assert_eq!(say(), 0); b.yaz("s"); assert_eq!(say(), 1);
 }
 #[test] fn web() {
     for (s, y) in [("ornek.com", Some("https://ornek.com")), ("https://a.b/c d", None), ("http://yerel.lan/x", Some("http://yerel.lan/x")), ("www.meb.gov.tr", Some("https://www.meb.gov.tr")), ("localhost:3000/a", Some("http://localhost:3000/a")), ("rapor.docx", None), ("3.5", None), ("a..com", None), ("com", None), ("file:///c:/x", None)] { assert_eq!(web_adresi(s).as_deref(), y, "{s}") }
