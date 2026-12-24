@@ -98,7 +98,7 @@ pub(super) enum Komut {
 
 struct YaziKayit { l: IDWriteTextLayout, w: f32, h: f32, kare: u64 }
 #[derive(Default)]
-struct Onbellek { kare: u64, yazi: HashMap<u64, YaziKayit>, uc_nokta: HashMap<u64, IDWriteInlineObject>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, kucuk_kare: u64, kucuk_adet: u32 }
+struct Onbellek { kare: u64, yazi: HashMap<u64, YaziKayit>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, kucuk_kare: u64, kucuk_adet: u32 }
 thread_local! { static ONBELLEK: RefCell<Onbellek> = Default::default(); }
 
 /// Her kare başında: uzun süredir kullanılmayan yazı düzenlerini ve küçültülmüş resimleri bırak.
@@ -133,11 +133,11 @@ fn yazi_duzeni(m: &str, s: &Yz, w: f32, h: f32) -> Option<(IDWriteTextLayout, f3
             let uz = DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 };
             if s.aralik != 0.0 { if let Ok(l1) = l.cast::<IDWriteTextLayout1>() { let _ = l1.SetCharacterSpacing(0.0, s.aralik, 0.0, uz); } }
             if s.esit { if let Ok(t) = f.dw.CreateTypography() { let _ = t.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 }); let _ = l.SetTypography(&t, uz); } }
-            let ua = (s.aile as u64) << 48 | (s.kalinlik as u64) << 32 | s.boyut.to_bits() as u64;
-            let isaret = match o.uc_nokta.get(&ua) { Some(i) => Some(i.clone()), None => { let i = f.dw.CreateEllipsisTrimmingSign(&b).ok(); if let Some(i) = &i { o.uc_nokta.insert(ua, i.clone()); } i } };
-            if let Some(i) = isaret { let _ = l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &i); }
             let mut mt = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut mt);
+            // "…" yalnız sığmayan yazıya ve her düzene kendi işareti: düzen çiziciye geçer, Microsoft yazı nesnelerinin iki iş parçacığından
+            // birden kullanılabileceğini söylemiyor ("may not be thread-safe"); paylaşılan işareti arayüz ölçerken çizici çiziyor olurdu
+            if mt.widthIncludingTrailingWhitespace > w || mt.height > h { if let Ok(i) = f.dw.CreateEllipsisTrimmingSign(&l) { let _ = l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &i); let _ = l.GetMetrics(&mut mt); } }
             let k = YaziKayit { l: l.clone(), w: mt.widthIncludingTrailingWhitespace, h: mt.height, kare };
             let c = (l, k.w, k.h);
             o.yazi.insert(anahtar, k);
@@ -392,4 +392,20 @@ impl<'a> Ciz<'a> {
 /// a sonra b.
 pub(super) fn carp(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 { m11: a.m11 * b.m11 + a.m12 * b.m21, m12: a.m11 * b.m12 + a.m12 * b.m22, m21: a.m21 * b.m11 + a.m22 * b.m21, m22: a.m21 * b.m12 + a.m22 * b.m22, m31: a.m31 * b.m11 + a.m32 * b.m21 + b.m31, m32: a.m31 * b.m12 + a.m32 * b.m22 + b.m32 }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    #[test] fn sigmayan_yazi_kesilir() {
+        let (m, s) = ("Çok uzun bir dosya adı, sığmayacak kadar.txt", yz(13.0));
+        let tam = olc(m, s).0;
+        let (_, w, _) = yazi_duzeni(m, &s, 80.0, 20.0).unwrap();
+        assert!(w <= 80.0 && w > 40.0 && tam > 200.0, "kesilmiş genişlik {w}, tamı {tam}");
+        let (_, w, _) = yazi_duzeni("Kısa", &s, 80.0, 20.0).unwrap();
+        assert_eq!(w.ceil(), olc("Kısa", s).0, "sığan yazı değişmez");
+        // sarılan yazı kutunun boyunu aşarsa son satırda kesilir
+        let (_, _, h) = yazi_duzeni(&m.repeat(6), &Yz { dikey: Hiza::Bas, ..s.sar(16.0) }, 120.0, 40.0).unwrap();
+        assert!(h <= 48.0, "{h}");
+    }
 }

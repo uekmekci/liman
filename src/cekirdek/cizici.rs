@@ -58,7 +58,7 @@ pub(super) static IZ: super::yigin::Iz = super::yigin::Iz::yeni();
 fn gonder(g: Gorev) {
     let k = KANAL.get_or_init(|| {
         let (g, a) = mpsc::channel();
-        std::thread::Builder::new().name("cizici".into()).spawn(move || calis(a)).expect("çizici iş parçacığı açılamadı");
+        dongu::ac("cizici", 0, false, move || calis(a)); // açılamazsa kareler yanıtsız kalır, `pencere::cizici_gozle` süreci kapatır
         g
     });
     let _ = k.send(g);
@@ -367,6 +367,7 @@ impl Aygit {
             // sınır aygıtın tamamı içindir: 1 olursa aynı anda oynayan iki pencereden (bar + panel) biri hep bekler
             let _ = dxgi.SetMaximumFrameLatency(16);
             let fab: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            aygit::birlestirici(&fab);
             let g: ID2D1DeviceContext1 = d2.CreateDevice(&dxgi)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?.cast()?;
             g.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); // saydam zeminde ClearType çizilemez
             let firca = g.CreateSolidColorBrush(&Renk::BEYAZ.d2(), None)?;

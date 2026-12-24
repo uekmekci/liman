@@ -566,12 +566,18 @@ pub fn canli_kur(acik: bool) { if CANLI.replace(acik) != acik { sistem_olayi(Sis
 /// Windows'ta animasyon efektleri kapalıysa, kullanıcı istemediyse ya da ekran kartı yoksa canlandırma yapma.
 pub fn canlandirma_kapali() -> bool { if super::sinamada() || !CANLI.get() || hafif_kip() { return true } let mut v = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut v as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } !v.as_bool() }
 
-/// Windows'un "metin boyutu" ayarı (1-1,5): bütün arayüz birlikte büyür.
-pub fn yazi_olcegi() -> f32 {
+/// Windows'un "metin boyutu" ayarı (1-1,5): bütün arayüz birlikte büyür. Kayıt defteri bir kez (ilk pencereden önce) okunur;
+/// sonrası arka planda tazelenir (`yazi_olcegi_oku`), arayüz her ayar yayınında her pencere için kayıt defterine gitmez.
+pub fn yazi_olcegi() -> f32 { let v = YAZI_OLCEGI.load(Relaxed); (if v != 0 { v } else { yazi_olcegi_oku().0 }) as f32 / 100.0 }
+static YAZI_OLCEGI: AtomicIsize = AtomicIsize::new(0);
+/// (yüzde, değişti mi)
+pub(super) fn yazi_olcegi_oku() -> (isize, bool) {
     use windows::Win32::System::Registry::*;
     let (mut v, mut n) = (100u32, 4u32);
     unsafe { let _ = RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Accessibility"), w!("TextScaleFactor"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)); }
-    v.clamp(100, 150) as f32 / 100.0
+    let v = v.clamp(100, 150) as isize;
+    let e = YAZI_OLCEGI.swap(v, Relaxed);
+    (v, e != 0 && e != v)
 }
 /// Pencerenin (boş tutamaçta birincil) ekranı ve çalışma alanı: (x, y, en, boy).
 pub fn ekran(h: HWND) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {

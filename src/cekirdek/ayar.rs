@@ -74,7 +74,7 @@ fn yazici() -> &'static mpsc::Sender<Satir> {
     static G: OnceLock<mpsc::Sender<Satir>> = OnceLock::new();
     G.get_or_init(|| {
         let (g, a) = mpsc::channel::<Satir>();
-        let _ = std::thread::Builder::new().name("kayit".into()).stack_size(1 << 17).spawn(move || for (ad, s) in a { satir_yaz(&ad, &s); BEKLEYEN.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); });
+        super::dongu::ac("kayit", 1 << 17, false, move || for (ad, s) in a { satir_yaz(&ad, &s); BEKLEYEN.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); });
         g
     })
 }
