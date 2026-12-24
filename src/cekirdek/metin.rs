@@ -36,6 +36,13 @@ impl Girdi {
     pub fn metin_sec(&mut self, id: u64) { self.metinler.entry(id).or_default().hepsini_sec = true; self.odak = id }
     /// Yazının [bas, son) baytlarını seçer.
     pub fn metin_araligi(&mut self, id: u64, bas: usize, son: usize) { let m = self.metinler.entry(id).or_default(); (m.uc, m.imlec, m.hepsini_sec) = (bas, son, false); self.odak = id }
+    /// Seçimin (seçim yoksa imlecin) [bas, son) baytları.
+    pub fn metin_secimi(&self, id: u64) -> (usize, usize) { self.metinler.get(&id).map_or((0, 0), |m| m.aralik()) }
+    /// Ekrandaki düğme: imlecin yerine yazar / tuşa basılmış sayar. Kutu bir sonraki çizilişinde uygular, geri alınabilir.
+    pub fn metin_yazdir(&mut self, id: u64, s: &str) { self.metinler.entry(id).or_default().yazilan.push_str(s) }
+    pub fn metin_tusla(&mut self, id: u64, tus: VIRTUAL_KEY) { self.metinler.entry(id).or_default().tuslar.push((tus.0, false, false)) }
+    /// Kutunun henüz uygulamadığı bir tuş var mı (Ctrl+C'ye ya da Delete'e ek anlam vermek için; kutudan önce sorulur).
+    pub fn metin_bekleyen(&self, id: u64, tus: VIRTUAL_KEY, ctrl: bool) -> bool { self.metinler.get(&id).is_some_and(|m| m.tuslar.iter().any(|(t, c, _)| *t == tus.0 && *c == ctrl)) }
 }
 
 fn onceki(s: &str, i: usize) -> usize { s[..i].char_indices().next_back().map_or(0, |(k, _)| k) }

@@ -169,6 +169,8 @@ impl Girdi {
     pub fn odakla(&mut self, id: u64) { self.odak = id }
     pub fn odakta(&self, id: u64) -> bool { self.odak == id }
     pub fn odak(&self) -> u64 { self.odak }
+    /// Klavyeyle gelinmişse odaktaki öğenin yeri (pencere koordinatı): kaydırma alanı onu görünür tutsun.
+    pub fn odak_yeri(&self) -> Option<Kutu> { if !self.klavyeyle { return None } self.bolgeler.iter().find(|b| b.kimlik == self.odak).map(|b| b.kutu) }
     pub fn surukleniyor(&self) -> bool { self.suruklenir && self.basili != 0 }
 
     // ---------- canlandırma

@@ -1,5 +1,5 @@
 //! Arayüz çekirdeği: küçük, anlık kipli bir araç takımı. Dışarıya yalnız buradaki adlar görünür.
-pub mod aygit; pub mod ayar; pub mod bilesen; pub mod ciz; pub mod dongu; mod erisim; pub mod girdi; mod golge; mod ipucu; pub mod kaydir; pub mod menu; pub mod metin; pub mod pano; pub mod pencere; pub mod resim; pub mod sahne; pub mod simge; mod svg; pub mod tema; pub mod tur;
+pub mod aygit; pub mod ayar; pub mod baslik; pub mod bilesen; pub mod ciz; pub mod dongu; mod erisim; pub mod girdi; mod golge; mod ipucu; pub mod kaydir; pub mod menu; pub mod metin; pub mod pano; pub mod pencere; pub mod resim; pub mod sahne; pub mod simge; mod svg; pub mod tema; pub mod tur;
 
 pub use ciz::{Ciz, Resim, Yol, Yz, olc, olc_sarili, yz};
 pub use dongu::{SistemOlay, Sta, birazdan, etiket, is, is_sonra, is_yolda, kilit, kipli, sistem_dinle, sonra, sonra_iptal, ui, zaman};
