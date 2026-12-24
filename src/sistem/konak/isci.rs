@@ -231,8 +231,8 @@ fn sinama_tuzagi(yol: &str) {
 mod sinama {
     use super::*;
     #[test] fn klasor_izleme() {
-        let k = std::path::Path::new(&env!("CARGO_MANIFEST_DIR").replace('/', "\\")).join(r"target\sinama\konak-izle"); // dosya::izle sınaması "izle" adını kullanır: ayrı süreçte aynı anda koşar
-        let _ = std::fs::remove_dir_all(&k); std::fs::create_dir_all(&k).unwrap();
+        let k = std::path::Path::new(&env!("CARGO_MANIFEST_DIR").replace('/', "\\")).join(format!(r"target\sinama\konak-izle-{}", std::process::id())); // her koşuya yeni ad: Explorer silinip yeniden kurulan klasörün eski tanıtıcısını izlemeyi sürdürüyor
+        std::fs::create_dir_all(&k).unwrap();
         let (g, a) = std::sync::mpsc::channel();
         let k2 = k.clone();
         std::thread::spawn(move || {
@@ -250,6 +250,6 @@ mod sinama {
         for i in 0..8 { std::fs::write(k.join(format!("{i}.lnk")), b"x").unwrap(); }
         // Windows yük altında bildirimi düşürebiliyor: gelmezse değişiklik yinelenir
         let mut ek = 0; while a.recv_timeout(Duration::from_secs(20)).is_err() { ek += 1; assert!(ek < 4, "toplu değişiklik bildirilmedi"); std::fs::write(k.join(format!("ek{ek}.lnk")), b"x").unwrap(); } assert!(durul() < 3, "birleştirilmedi");
-        assert!((0..4).any(|i| { std::fs::remove_file(k.join(format!("{i}.lnk"))).unwrap(); a.recv_timeout(Duration::from_secs(20)).is_ok() }), "silme bildirilmedi");
+        assert!((0..4).any(|i| { std::fs::remove_file(k.join(format!("{i}.lnk"))).unwrap(); a.recv_timeout(Duration::from_secs(20)).is_ok() }), "silme bildirilmedi"); let _ = std::fs::remove_dir_all(&k);
     }
 }
