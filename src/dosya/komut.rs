@@ -243,7 +243,7 @@ impl Gezgin {
             (VK_UP, false, false, true) => self.yukari(p),
             (VK_F5, ..) => self.yenile(p),
             (VK_F6, ..) => self.cift_degis(p),
-            _ if odak.0 == metin_gor::metin_id() && ctrl && matches!(v, VK_C | VK_A) => if let Some(m) = self.oniz.metin() { if v == VK_A { m.hepsini_sec() } else if let Some(s) = m.secili() { pano::yazi_koy(&s) } },
+            _ if odak.0 == metin_gor::metin_id() && ctrl && !alt && matches!(v, VK_C | VK_A) => if let Some(m) = self.oniz.metin() { if v == VK_A { m.hepsini_sec() } else if let Some(s) = m.secili() { pano::yazi_koy(&s) } },
             _ if odak.1 => return self.yazarken(v, odak.0, p),
             (VK_ESCAPE, ..) => {
                 if let Some(i) = self.isler.last() { i.iptal.et() }

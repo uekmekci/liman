@@ -449,6 +449,20 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     let h = kilit(&b).take().unwrap(); h(isler::IsDurum::Bitti(depo::Sonuc::default())); s.dur(20); s.0.zaman_ileri(5100.0); s.dur(20);
     assert!(s.p.acik(), "istenen klasör kapanan pencereye gitmez"); assert_eq!(s.g(|g| g.sekmeler.len()), 2);
 }
+/// Uzak liste arayüzde kurulmaz; tazeleme, parçalar gelirken seçimi ve listeyi bozmaz.
+#[test] fn uzak_parcalar() {
+    let (_k, y) = uc_satir("uzakparca"); let s = ac(&[y], 1200.0, 700.0);
+    let oge = |a: String| depo::Oge { yol: format!("ftp://s/{a}"), ad: a, ..Default::default() };
+    let basla = |nasil| s.p.ile::<Gezgin, _>(|g, p| { let y = g.yer_mut(); let no = y.no; y.bilet += 1; let ayni = nasil == sekme::Nasil::Yenile; y.yukleme = Some(sekme::Yukleme { hedef: "ftp://s".into(), nasil, bas: dongu::zaman(), izleyici: None, bekleyen: vec![] }); g.uzak_parcalar(no, ayni, p) }).unwrap();
+    let f = basla(sekme::Nasil::Yeni); let b = std::time::Instant::now();
+    f(depo::Parca::Ogeler((0..50_000).map(|i| oge(format!("dosya {i}"))).collect())); f(depo::Parca::Ogeler(vec![oge("aaa".into())])); f(depo::Parca::Bitti);
+    println!("arayüz: {:?}", b.elapsed());
+    assert!(s.0.bekle(20_000, || s.y(|y| y.yukleme.is_none()))); assert_eq!(s.y(|y| (y.yol.clone(), y.hepsi.len(), y.hepsi[0].ad.clone())), ("ftp://s".into(), 50_001, "aaa".into()));
+    s.p.ile::<Gezgin, _>(|g, _| g.yer_mut().yollari_sec(&["ftp://s/dosya 7".into()]));
+    let f = basla(sekme::Nasil::Yenile); f(depo::Parca::Ogeler(vec![oge("aaa".into())])); s.dur(300); assert_eq!(s.y(|y| y.hepsi.len()), 50_001, "eski liste bitene kadar durur");
+    f(depo::Parca::Ogeler(vec![oge("dosya 7".into())])); f(depo::Parca::Bitti); assert!(s.0.bekle(20_000, || s.y(|y| y.yukleme.is_none())));
+    assert_eq!(s.y(|y| (y.hepsi.len(), y.secili_yollar())), (2, vec!["ftp://s/dosya 7".to_string()]));
+}
 #[test] fn bos_metin() {
     let (k, y) = uc_satir("bosmetin"); std::fs::write(k.join("0.txt"), "").unwrap();
     let s = ac(&[y], 1200.0, 700.0); s.tikla("0.txt");

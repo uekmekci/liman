@@ -164,8 +164,9 @@ impl Gezgin {
         p.yenile();
         if hedef == yol::PC { let s = self.pc_satirlari(); return self.geldi_hepsi(no, s, p) }
         if yol::sanal(&hedef) {
-            let ilk = std::sync::atomic::AtomicBool::new(true);
-            return isler::uzak_listele(hedef, iptal, Arc::new(move |c| { let ilk = ilk.swap(false, std::sync::atomic::Ordering::Relaxed); posta.gonder(move |g, p| g.parca(no, bilet, c, ilk, p)) }));
+            let ayni = ayni && y.hazir && y.arama.is_none();
+            let f = self.uzak_parcalar(no, ayni, p);
+            return isler::uzak_listele(hedef, iptal, f);
         }
         let (eski, suz) = if ayni && y.arama.is_none() { (Some(y.hepsi.clone()), y.aranan()) } else { Default::default() };
         // yanıt vermeyen ağ yeri 12 sn sonra bırakılır; satırlar gelmeye başladıysa yavaş bağlantı kesilmez
@@ -221,22 +222,31 @@ impl Gezgin {
         let (g, b, s) = (duzenle(&h, y.sira, &y.aranan()), y.bilet, y.sira);
         self.geldi(no, b, h, g, s, true, p)
     }
-    /// Uzak yerin (FTP, ağ) listesi parça parça.
-    fn parca(&mut self, no: u64, bilet: u64, c: Parca, ilk: bool, p: &Pencere) {
-        let gizli = self.gizli;
-        let Some(y) = self.bul(no) else { return };
-        if y.bilet != bilet { return }
-        match c {
-            Parca::Ogeler(l) => {
-                let eski = if ilk { vec![] } else { y.hepsi.as_ref().clone() };
-                let yeni = birlestir(if ilk && y.hazir && y.yukleme.as_ref().is_some_and(|u| u.nasil == Nasil::Yenile) { Some(&y.hepsi) } else { None }, l.into_iter().map(Satir::from).filter(|s: &Satir| gizli || s.oz & GIZLI == 0).collect(), &y.sonraki_no);
-                let h = Arc::new(tara::ekle(eski, yeni));
-                let (g, s) = (duzenle(&h, y.sira, &y.aranan()), y.sira);
-                self.geldi(no, bilet, h, g, s, false, p)
-            }
-            Parca::Bitti => { let (h, s) = (if ilk { Default::default() } else { y.hepsi.clone() }, y.sira); let g = duzenle(&h, s, &y.aranan()); self.geldi(no, bilet, h, g, s, true, p) }
-            Parca::Hata(m) => self.basarisiz_yazi(no, m, p),
-        }
+    /// Uzak yerin (FTP, ağ) listesini parça parça alır. On binlerce satır arayüzde kurulup sıralanmaz; tazelemede eski liste, yenisi bitene kadar durur.
+    pub(super) fn uzak_parcalar(&mut self, no: u64, ayni: bool, p: &Pencere) -> Arc<dyn Fn(Parca) + Send + Sync> {
+        let (gizli, posta) = (self.gizli, p.posta::<Gezgin>());
+        let y = self.bul(no).unwrap();
+        let (bilet, sira, suz, sonraki) = (y.bilet, y.sira, if ayni { y.aranan() } else { Default::default() }, y.sonraki_no.clone());
+        let gelen = std::sync::Mutex::new((vec![], 0));
+        let kurulan = Arc::new(std::sync::Mutex::new((if ayni { y.hepsi.clone() } else { Liste::default() }, 0)));
+        Arc::new(move |c| {
+            let mut g = kilit(&gelen);
+            let bitti = match c {
+                Parca::Ogeler(l) => { g.0.extend(l); if ayni { return } false }
+                Parca::Bitti => true,
+                Parca::Hata(m) => return posta.gonder(move |g, p| if g.bul(no).is_some_and(|y| y.bilet == bilet) { g.basarisiz_yazi(no, m, p) }),
+            };
+            g.1 += 1;
+            let (l, n, suz, sonraki, kurulan) = (g.0.clone(), g.1, suz.clone(), sonraki.clone(), kurulan.clone());
+            is(move || {
+                let mut k = kilit(&kurulan);
+                if n < k.1 { return } // sonraki parça önce kuruldu: bunu da içeriyor
+                let l = Arc::new(birlestir(Some(&k.0), l.into_iter().map(Satir::from).filter(|s: &Satir| gizli || s.oz & GIZLI == 0).collect(), &sonraki));
+                *k = (l.clone(), n);
+                let d = duzenle(&l, sira, &suz);
+                posta.gonder(move |g, p| g.geldi(no, bilet, l, d, sira, bitti, p));
+            });
+        })
     }
     /// Yeni klasörün ilk satırları geldi: sekme oraya geçti sayılır (geçmiş, süzme, seçim).
     fn yerles(&mut self, no: u64, p: &Pencere) {
