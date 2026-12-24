@@ -7,7 +7,7 @@ struct R { r: Radio, tur: RadioKind, abone: i64 }
 impl Drop for R { fn drop(&mut self) { let _ = self.r.RemoveStateChanged(self.abone); } }
 
 fn listele() -> Result<Vec<R>> {
-    let l = sinirli!(Radio::GetRadiosAsync(), 6_000)?;
+    let l = sinirli!(Radio::GetRadiosAsync(), 15_000)?;
     let mut c = vec![];
     for r in &l {
         let tur = r.Kind()?;
@@ -44,7 +44,8 @@ pub fn calis(k: &'static Isci) {
             Some(Mesaj::Istek(Istek::Kapandi)) => continue,
             Some(Mesaj::Olay(TAZELE)) if !l.is_empty() => { std::thread::sleep(Duration::from_millis(80)); k.at(|m| *m == Mesaj::Olay(TAZELE)) }
             // açılış, panelin açılması, uyku sonrası: takılıp çıkarılan radyolar için baştan listele
-            _ => match listele() { Ok(y) => { l = y; deneme = 0 } Err(e) => { deneme += 1; if deneme == 1 { hata("radyolar", &e) } } },
+            // okunamadıysa (yük altında süresi doldu) "radyo yok" denmez: son bilinen kalır, birazdan yeniden denenir
+            _ => match listele() { Ok(y) => { l = y; deneme = 0 } Err(e) => { deneme += 1; if deneme == 1 { hata("radyolar", &e) } if l.is_empty() { continue } } },
         }
         let (w, b) = (hal(&l, RadioKind::WiFi), hal(&l, RadioKind::Bluetooth));
         if kapatilan.is_some() && (w == Radyo::Acik || b == Radyo::Acik) { kapatilan = None }
