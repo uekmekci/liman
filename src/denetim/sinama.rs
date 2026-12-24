@@ -179,6 +179,16 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     // kapandıktan sonra gelen yanıt bir şey açmaz
     degistir(|d| d.ag.hata = Some(("Ağ 39".into(), AgHata::Parola))); s.durul(); assert!(yan::acik().is_none() && !y.p.gorunur() && k.l(|v| v.acilan.is_none()));
 }
+/// Panel çizgiye inerken gelen tıklama (hızlı çift tık, Esc'in hemen ardından): radyo ikinci kez çevrilmez, sahipsiz bir liste açılıp ekranda kalmaz.
+#[test] fn kapanirken_tiklama() {
+    for ad in ["Ağları göster", "Wi-Fi, Bahçe Katı"] {
+        let k = ac(dolu(), 23.0, 0x1E2A3A, 0); let s = &k.s;
+        let r = s.bul(ad).unwrap(); s.p.girdi(|g| g.sakin = false);
+        panel::kapat::<DenetimIcerik>(&s.p); assert!(s.p.gorunur());
+        s.tikla_yer(r.mx(), r.my()); for _ in 0..60 { dongu::zaman_ileri(12.0); s.p.ciz_kare(); s.durul() }
+        assert!(!s.p.gorunur()); assert_eq!((yan::acik(), istekler()), (None, vec![Istek::Kapandi]), "{ad}");
+    }
+}
 #[test] fn bluetooth_akisi() {
     let k = ac(dolu(), 23.0, 0x1E2A3A, 0);
     let s = &k.s;

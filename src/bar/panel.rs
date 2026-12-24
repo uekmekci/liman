@@ -118,7 +118,7 @@ pub fn hemen_kapat<I: Icerik>(p: &Pencere) {
 fn menuyu_bekle<I: Icerik>(p: Pencere) {
     sonra(60, move || {
         if bul_tur::<menu::MenuGorunum>().is_some() { return menuyu_bekle::<I>(p) }
-        if !p.gorunur() { return }
+        if !p.gorunur() || p.ile::<Panel<I>, _>(|v, _| v.acik) != Some(true) { return }
         let on = unsafe { GetForegroundWindow() };
         if on == p.hwnd() { return }
         let mut pid = 0;
@@ -135,7 +135,8 @@ impl<I: Icerik> Gorunum for Panel<I> {
         if !self.acik && s <= 0.004 {
             if ACIK.get().is_some_and(|a| a.0 == c.p.no()) { self.bildir(None) }
             let p = c.p.clone();
-            birazdan(move || p.gizle());
+            // sıra gelene kadar yeniden açılmış olabilir
+            birazdan(move || if p.ile::<Panel<I>, _>(|v, _| v.acik) != Some(true) { p.gizle() });
             return;
         }
         if self.acik || ACIK.get().is_none_or(|a| a.0 == c.p.no()) { self.bildir(Some((c.p.no(), self.bas, self.bas + en, (s.min(1.0) * 16.0).round() / 16.0))) }
@@ -183,6 +184,8 @@ impl<I: Icerik> Gorunum for Panel<I> {
         }
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
+        // çizgiye inen panel artık tıklama ve tuş almaz: ikinci tık işi iki kez yapar, kapanmış panelin yanına liste açardı
+        if !self.acik && matches!(o, Olay::Bas { .. } | Olay::Tus { .. }) { return true }
         if self.i.olay(o, p) { return true }
         match o {
             Olay::Etkin(false) if self.i.etkinlesir() && self.acik => { let p = p.clone(); if bul_tur::<menu::MenuGorunum>().is_some() { menuyu_bekle::<I>(p) } else { birazdan(move || kapat::<I>(&p)) } true }
@@ -246,6 +249,19 @@ pub mod sinama {
         assert!(acik().is_none() && !p.gorunur(), "Esc paneli çizgiye indirir");
         p.kapat(); b.p.kapat(); b.durul();
         crate::gok::ani_sabitle(None);
+    }
+    /// Kapanışın son karesi "gizle" der; o sıradayken panel yeniden açılırsa açık kalır (yoksa açık sanılan görünmez panel, boşa giden tıklama).
+    #[test] fn kapanirken_acilan() {
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        let (b, yer) = bar_kur((1920, 1080), 0);
+        let p = pencere(Bos(560.0, 480.0)); let s = Sahne { p: p.clone() };
+        p.girdi(|g| g.sakin = false);
+        let kare = || { crate::cekirdek::dongu::zaman_ileri(12.0); p.yenile(); p.ciz_kare() };
+        ac::<Bos>(&p, yer, 33.0, 0.0); for _ in 0..60 { kare() }
+        kapat::<Bos>(&p); let mut n = 0; while acik().is_some() && n < 200 { kare(); n += 1 }
+        assert!(n > 1 && n < 200); ac::<Bos>(&p, yer, 33.0, 0.0); s.durul();
+        assert!(p.gorunur() && p.ile::<Panel<Bos>, _>(|v, _| v.acik_mi()) == Some(true));
+        p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
     }
     #[test] fn bari_az_yenile() {
         // bar yalnız panel yükselirken / inerken yenilenir: açık paneldeki imleç yanıp sönmesi barı çizdirmez
