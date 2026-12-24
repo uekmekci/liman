@@ -436,6 +436,12 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     let s = ac(&[y], 1200.0, 700.0); s.p.ile::<Gezgin, _>(|g, p| { let i = g.yer().gor.iter().position(|s| s.ad == "not ").unwrap(); g.yer_mut().yalniz(i); g.adlandir(p) }); s.dur(20); s.t(VK_RETURN); s.dur(30); s.0.bekle(4000, || s.g(|g| g.isler.is_empty())); s.bekle();
     assert!(s.adlar().contains(&"not ".to_string()), "{:?}", s.adlar()); std::fs::remove_file(&t).unwrap();
 }
+/// Sık kullanılanlar art arda değişince dosyada en son liste kalır: yavaş yazılan eskisi yenisinin üstüne düşmez.
+#[test] fn sik_en_son_liste() {
+    let (_, y) = uc_satir("sik-sirali"); let s = ac(&[y], 1200.0, 700.0);
+    for t in 0..10 { let once = s.g(|g| g.yerler.sik.clone()); s.p.ile::<Gezgin, _>(|g, p| for i in 0..12 { g.sik_degis(format!(r"C:\sık {t} {i}"), true, p) }); let son = super::durum::sik_yaz(&s.g(|g| g.yerler.sik.clone()));
+        s.0.bekle(400, || false); assert!(s.0.bekle(4000, || ayar::oku("sik.txt").as_deref() == Some(&son)), "tur {t}"); s.p.ile::<Gezgin, _>(|g, _| g.yerler.sik = once); }
+}
 /// Ad kutusu odağı yitirince: geçerli ad işlenir, geçersiz ad kutuda kalır; kare kare yeniden denenmez, odak çalınmaz.
 #[test] fn ad_kutusu_odagi() {
     let (k, y) = uc_satir("adkutusu");

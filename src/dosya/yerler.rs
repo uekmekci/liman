@@ -85,7 +85,7 @@ impl Gezgin {
         if ekle == self.sik_mi(&y) { return }
         if ekle { self.yerler.sik.push(y) } else { self.yerler.sik.retain(|s| *s != y) }
         let m = super::durum::sik_yaz(&self.yerler.sik);
-        is(move || { ayar::yaz("sik.txt", &m); });
+        crate::ayarlar::sirali_yaz("sik.txt", m);
         p.yenile();
     }
     pub fn boslugu_oku(&self, no: u64, y: &str, p: &Pencere) {
