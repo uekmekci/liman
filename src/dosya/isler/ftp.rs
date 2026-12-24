@@ -156,7 +156,8 @@ impl Ftp {
     fn var(&self, o: &str) -> bool { self.ozellik.iter().any(|x| x.starts_with(o)) }
     /// Sunucudaki mutlak yol.
     fn tam(&self, yol: &str) -> String { if let Some(k) = yol.strip_prefix("//") { return format!("/{k}") } let t = format!("{}{yol}", self.taban); if t.is_empty() { "/".into() } else { t } }
-    fn kodla(&self, s: &str) -> Vec<u8> { if s.is_ascii() || !eski_kod(&self.kok) { return s.into() } let u: Vec<u16> = s.encode_utf16().collect(); unsafe { let n = WideCharToMultiByte(1254, 0, &u, None, None, None); let mut v = vec![0; n.max(0) as usize]; WideCharToMultiByte(1254, 0, &u, Some(&mut v), None, None); v } }
+    /// Sunucunun yazısında olmayan harf "?" ya da benzeri olup başka bir dosyayı göstermesin.
+    fn kodla(&self, s: &str) -> R<Vec<u8>> { if s.is_ascii() || !eski_kod(&self.kok) { return Ok(s.into()) } let u: Vec<u16> = s.encode_utf16().collect(); let v = unsafe { let n = WideCharToMultiByte(1254, 0, &u, None, None, None); let mut v = vec![0; n.max(0) as usize]; WideCharToMultiByte(1254, 0, &u, Some(&mut v), None, None); v }; if sayfadan(1254, &v) == s { Ok(v) } else { Err(Hata::Ileti("Bu eski sunucu addaki bazı harfleri yazamıyor; adı değiştirip yeniden dene".into())) } }
     fn eski_say(&self) { if !self.var("UTF8") { kilit(&ESKI_KOD).get_or_insert_default().insert(self.kok.to_lowercase()); } }
     /// Listenin yazısı. Sunucu UTF-8 diyorsa ya da başka satırlarda UTF-8 harf varsa bozuk satır tek başına 1254 sayılır; yoksa sunucu 1254 konuşuyordur.
     fn coz(&self, v: &[u8]) -> String {
@@ -197,7 +198,7 @@ impl Ftp {
     fn komut(&mut self, s: &str) -> R<(u16, String)> { self.gonder(s)?; self.yanit() }
     fn gonder(&mut self, s: &str) -> R<()> {
         if s.contains(['\r', '\n', '\0']) { return Err(Hata::Ileti("Ad, sunucuya gönderilemeyecek bir karakter içeriyor".into())) }
-        let mut v = self.kodla(s);
+        let mut v = self.kodla(s)?;
         v.extend(b"\r\n");
         self.a.write_all(&v)?;
         self.son = Instant::now();
