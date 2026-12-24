@@ -6,6 +6,7 @@ use crate::{bar::{gorunum, model::kisayol}, gok};
 const YAN: f32 = 28.0;
 const ALT: f32 = 56.0;
 const OYUK: f32 = 40.0; // A–Z'de harflerin durduğu sol pay
+const TAS: f32 = 10.0; // satır levhası yazı hizasından bu kadar taşar: içerik çizgiyle hizalı kalır
 
 fn baslik_yz() -> Yz { yz(12.0).kalin(600).renk(t().soluk) }
 /// Tık gibi, girdi bırakıldıktan sonra yapılacak iş.
@@ -28,10 +29,12 @@ impl BaslaticiIcerik {
         self.yer.push(Yer { h, k, b, ad, alt, iz })
     }
     fn izgara(&mut self, l: Vec<Hedef>, b: Bolum, w: f32, y: &mut f32) {
-        let n = (w / 88.0).floor().max(3.0) as usize;
+        // ilk simge yazıyla, son simge çizginin ucuyla hizalı
+        let n = ((w - 44.0) / 96.0).floor().max(2.0) as usize + 1;
+        let ara = (w - 44.0) / (n - 1) as f32;
         let adet = l.len();
-        for (i, h) in l.into_iter().enumerate() { let k = kutu((i % n) as f32 * (w / n as f32), *y + (i / n) as f32 * 90.0, w / n as f32, 90.0).ic(2.0); self.koy(h, k, b, String::new(), vec![]) }
-        *y += adet.div_ceil(n) as f32 * 90.0;
+        for (i, h) in l.into_iter().enumerate() { let k = kutu(22.0 + (i % n) as f32 * ara - 44.0, *y + (i / n) as f32 * 100.0, 88.0, 97.0); self.koy(h, k, b, String::new(), vec![]) }
+        *y += adet.div_ceil(n) as f32 * 100.0;
     }
     fn uyeler(&mut self, l: Vec<Hedef>, w: f32, y: &mut f32) { self.izgara(l, Bolum::Uye, w, y); *y += 12.0 }
     fn ev(&mut self, w: f32, y: &mut f32) {
@@ -39,10 +42,10 @@ impl BaslaticiIcerik {
         if !self.sabit.is_empty() { bas(self, y, "Sabitlenenler"); self.izgara(self.sabit.iter().cloned().map(Hedef::Sabit).collect(), Bolum::Sabit, w, y); *y += 14.0 }
         let sutunlu = |v: &mut Self, l: Vec<(Hedef, String)>, b: Bolum, n: usize, h: f32, y: &mut f32| {
             let adet = l.len();
-            for (i, (x, alt)) in l.into_iter().enumerate() { let k = kutu(0.0, *y + (i / n) as f32 * h, w, h - 2.0).sutun(i % n, n, 8.0); v.koy(x, k, b, alt, vec![]) }
+            for (i, (x, alt)) in l.into_iter().enumerate() { let k = kutu(-TAS, *y + (i / n) as f32 * h, w + 2.0 * TAS, h - 2.0).sutun(i % n, n, 4.0); v.koy(x, k, b, alt, vec![]) }
             *y += adet.div_ceil(n) as f32 * h + 16.0;
         };
-        if !self.gruplar.is_empty() {
+        if !self.gruplar.is_empty() && self.geldi {
             bas(self, y, "Gruplar");
             let l = (0..self.gruplar.len()).map(|i| { let n = self.gruplar[i].yollar.iter().filter(|y| self.katalog.bul(y).is_some()).count(); (Hedef::Grup(i), format!("{n} uygulama")) }).collect();
             sutunlu(self, l, Bolum::Grup, if w > 440.0 { 3 } else { 2 }, 56.0, y);
@@ -58,13 +61,13 @@ impl BaslaticiIcerik {
             self.harf.push((h, *y));
             let n = if w > 440.0 { 2 } else { 1 };
             let adet = l.len();
-            for (i, x) in l.into_iter().enumerate() { let k = kutu(OYUK, *y + (i / n) as f32 * 42.0, w - OYUK, 40.0).sutun(i % n, n, 8.0); self.koy(Hedef::Kayit(x), k, Bolum::Hepsi, String::new(), vec![]) }
+            for (i, x) in l.into_iter().enumerate() { let k = kutu(OYUK - TAS, *y + (i / n) as f32 * 42.0, w - OYUK + 2.0 * TAS, 40.0).sutun(i % n, n, 4.0); self.koy(Hedef::Kayit(x), k, Bolum::Hepsi, String::new(), vec![]) }
             *y += adet.div_ceil(n) as f32 * 42.0 + 12.0;
         }
     }
     fn sonuclar(&mut self, w: f32, y: &mut f32) {
         let simdi = gok::unix();
-        let satir = |v: &mut Self, h: Hedef, b: Bolum, alt: String, iz: Vec<(usize, usize)>, y: &mut f32| { let boy = if v.yer.is_empty() { 76.0 } else { 44.0 }; v.koy(h, kutu(0.0, *y, w, boy), b, alt, iz); *y += boy + if boy > 50.0 { 8.0 } else { 2.0 } };
+        let satir = |v: &mut Self, h: Hedef, b: Bolum, alt: String, iz: Vec<(usize, usize)>, y: &mut f32| { let boy = if v.yer.is_empty() { 76.0 } else { 44.0 }; v.koy(h, kutu(-TAS, *y, w + 2.0 * TAS, boy), b, alt, iz); *y += boy + if boy > 50.0 { 8.0 } else { 2.0 } };
         if self.sorgu.bytes().any(|b| b.is_ascii_digit()) { if let Some(s) = self.dis.hesapla(self.sorgu.trim()) { let ifade = self.sorgu.trim().to_string(); satir(self, Hedef::Hesap(s), Bolum::Sonuc, ifade, vec![], y) } }
         if let Some(u) = web_adresi(&self.sorgu) { satir(self, Hedef::Web(u), Bolum::Sonuc, "Web adresi".into(), vec![], y) }
         let (mut ayar, mut n) = (0, 0);
@@ -119,7 +122,7 @@ impl BaslaticiIcerik {
     pub(super) fn sayfayi_ciz(&mut self, c: &mut Ciz, govde: Kutu) {
         let s = kabuk::sabitler();
         if s != self.sabit { self.sabit = s; self.kirli = true; self.simge_iste() }
-        let mut a = govde.ic2(YAN.min(govde.w * 0.05), 0.0);
+        let mut a = govde.ic2(YAN, 0.0);
         let mut alt = a.alt(ALT);
         a.ust(14.0);
         let ust = a.ust(46.0);
@@ -131,10 +134,10 @@ impl BaslaticiIcerik {
         if !arama && self.sayfa != Sayfa::Ev { let b = a.ust(48.0); self.sayfa_basligi(c, b); a.ust(4.0); }
         if self.kirli || self.yer_en != a.w { self.yerlestir(a.w) }
         // liste kenarları gövdeye kadar uzanır: kaydırma çubuğu içeriğin üstüne binmesin
-        let liste = kutu(a.x, a.y, a.w + YAN.min(govde.w * 0.05) - 6.0, a.h);
+        let liste = kutu(govde.x + 4.0, a.y, govde.w - 8.0, a.h);
         let no = sayfa_no(&self.sayfa, arama);
-        let ofset = self.liste_ciz(c, no, liste, a.w);
-        self.liste = (liste, ofset);
+        let ofset = self.liste_ciz(c, no, liste, a);
+        self.liste = (kutu(a.x, a.y, a.w, a.h), ofset);
         // ışığın yeri
         let isikli = if cetvel { self.cetvel_ciz(c, kutu(serit.x, cizgi_y, serit.w, 28.0), no, ofset, liste.h) } else { (ust.x, ust.x + metin_en.max(26.0)) };
         let (x0, x1) = (c.yaylan(kimlik("b-isik0"), isikli.0, 520.0), c.yaylan(kimlik("b-isik1"), isikli.1, 520.0));
@@ -143,13 +146,13 @@ impl BaslaticiIcerik {
         // ad verilirken sayfa geri çekilir; dışarı tıklamak vazgeçirir
         if self.adlama.is_some() {
             let k = kutu(govde.x, cizgi_y + 4.0, govde.w, govde.alt_y() - cizgi_y - 4.0);
-            c.dolgu(kutu(k.x, k.y, k.w, k.h - ALT), 0.0, t().panel.alfa(0.72));
+            c.dolgu(kutu(k.x + 2.0, k.y, k.w - 4.0, k.h - ALT), 0.0, t().panel.alfa(0.72));
             if c.bolge_ayrinti(kimlik("b-ortu"), k, Imlec::Ok, false, "", Rol::Bilgi).tik { sonra_yap(c.p, |v, _| v.adlama_bitti(false)) }
         }
         c.ayrac_y(alt.x, alt.y, alt.w, t().cizgi);
         alt.ust(1.0);
         self.alt_satir(c, alt);
-        self.tasima_ciz(c, govde, liste, ofset);
+        self.tasima_ciz(c, govde, kutu(govde.x, a.y, govde.w, a.h), a.x, ofset);
         if std::mem::take(&mut self.duyur) { let p = c.p.clone(); birazdan(move || p.odak_duyur()) }
     }
     /// Arama yazısı (ya da grup adı). Yazının genişliğini verir.
@@ -161,9 +164,9 @@ impl BaslaticiIcerik {
             return olc(ad, y).0.min(k.w);
         }
         let mut k = k;
-        if !self.sorgu.is_empty() { let d = k.sag(32.0).ortala(30.0, 30.0); if c.simge_dugme(d, simge::KAPAT, "Aramayı temizle").tik { sonra_yap(c.p, |v, _| { v.sorgu.clear(); v.sorgu_degisti(); v.odak_ara() }) } k.sag(8.0); }
+        if !self.sorgu.is_empty() { let d = k.sag(32.0).ortala(32.0, 32.0).kay(8.0, 0.0); if c.simge_dugme(d, simge::KAPAT, "Aramayı temizle").tik { sonra_yap(c.p, |v, _| { v.sorgu.clear(); v.sorgu_degisti(); v.odak_ara() }) } k.sag(8.0); }
         let mut s = std::mem::take(&mut self.sorgu);
-        let e = c.metin_kutusu(kimlik(ARA), k, &mut s, "Uygulama, dosya, ayar ya da hesap", y);
+        let e = c.metin_kutusu(kimlik(ARA), k, &mut s, if k.w > 420.0 { "Uygulama, dosya, ayar ya da hesap" } else { "Uygulama, dosya, ayar" }, y);
         self.sorgu = s;
         if e.degisti { self.sorgu_degisti(); c.gi.kaydir_kur(sayfa_no(&self.sayfa, true), 0.0) }
         olc(&self.sorgu, y).0.min(k.w)
@@ -171,15 +174,16 @@ impl BaslaticiIcerik {
     fn sayfa_basligi(&mut self, c: &mut Ciz, k: Kutu) {
         let mut k = k;
         let (ad, grup) = match &self.sayfa { Sayfa::Grup(i) => (self.gruplar.get(*i).map(|g| g.ad.clone()).unwrap_or_default(), Some(*i)), Sayfa::Klasor(y) => (self.sabit.iter().find(|u| u.yol == *y).map(|u| u.ad.clone()).unwrap_or_default(), None), Sayfa::Ev => return };
-        if c.simge_dugme(k.sol(34.0).ortala(34.0, 34.0), simge::SOL, "Geri").tik { sonra_yap(c.p, |v, _| v.sayfa_ac(Sayfa::Ev)) }
-        k.sol(8.0);
-        if let Some(i) = grup { let d = k.sag(34.0).ortala(34.0, 34.0); let e = c.simge_dugme(d, simge::DAHA, "Grup seçenekleri"); if e.tik || e.sag { self.grup_menusu(Menu::<P>::yeni(), i).ac_altinda(c.p, d) } k.sag(8.0); }
+        if c.simge_dugme(k.sol(34.0).ortala(34.0, 34.0).kay(-9.0, 0.0), simge::SOL, "Geri").tik { sonra_yap(c.p, |v, _| v.sayfa_ac(Sayfa::Ev)) }
+        if let Some(i) = grup { let d = k.sag(34.0).ortala(34.0, 34.0).kay(8.0, 0.0); let e = c.simge_dugme(d, simge::DAHA, "Grup seçenekleri"); if e.tik || e.sag { self.grup_menusu(Menu::<P>::yeni(), i).ac_altinda(c.p, d) } k.sag(8.0); }
         c.yazi(k, &ad, yz(20.0).baslik().kalin(500).renk(t().yazi));
     }
     /// A–Z cetveli: tıkla ya da sürükle, liste o harfe gider. Bulunulan harfin aralığını verir.
     fn cetvel_ciz(&mut self, c: &mut Ciz, k: Kutu, no: u64, ofset: f32, gorunen: f32) -> (f32, f32) {
         let n = self.harf.len() + 1;
-        let en = (k.w / n as f32).min(34.0);
+        // ilk işaret yazıyla, son harf çizginin ucuyla hizalı
+        let en = ((k.w - 12.0) / (n - 1).max(1) as f32).min(36.0);
+        let k = Kutu { x: k.x + 6.0 - en / 2.0, ..k };
         let sonu = (self.boy - gorunen).max(0.0);
         // en alta inilince son harfler üste gelemez: tıklanan harf, liste kaydırılana kadar geçerli
         if self.harf_istek.is_some_and(|(_, y)| (c.gi.kaydirma(no) - y.min(sonu)).abs() > 1.0) { self.harf_istek = None }
@@ -196,7 +200,7 @@ impl BaslaticiIcerik {
             let secili = h.map(|h| h.0) == simdiki;
             if secili { yer = i }
             let r = if secili || e.uzerinde { t().yazi } else { t().soluk.alfa(0.86) };
-            match h { None => c.simge(hk.ortala(13.0, 13.0), simge::OK_UST, r), Some(h) => { c.yazi(hk, &h.0.to_string(), yz(12.0).kalin(if secili { 700 } else { 500 }).orta().renk(r)); } }
+            match h { None => c.simge(hk.ortala(13.0, 13.0), simge::EV, r), Some(h) => { c.yazi(hk, &h.0.to_string(), yz(12.0).kalin(if secili { 700 } else { 500 }).orta().renk(r)); } }
         }
         if let Some((i, _)) = git {
             let y = i.checked_sub(1).map_or(0.0, |i| self.harf[i].1 - 4.0).max(0.0);
@@ -206,28 +210,33 @@ impl BaslaticiIcerik {
             c.surdur();
         }
         let x = k.x + yer as f32 * en;
-        (x + 3.0, x + en - 3.0)
+        ((x + 3.0).max(k.x + en / 2.0 - 6.0), (x + en - 3.0).min(k.x + k.w - 6.0 + en / 2.0))
     }
 
-    fn liste_ciz(&mut self, c: &mut Ciz, no: u64, k: Kutu, w: f32) -> f32 {
+    fn liste_ciz(&mut self, c: &mut Ciz, no: u64, alan: Kutu, k: Kutu) -> f32 {
         if self.yer.is_empty() || !self.geldi && self.sorgu.trim().is_empty() { self.bos_durum(c, k) }
         let bekliyor = self.araniyor.map(|t| c.zaman - t).filter(|s| *s < 4.0);
         let ek = if !self.yer.is_empty() && !self.sorgu.trim().is_empty() && (bekliyor.is_some_and(|s| s > 0.3) || self.dizin_yok) { 34.0 } else { 0.0 };
         if let Some(s) = bekliyor { c.sonra(if s < 0.3 { 310 } else { 4010 - (s * 1000.0) as u32 }) }
         let (yer, baslik, harf) = (std::mem::take(&mut self.yer), std::mem::take(&mut self.baslik), std::mem::take(&mut self.harf));
         let simdiki = self.harf_istek.map(|x| x.0);
-        let ofset = c.kaydir(no, k, self.boy + ek, |c, o| {
+        let ofset = c.kaydir(no, alan, self.boy + ek, |c, o| {
             let gorunur = |y: f32, h: f32| y - o < k.h && y + h - o > 0.0;
-            for (y, ad) in baslik.iter().filter(|b| gorunur(b.0, 30.0)) { c.yazi(kutu(k.x + 8.0, k.y + y - o, w - 16.0, 26.0), ad, baslik_yz()); }
-            for (h, y) in harf.iter().filter(|h| gorunur(h.1, 40.0)) { c.yazi(kutu(k.x + 8.0, k.y + y - o, OYUK - 8.0, 40.0), &h.to_string(), yz(20.0).baslik().kalin(500).renk(if simdiki == Some(*h) { t().vurgu } else { t().soluk.alfa(0.86) })); }
-            for (i, y) in yer.iter().enumerate().filter(|(_, y)| gorunur(y.k.y, y.k.h)) { self.oge(c, i, y, y.k.kay(k.x, k.y - o), &yer) }
-            if ek > 0.0 { c.yazi(kutu(k.x + 8.0, k.y + self.boy - o, w - 16.0, 26.0), if self.dizin_yok { "Windows araması kapalı; Masaüstü, Belgeler ve İndirilenler'e bakıldı." } else { "Dosyalar aranıyor…" }, yz(12.0).renk(t().soluk)); }
+            for (y, ad) in baslik.iter().filter(|b| gorunur(b.0, 30.0)) { c.yazi(kutu(k.x, k.y + y - o, k.w, 26.0), ad, baslik_yz()); }
+            for (h, y) in harf.iter().filter(|h| gorunur(h.1, 40.0)) { c.yazi(kutu(k.x, k.y + y - o, OYUK - 8.0, 40.0), &h.to_string(), yz(20.0).baslik().kalin(500).renk(if simdiki == Some(*h) { t().vurgu } else { t().soluk.alfa(0.86) })); }
+            for (i, y) in yer.iter().enumerate().filter(|(_, y)| gorunur(y.k.y, y.k.h)) { self.oge(c, i, y, y.k.kay(k.x, k.y - o)) }
+            if ek > 0.0 { c.yazi(kutu(k.x, k.y + self.boy - o, k.w, 26.0), if self.dizin_yok { "Windows araması kapalı; Masaüstü, Belgeler ve İndirilenler’e bakıldı." } else { "Dosyalar aranıyor…" }, yz(12.0).renk(t().soluk)); }
             o
         });
         (self.yer, self.baslik, self.harf) = (yer, baslik, harf);
+        // liste kenarlarda birden kesilmez
+        let p = t().panel;
+        let sol = kutu(alan.x, alan.y, alan.w - 8.0, alan.h);
+        if ofset > 0.5 { c.gecis_dikey(kutu(sol.x, sol.y - 0.5, sol.w, 14.0), 0.0, &[(0.0, p), (1.0, p.alfa(0.0))]) }
+        if self.boy + ek - ofset > k.h + 1.0 { c.gecis_dikey(kutu(sol.x, sol.alt_y() - 20.0, sol.w, 20.5), 0.0, &[(0.0, p.alfa(0.0)), (1.0, p)]) }
         ofset
     }
-    fn oge(&mut self, c: &mut Ciz, i: usize, y: &Yer, k: Kutu, _hepsi: &[Yer]) {
+    fn oge(&mut self, c: &mut Ciz, i: usize, y: &Yer, k: Kutu) {
         let secili = self.secili == Some(i) && self.tasinan.is_none();
         let okunan = match (&y.h, y.b) { (Hedef::Grup(_), _) => format!("{} grubu", y.ad), (Hedef::Hesap(_), _) => format!("{} = {}", y.alt, y.ad), _ => y.ad.clone() };
         let e = c.bolge_ayrinti(yer_no(y.b, i), k, Imlec::El, false, &okunan, Rol::Dugme);
@@ -239,33 +248,32 @@ impl BaslaticiIcerik {
         let soluk = t().soluk;
         let ad_yz = yz(14.0).renk(if tasinan { soluk.alfa(0.6) } else { t().yazi });
         let mut kesik = false;
-        let mut yaz = |c: &mut Ciz, k: Kutu, s: Yz| { kesik = olc(&y.ad, s).0 > k.w; parlak_yazi(c, k, &y.ad, &y.iz, s) };
+        let yaz = |c: &mut Ciz, kesik: &mut bool, k: Kutu, s: Yz| { *kesik = olc(&y.ad, s).0 > k.w; parlak_yazi(c, k, &y.ad, &y.iz, s) };
         match y.b {
-            Bolum::Sabit | Bolum::Uye => { let mut a = k.ic2(3.0, 0.0); a.ust(11.0); let s = a.ust(44.0).ortala(44.0, 44.0); self.hedef_simgesi(c, s, &y.h, &y.ad); a.ust(5.0); yaz(c, a.ust(20.0), yz(12.0).orta().renk(ad_yz.renk)) }
+            Bolum::Sabit | Bolum::Uye => { let mut a = k.ic2(3.0, 0.0); a.ust(9.0); let s = a.ust(44.0).ortala(44.0, 44.0); self.hedef_simgesi(c, s, &y.h, &y.ad); a.ust(5.0); iki_satir(c, a.ust(32.0), &y.ad, yz(12.0).orta().renk(ad_yz.renk)); kesik = olc(&y.ad, yz(12.0)).0 > a.w }
             Bolum::Grup | Bolum::Son => {
-                let mut a = k.ic2(8.0, 0.0);
+                let mut a = k.ic2(TAS, 0.0);
                 let b = if y.b == Bolum::Grup { 38.0 } else { 28.0 };
                 let s = a.sol(b).ortala(b, b); self.hedef_simgesi(c, s, &y.h, &y.ad); a.sol(12.0);
                 let mut a = a.ortala(a.w, 36.0);
-                yaz(c, a.ust(19.0), yz(13.5).renk(ad_yz.renk));
+                yaz(c, &mut kesik, a.ust(19.0), yz(13.5).renk(ad_yz.renk));
                 c.yazi(a, &y.alt, yz(12.0).renk(soluk));
             }
-            Bolum::Hepsi => { let mut a = k.ic2(8.0, 0.0); let s = a.sol(26.0).ortala(26.0, 26.0); self.hedef_simgesi(c, s, &y.h, &y.ad); a.sol(12.0); yaz(c, a, ad_yz) }
+            Bolum::Hepsi => { let mut a = k.ic2(TAS, 0.0); let s = a.sol(26.0).ortala(26.0, 26.0); self.hedef_simgesi(c, s, &y.h, &y.ad); a.sol(12.0); yaz(c, &mut kesik, a, ad_yz) }
             _ if k.h > 60.0 => {
-                let mut a = k.ic2(14.0, 0.0);
+                let mut a = k.ic2(TAS, 0.0);
                 let s = a.sol(46.0).ortala(46.0, 46.0); self.hedef_simgesi(c, s, &y.h, &y.ad); a.sol(16.0);
-                if secili { let w = olc("Enter", yz(12.0)).0 + 16.0; let t2 = a.sag(w).ortala(w, 24.0); c.cerceve(t2, 7.0, t().cizgi.alfa(1.8), c.ince().max(1.0)); c.yazi(t2, "Enter", yz(12.0).orta().renk(soluk)); a.sag(12.0); }
                 let mut a = a.ortala(a.w, 48.0);
-                yaz(c, a.ust(28.0), if matches!(y.h, Hedef::Hesap(_)) { yz(26.0).baslik().kalin(500).renk(t().yazi) } else { yz(20.0).baslik().renk(t().yazi) });
+                yaz(c, &mut kesik, a.ust(28.0), if matches!(y.h, Hedef::Hesap(_)) { yz(26.0).baslik().kalin(500).renk(t().yazi) } else { yz(20.0).baslik().renk(t().yazi) });
                 c.yazi(a, &y.alt, yz(13.0).renk(soluk));
             }
             _ => {
-                let mut a = k.ic2(14.0, 0.0);
+                let mut a = k.ic2(TAS, 0.0);
                 // simge, ilk satırın simgesiyle aynı eksende
                 let s = a.sol(46.0).ortala(26.0, 26.0); self.hedef_simgesi(c, s, &y.h, &y.ad); a.sol(16.0);
                 let en = (olc(&y.alt, yz(12.0)).0 + 2.0).min(a.w * 0.42);
                 c.yazi(a.sag(en), &y.alt, yz(12.0).sona().renk(soluk)); a.sag(16.0);
-                yaz(c, a, ad_yz)
+                yaz(c, &mut kesik, a, ad_yz)
             }
         }
         if let Hedef::Dosya(d) = &y.h { c.ipucu(&e, &d.yol) } else if kesik { c.ipucu(&e, &y.ad) }
@@ -312,11 +320,11 @@ impl BaslaticiIcerik {
             let Some(y) = self.secili.and_then(|i| self.yer.get(i)) else { return tuslar(c, k, &[("Esc", "kapat")]) };
             let yonetici = match &y.h { Hedef::Kayit(i) => self.katalog.l[*i].cins == Cins::Uygulama, Hedef::Dosya(d) => d.yol.to_lowercase().ends_with(".exe"), _ => false };
             let ilk = ("Enter", if matches!(y.h, Hedef::Hesap(_)) { "sonucu kopyala" } else { "aç" });
-            let sag = c.simge_dugme(k.sag(34.0).ortala(34.0, 34.0), simge::DAHA, "Diğer seçenekler");
+            let sag = c.simge_dugme(k.sag(34.0).ortala(34.0, 34.0).kay(8.0, 0.0), simge::DAHA, "Diğer seçenekler");
             if sag.tik { self.menu(&y.h).ac_altinda(c.p, sag.kutu) }
             return if yonetici { tuslar(c, k, &[ilk, ("Ctrl+Enter", "yönetici olarak aç")]) } else { tuslar(c, k, &[ilk]) }
         }
-        let g = k.sag(36.0).ortala(36.0, 36.0);
+        let g = k.sag(36.0).ortala(36.0, 36.0).kay(8.0, 0.0);
         let e = c.simge_dugme(g, simge::GUC, "Güç");
         if e.tik || e.sag { Self::guc_menusu().ac_altinda(c.p, g) }
         let ad = self.dis.kullanici();
@@ -329,7 +337,7 @@ impl BaslaticiIcerik {
 
     // ---------- sürükleme
     /// Taşınan öğe: grup içinde ve gruplar arasında sıra, alttaki şeritte grup, panelin dışında bar.
-    fn tasima_ciz(&mut self, c: &mut Ciz, govde: Kutu, liste: Kutu, ofset: f32) {
+    fn tasima_ciz(&mut self, c: &mut Ciz, govde: Kutu, liste: Kutu, x0: f32, ofset: f32) {
         let Some(x) = &self.tasinan else { return };
         let (h, ad) = (x.h.clone(), x.ad.clone());
         let Some(f) = c.fare() else { return self.tasima_iptal() };
@@ -354,12 +362,11 @@ impl BaslaticiIcerik {
             let n = if govde.w > 480.0 { 4 } else { 3 };
             let adet = self.gruplar.len().min(n * 4 - 1) + 1;
             let boy = 44.0 + adet.div_ceil(n) as f32 * 40.0;
-            let s = kutu(govde.x, govde.alt_y() - boy, govde.w, boy);
+            let s = kutu(govde.x + 1.0, govde.alt_y() - boy, govde.w - 2.0, boy);
             seritte = s.icinde(f.x, f.y);
             c.gecis_dikey(kutu(s.x, s.y - 24.0, s.w, 24.0), 0.0, &[(0.0, t().panel.alfa(0.0)), (1.0, t().panel)]);
-            c.dolgu(kutu(s.x, s.y, s.w, s.h - 12.0), 0.0, t().panel);
-            c.dolgu(s, panel::KOSE, t().panel);
-            let mut a = s.ic2(YAN, 0.0);
+            c.dolgu(s, 0.0, t().panel);
+            let mut a = s.ic2(YAN - 1.0, 0.0);
             c.ayrac_y(a.x, a.y, a.w, t().cizgi);
             c.yazi(a.ust(34.0), "Gruba bırak ya da bara sürükle", baslik_yz());
             for i in 0..adet {
@@ -377,10 +384,10 @@ impl BaslaticiIcerik {
         // sıra: grup içi ve gruplar
         let bolum = if grup { Some(Bolum::Grup) } else if matches!(self.sayfa, Sayfa::Grup(_)) && self.sorgu.trim().is_empty() { Some(Bolum::Uye) } else { None };
         if let Some(b) = bolum.filter(|_| !seritte && liste.icinde(f.x, f.y)) {
-            let l: Vec<Kutu> = self.yer.iter().filter(|y| y.b == b).map(|y| y.k.kay(liste.x, liste.y - ofset)).collect();
+            let l: Vec<Kutu> = self.yer.iter().filter(|y| y.b == b).map(|y| y.k.kay(x0, liste.y - ofset)).collect();
             if let Some((i, k)) = l.iter().enumerate().min_by(|p, q| { let u = |k: &Kutu| (k.my() - f.y).abs() * 3.0 + (k.mx() - f.x).abs(); u(p.1).total_cmp(&u(q.1)) }) {
                 let sag = f.x > k.mx();
-                c.icinde(liste, |c| c.dolgu(kutu(if sag { k.sag_x() } else { k.x - 2.5 }, k.y + 10.0, 2.5, k.h - 20.0), 1.2, t().vurgu));
+                c.icinde(liste, |c| c.dolgu(kutu(if sag { k.sag_x() + 0.5 } else { k.x - 3.0 }, k.y + 8.0, 2.5, k.h - 16.0), 1.2, t().vurgu));
                 let ara = i + sag as usize;
                 birak = Some(match (&h, &self.sayfa) {
                     (Hedef::Grup(g), _) => { let g = *g; Box::new(move |v| { gruplar::tasi(&mut v.gruplar, g, ara); v.gruplari_yaz() }) }
@@ -393,7 +400,7 @@ impl BaslaticiIcerik {
             }
         }
         if birakildi { self.tasinan = None; self.secili = None; if let Some(b) = birak { sonra_yap(c.p, move |v, _| b(v)) } c.surdur(); return }
-        let s = kutu(f.x - 22.0, f.y - 22.0, 44.0, 44.0);
+        let s = kutu(f.x + 6.0, f.y + 8.0, 36.0, 36.0); // hedefin yazısını örtmesin
         c.golge(s, 12.0, 9.0, Renk::SIYAH.alfa(0.35));
         self.hedef_simgesi(c, s, &h, &ad);
     }
@@ -411,13 +418,20 @@ fn yer_yazisi(ust: &str) -> String {
     let l: Vec<String> = ust.trim_end_matches('\\').split('\\').filter(|p| !p.is_empty()).map(ad).collect();
     let kok = l.iter().rposition(|p| ["Masaüstü", "Belgeler", "İndirilenler", "Resimler", "Videolar", "Müzik", "Windows aracı"].contains(&p.as_str()));
     let l = &l[kok.unwrap_or(0)..];
-    if l.len() > 2 { if kok.is_some() { format!("{} › … › {}", l[0], l[l.len() - 1]) } else { l[l.len() - 2..].join(" › ") } } else { l.join(" › ") }
+    if l.len() > if kok.is_some() { 3 } else { 2 } { if kok.is_some() { format!("{} › … › {}", l[0], l[l.len() - 1]) } else { l[l.len() - 2..].join(" › ") } } else { l.join(" › ") }
 }
 /// Eşleşen harfler parlak, gerisi soluk. Aynı yazı düzeni iki kez çizilir; harfler kaymaz.
 fn parlak_yazi(c: &mut Ciz, k: Kutu, m: &str, iz: &[(usize, usize)], s: Yz) {
     if iz.is_empty() { c.yazi(k, m, s); return }
     c.yazi(k, m, s.renk(t().soluk));
     for (a, b) in iz { let (x0, x1) = (if *a == 0 { 0.0 } else { olc(&m[..*a], s).0 - 0.5 }, olc(&m[..*b], s).0); if x0 < k.w { c.icinde(kutu(k.x + x0, k.y, (x1 - x0).min(k.w - x0), k.h), |c| c.yazi(k, m, s)); } }
+}
+/// Simge altı ad: en çok iki satır. Sığmayan son satır "…" ile biter; bölme kelime arasından.
+fn iki_satir(c: &Ciz, k: Kutu, m: &str, s: Yz) {
+    if olc(m, s).0 <= k.w { c.yazi(k, m, s.ustte()); return }
+    let bol = m.char_indices().filter(|x| x.1 == ' ').map(|x| x.0).take_while(|i| olc(&m[..*i], s).0 <= k.w).last();
+    let mut k = k;
+    match bol { Some(i) => { c.yazi(k.ust(16.0), &m[..i], s); c.yazi(k.ust(16.0), &m[i + 1..], s); } None => { c.yazi(k.ust(16.0), m, s); } }
 }
 /// Alt satırdaki tuş ipuçları.
 fn tuslar(c: &mut Ciz, k: Kutu, l: &[(&str, &str)]) {

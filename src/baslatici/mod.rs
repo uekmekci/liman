@@ -129,6 +129,9 @@ impl BaslaticiIcerik {
         self.ara_no += 1;
         (self.araniyor, self.dizin_yok, self.harf_istek) = (None, false, None);
         let s = Sorgu::yeni(&self.sorgu);
+        self.ileti = None;
+        // yeni yazı: seçim eskiyi izlemez, ilk satıra döner
+        self.yer.clear();
         self.secili = (!self.sorgu.trim().is_empty()).then_some(0);
         // yeni yanıt gelene kadar eskilerden hâlâ uyanlar durur: liste boşalıp dolmaz
         self.dosya.retain(|d| s.bul(&esle::Ad::yeni(&d.ad)).is_some());

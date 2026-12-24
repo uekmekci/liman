@@ -33,8 +33,11 @@ impl Dis for Gercek {
         if let Some((klasor, son)) = dosyalar::yol_mu(yazi) { return is_yolda(&PathBuf::from(&klasor), move || f(Yanit { l: dosyalar::yolda_esz(&klasor, &son), bitti: true, dizin_yok: false })) }
         let (y, g) = (yazi.to_string(), f.clone());
         is(move || g(Yanit { l: dosyalar::komut_esz(&y).into_iter().collect(), ..Default::default() }));
-        self.adlarda_ara(yazi, f.clone());
-        if Sorgu::yeni(yazi).boy() >= 3 { dizin::ara(yazi, move |y| f(y)) } else { f(Yanit { bitti: true, ..Default::default() }) }
+        let s = Sorgu::yeni(yazi);
+        // iki harfte dizine sorulmaz; son yanıt kendi listemizinkidir
+        let kisa = s.boy() < 3;
+        if !kisa { let f = f.clone(); dizin::ara(yazi, move |y| f(y)) }
+        is(move || f(Yanit { l: dosyalar::ara_esz(&s), bitti: kisa, dizin_yok: false }))
     }
     fn adlarda_ara(&self, yazi: &str, f: Yaniti) { let s = Sorgu::yeni(yazi); is(move || f(Yanit { l: dosyalar::ara_esz(&s), ..Default::default() })) }
     fn hesapla(&self, ifade: &str) -> Option<String> { hesap::motor::hesapla(ifade) }

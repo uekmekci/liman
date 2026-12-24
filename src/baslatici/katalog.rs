@@ -21,16 +21,17 @@ impl Kayit {
 #[derive(Default)]
 pub struct Katalog { pub l: Vec<Kayit>, /** A–Z: baş harf ve kayıtlar */ pub harfler: Vec<(char, Vec<usize>)>, yer: HashMap<String, usize> }
 
-/// Türkçe sözlük sırası (ç c'den, ı i'den ayrı harf).
+const ALFABE: &str = "#ABCÇDEFGĞHIİJKLMNOÖPQRSŞTUÜVWXYZ";
+/// Aynı harfin içinde Türkçe sözlük sırası.
 fn sirala(a: &str, b: &str) -> Ordering {
     let u = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-    match unsafe { CompareStringEx(w!("tr-TR"), LINGUISTIC_IGNORECASE | SORT_DIGITSASNUMBERS, &u(a), &u(b), None, None, None) } { CSTR_LESS_THAN => Ordering::Less, CSTR_GREATER_THAN => Ordering::Greater, _ => a.cmp(b) }
+    match unsafe { CompareStringEx(w!("tr-TR"), SORT_DIGITSASNUMBERS, &u(a), &u(b), None, None, None) } { CSTR_LESS_THAN => Ordering::Less, CSTR_GREATER_THAN => Ordering::Greater, _ => a.cmp(b) }
 }
 /// Listede altında duracağı harf; rakam ve işaretler "#".
 pub fn bas_harf(ad: &str) -> char {
     let Some(c) = ad.chars().find(|c| c.is_alphanumeric()) else { return '#' };
     let b = match c { 'i' => 'İ', 'ı' => 'I', _ => c.to_uppercase().next().unwrap_or(c) };
-    if b.is_ascii_uppercase() || "ÇĞİÖŞÜ".contains(b) { return b }
+    if b != '#' && ALFABE.contains(b) { return b }
     esle::harf(c).filter(char::is_ascii_alphabetic).map_or('#', |h| h.to_ascii_uppercase())
 }
 /// Uygulamayı İngilizce ya da dosya adıyla da buldurur: "notepad" → Not Defteri, "calculator" → Hesap Makinesi.
@@ -64,7 +65,7 @@ impl Katalog {
         k.push(Kayit { simge: Some(simge::UFUK), ..Kayit::yeni(Cins::Arac, "Win Bar Desktop ayarları", BIZIM_AYAR) });
         // A–Z'de uygulamalar ve kendi programlarımız; kısayollar ve ayar sayfaları yalnız aramada
         let mut sira: Vec<usize> = (0..k.len()).filter(|i| k[*i].cins == Cins::Uygulama || ["wbd:dosya", "wbd:hesap", "wbd:ekran"].contains(&k[*i].yol.as_str())).collect();
-        sira.sort_by(|a, b| { let (a, b) = (&k[*a], &k[*b]); (bas_harf(&a.ad) != '#').cmp(&(bas_harf(&b.ad) != '#')).then_with(|| sirala(&a.ad, &b.ad)).then_with(|| a.yol.cmp(&b.yol)) });
+        sira.sort_by(|a, b| { let (a, b) = (&k[*a], &k[*b]); ALFABE.find(bas_harf(&a.ad)).cmp(&ALFABE.find(bas_harf(&b.ad))).then_with(|| sirala(&a.ad, &b.ad)).then_with(|| a.yol.cmp(&b.yol)) });
         let mut harfler: Vec<(char, Vec<usize>)> = Vec::new();
         for i in sira { let h = bas_harf(&k[i].ad); match harfler.iter_mut().find(|x| x.0 == h) { Some(x) => x.1.push(i), None => harfler.push((h, vec![i])) } }
         k.extend(AYARLAR.iter().map(|(ad, uri, s, ek)| Kayit { simge: Some(*s), ek: ek.split(' ').filter(|x| !x.is_empty()).map(esle::harfler).collect(), ..Kayit::yeni(Cins::Ayar, ad, &format!("ms-settings:{uri}")) }));
@@ -72,12 +73,11 @@ impl Katalog {
         Katalog { l: k, harfler, yer }
     }
     pub fn bul(&self, yol: &str) -> Option<usize> { self.yer.get(yol).copied() }
-    pub fn uygulama_sayisi(&self) -> usize { self.l.iter().filter(|k| k.cins == Cins::Uygulama).count() }
     /// Sıralı sonuçlar: (kayıt, kademe, parlatılacak yerler). `ogrenilen`: yolun kullanım puanı.
     pub fn ara(&self, s: &Sorgu, ogrenilen: impl Fn(&str) -> i32) -> Vec<(usize, i32, Vec<(usize, usize)>)> {
         let mut l: Vec<_> = self.l.iter().enumerate().filter(|(_, k)| !k.gizli).filter_map(|(i, k)| {
             let ayar = k.cins == Cins::Ayar;
-            let (a, e) = (s.bul(&k.esle), s.ek(&k.ek, ayar));
+            let (a, e) = (s.bul(&k.esle), s.ek(&k.esle, &k.ek, ayar));
             let (t, p, iz) = match (a, e) { (Some(a), Some(e)) if e > (a.0, a.1) => (e.0, e.1, vec![]), (Some(a), _) => a, (None, Some(e)) => (e.0, e.1, vec![]), _ => return None };
             // dağınık eşleşme yalnız uygulamada: ayar listesi uzun, rastlantı çok
             if ayar && t < 2 { return None }
@@ -91,7 +91,7 @@ impl Katalog {
 /// Windows ayar sayfaları: ad, `ms-settings:` adresi, simge, anahtar kelimeler. Windows 10 1809'dan beri var olanlar.
 const AYARLAR: &[(&str, &str, Simge, &str)] = &[
     ("Ekran", "display", simge::EKRAN, "çözünürlük monitör ölçek display"), ("Gece ışığı ayarları", "nightlight", simge::AY, "night"), ("Ses", "sound", simge::SES, "hoparlör mikrofon sound"), ("Uygulama sesleri", "apps-volume", simge::SES_AZ, "karıştırıcı mixer"),
-    ("Bildirimler", "notifications", simge::ZIL, "eylemler odak rahatsız"), ("Güç ve uyku", "powersleep", simge::GUC, "power sleep ekran"), ("Pil", "batterysaver", simge::PIL, "battery tasarruf"), ("Depolama", "storagesense", simge::DISK, "disk temizlik storage"),
+    ("Bildirimler", "notifications", simge::ZIL, "eylemler odak rahatsız"), ("Güç ve uyku", "powersleep", simge::GUC, "power sleep"), ("Pil", "batterysaver", simge::PIL, "battery tasarruf"), ("Depolama", "storagesense", simge::DISK, "disk temizlik storage"),
     ("Çoklu görev", "multitasking", simge::DOSYALAR, "snap yaslama"), ("Bu bilgisayara yansıtma", "project", simge::EKRAN, "project"), ("Uzak masaüstü", "remotedesktop", simge::DIZUSTU, "rdp remote"), ("Pano geçmişi", "clipboard", simge::YAPISTIR, "clipboard kopyala"), ("Sistem hakkında", "about", simge::BILGI, "bilgisayar özellik ram işlemci sürüm about"),
     ("Bluetooth ve cihazlar", "bluetooth", simge::BLUETOOTH, "kulaklık eşleştir devices"), ("Yazıcılar ve tarayıcılar", "printers", simge::YAZICI, "printer scanner"), ("Fare", "mousetouchpad", simge::FARE, "mouse imleç"), ("Dokunmatik yüzey", "devices-touchpad", simge::FARE, "touchpad"), ("Yazma", "typing", simge::KLAVYE, "klavye otomatik düzeltme"), ("Otomatik kullan", "autoplay", simge::OYNAT, "autoplay"), ("USB", "usb", simge::USB, ""),
     ("Ağ durumu", "network-status", simge::AG, "internet network"), ("Wi-Fi", "network-wifi", simge::WIFI, "wifi kablosuz wireless"), ("Ethernet", "network-ethernet", simge::AG, "kablo"), ("VPN", "network-vpn", simge::KALKAN, "vpn"), ("Uçak modu", "network-airplanemode", simge::UCAK, "airplane"), ("Mobil etkin nokta", "network-mobilehotspot", simge::WIFI_ORTA, "hotspot paylaş"), ("Ara sunucu", "network-proxy", simge::SUNUCU, "proxy vekil"),
@@ -120,7 +120,7 @@ mod sinama {
         let k = ornek();
         assert_eq!(ad(&k, "notepad")[0], "Not Defteri"); assert_eq!(ad(&k, "regedit")[0], "Kayıt Defteri Düzenleyicisi"); assert_eq!(ad(&k, "7zip")[0], "7-Zip");
         assert!(!ad(&k, "uninstall").contains(&"Uninstall 7-Zip".to_string())); assert!(!ad(&k, "cmd").iter().any(|a| a.starts_with("Komut")), "aynı programı paylaşanlar program adıyla çıkmaz");
-        assert_eq!(ad(&k, "duvar kağıdı").len() + ad(&k, "wallpaper").len(), 1); assert_eq!(ad(&k, "wifi")[0], "Wi-Fi"); assert_eq!(ad(&k, "guncelleme")[0], "Windows Update");
+        assert_eq!(ad(&k, "duvar kağıdı"), ["Arka plan"]); assert_eq!(ad(&k, "wallpaper"), ["Arka plan"]); assert_eq!(ad(&k, "wifi ayarları")[0], "Wi-Fi"); assert_eq!(ad(&k, "ses ayar")[0], "Ses"); assert_eq!(ad(&k, "wifi")[0], "Wi-Fi"); assert_eq!(ad(&k, "guncelleme")[0], "Windows Update");
         assert_eq!(ad(&k, "ekran goruntusu")[0], "Ekran görüntüsü"); assert_eq!(ad(&k, "hesap")[0], "Hesap Makinesi"); assert_eq!(ad(&k, "ayarlar")[0], "Ayarlar");
     }
     #[test] fn ogrenilen_one_gecer_ama_kademeyi_asmaz() {
@@ -129,5 +129,12 @@ mod sinama {
         let l = k.ara(&Sorgu::yeni("defter"), |y| if y.ends_with(r"\g") { 70 } else { 0 }); assert_eq!(k.l[l[0].0].ad, "Kayıt Defteri Düzenleyicisi");
         let l = k.ara(&Sorgu::yeni("not"), |y| if !y.contains("Notepad") { 70 } else { 0 }); assert_eq!(k.l[l[0].0].ad, "Not Defteri");
     }
-    #[test] fn sabitlenen_kimlik() { let k = ornek(); let x = k.l[0].uyg(); assert_eq!(x.kimlik, "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"); assert!(k.bul("wbd:hesap").is_some()); assert_eq!(k.uygulama_sayisi(), 11); }
+    #[test] fn sabitlenen_kimlik() { let k = ornek(); let x = k.l[0].uyg(); assert_eq!(x.kimlik, "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"); assert!(k.bul("wbd:hesap").is_some()); }
+    #[test] fn her_tusta_yeterince_hizli() {
+        let l: Vec<Uygulama> = (0..1500).map(|i| u(&format!("Örnek Uygulama {i} Düzenleyicisi"), &format!("x{i}"), "")).collect();
+        let k = Katalog::kur(&l);
+        let t = std::time::Instant::now();
+        for q in ["o", "or", "orn", "ornek uyg", "dzn", "zzzz"] { k.ara(&Sorgu::yeni(q), |_| 0); }
+        let ms = t.elapsed().as_millis(); println!("6 arama, 1500 uygulama: {ms} ms"); assert!(ms < 300);
+    }
 }

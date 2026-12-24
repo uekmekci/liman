@@ -120,8 +120,13 @@ impl Sorgu {
         Some((b.0, b.1, a.izler(b.2)))
     }
     /// Ek adlarla (program dosyasının adı, paket kelimeleri, ayar anahtar kelimeleri): tam (5, -1), başlangıç (3, -60). `zayif`: ayar sayfası bir alt basamakta.
-    pub fn ek(&self, l: &[Vec<char>], zayif: bool) -> Option<(i32, i32)> {
+    /// Çok kelimede her kelime adda ya da ek adlarda bulunmalı; ayar sayfasında "ayar…" kelimesi sayılmaz ("ses ayarları").
+    pub fn ek(&self, a: &Ad, l: &[Vec<char>], zayif: bool) -> Option<(i32, i32)> {
         if self.tam.len() < 2 { return None }
+        if self.kelime.len() > 1 {
+            let k: Vec<_> = self.kelime.iter().filter(|k| !(zayif && k.starts_with(&['a', 'y', 'a', 'r']))).collect();
+            return (!k.is_empty() && k.iter().all(|k| l.iter().any(|e| e.starts_with(k)) || tek(k, a).is_some_and(|b| b.0 >= 3))).then_some((3, -60));
+        }
         l.iter().filter_map(|e| if *e == self.tam { Some(if zayif { (4, -20) } else { (5, -1) }) } else { e.starts_with(&self.tam).then_some((3, -60)) }).max()
     }
 }

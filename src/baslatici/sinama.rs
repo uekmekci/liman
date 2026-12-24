@@ -1,13 +1,13 @@
 //! Arayüz sınamaları: örnek verili sahte dünya, ekrana pencere açılmaz, program başlatılmaz.
 use super::{dis::*, *};
-use crate::{bar::{gorunum::{Yon, sinama::saatte}, panel::sinama::bar_kur}, cekirdek::{sahne::*, sinama_baslat}, gok, sistem::{konak::Uygulama, simge_cikar}};
+use crate::{bar::{gorunum::sinama::saatte, panel::sinama::bar_kur}, cekirdek::{sahne::*, sinama_baslat}, gok, sistem::{konak::Uygulama, simge_cikar}};
 use std::{cell::RefCell, path::Path};
 
 const S32: &str = r"C:\Windows\System32\";
 /// (ad, kimlik, simgesi alınacak Windows programı)
 const UYG: &[(&str, &str, &str)] = &[
-    ("Not Defteri", "Microsoft.WindowsNotepad_x!App", "notepad.exe"), ("Paint", "Microsoft.Paint_x!App", "mspaint.exe"), ("Hesap Makinesi", "Microsoft.WindowsCalculator_x!App", "calc.exe"), ("Komut İstemi", "cmd", "cmd.exe"), ("Kayıt Defteri Düzenleyicisi", "regedit", r"..\regedit.exe"), ("Görev Yöneticisi", "taskmgr", "Taskmgr.exe"),
-    ("Dosya Gezgini", "Microsoft.Windows.Explorer", r"..\explorer.exe"), ("Denetim Masası", "Microsoft.Windows.ControlPanel", "control.exe"), ("Karakter Eşlem", "charmap", "charmap.exe"), ("Ekran Alıntısı Aracı", "Microsoft.ScreenSketch_x!App", "SnippingTool.exe"), ("Büyüteç", "magnify", "Magnify.exe"), ("Ekran Klavyesi", "osk", "osk.exe"),
+    ("Not Defteri", "Microsoft.WindowsNotepad_x!App", "notepad.exe"), ("Paint", "Microsoft.Paint_x!App", "mspaint.exe"), ("Hesap Makinesi", "Microsoft.WindowsCalculator_x!App", "calc.exe"), ("Komut İstemi", "cmd", "cmd.exe"), ("Kayıt Defteri Düzenleyicisi", "regedit", r"C:\Windows\regedit.exe"), ("Görev Yöneticisi", "taskmgr", "Taskmgr.exe"),
+    ("Dosya Gezgini", "Microsoft.Windows.Explorer", r"C:\Windows\explorer.exe"), ("Denetim Masası", "Microsoft.Windows.ControlPanel", "control.exe"), ("Karakter Eşlem", "charmap", "charmap.exe"), ("Ekran Alıntısı Aracı", "Microsoft.ScreenSketch_x!App", "SnippingTool.exe"), ("Büyüteç", "magnify", "Magnify.exe"), ("Ekran Klavyesi", "osk", "osk.exe"),
     ("Ekran Okuyucusu", "narrator", "Narrator.exe"), ("Sistem Bilgisi", "msinfo", "msinfo32.exe"), ("Disk Temizleme", "cleanmgr", "cleanmgr.exe"), ("Sürücüleri Birleştir ve İyileştir", "dfrgui", "dfrgui.exe"), ("Performans İzleyicisi", "perfmon", "perfmon.exe"), ("Kaynak İzleyicisi", "resmon", "resmon.exe"),
     ("Olay Görüntüleyicisi", "eventvwr", "eventvwr.exe"), ("Uzak Masaüstü Bağlantısı", "mstsc", "mstsc.exe"), ("Windows PowerShell", "powershell", r"WindowsPowerShell\v1.0\powershell.exe"), ("Windows Bellek Tanılama", "mdsched", "MdSched.exe"), ("Sistem Yapılandırması", "msconfig", "msconfig.exe"), ("Yazı Tipi Görüntüleyicisi", "fontview", "fontview.exe"),
     ("Microsoft Edge", "MSEdge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), ("Windows Güvenliği", "Microsoft.SecHealthUI_x!App", "SecurityHealthSystray.exe"), ("İnternet Seçenekleri", "inetcpl", "iexpress.exe"), ("Çalıştır", "run", "rundll32.exe"), ("Hızlı Yardım", "quickassist", "quickassist.exe"), ("Ses Düzeyi Karıştırıcı", "sndvol", "SndVol.exe"),
@@ -24,7 +24,7 @@ struct Sahte { l: Kayit, dolu: bool, dizin_yok: bool, bekle: bool, simge: RefCel
 impl Dis for Sahte {
     fn uygulamalar(&self, f: Box<dyn Fn(Arc<Vec<Uygulama>>) + Send + Sync>) { let l = if self.dolu { uygulamalar() } else { vec![] }; ui(move || f(Arc::new(l))) }
     fn simge_hazir(&self, yol: &str) -> Option<Resim> {
-        let e = if let Some(k) = yol.strip_prefix(r"shell:AppsFolder\") { exe(UYG.iter().find(|u| u.1 == k)?.2) } else if yol.to_lowercase().ends_with(".exe") { yol.into() } else { return None };
+        let e = if let Some(k) = yol.strip_prefix(r"shell:AppsFolder\") { exe(UYG.iter().find(|u| u.1 == k)?.2) } else if yol.to_lowercase().ends_with(".exe") { yol.into() } else { let d = std::env::current_dir().unwrap().join("target\\sinama"); let _ = std::fs::create_dir_all(&d); let y = d.join(format!("tür.{}", yol.rsplit_once('.')?.1)); let _ = std::fs::write(&y, b""); y.to_string_lossy().into() };
         self.simge.borrow_mut().entry(e.clone()).or_insert_with(|| simge_cikar::cikar(&e, 96, false)).clone()
     }
     fn simge(&self, _: &str, _: Box<dyn FnOnce(Option<Resim>) + Send>) {}
@@ -90,14 +90,114 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
 
 #[test] fn goruntuler() {
     let k = Kur::default();
-    { let b = ac(k.clone()); b.resim("ev-aksam", &k); b.kesit("ev"); b.s.tekerle(300.0, 400.0, -6.0); b.kesit("liste"); }
-    { let b = ac(Kur { saat: 13.0, duvar: 0x78A9D8, ..k.clone() }); b.yaz("ekran"); b.resim("ara-gunduz", &Kur { saat: 13.0, ..k.clone() }); b.kesit("ara"); }
-    { let b = ac(Kur { saat: 23.5, duvar: 0x0C1230, ..k.clone() }); b.yaz("sınav"); b.kesit("dosya-gece"); b.s.tikla("Aramayı temizle"); b.yaz("128*12,5+64"); b.kesit("hesap"); b.s.t(VK_RETURN); b.kesit("hesap-kopya"); }
+    { let b = ac(k.clone()); b.resim("ev-aksam", &k); b.kesit("ev"); b.s.tekerle(300.0, 400.0, -6.0); b.kesit("liste"); b.s.tikla("U harfi"); b.kesit("liste-son"); }
+    { let k = Kur { saat: 13.0, duvar: 0x78A9D8, ..k.clone() }; let b = ac(k.clone()); b.yaz("ekran"); b.resim("ara-gunduz", &k); b.kesit("ara"); b.s.t(VK_DOWN); b.s.t(VK_DOWN); b.kesit("ara-secim"); let m = b.menu("Ekran Klavyesi"); m.kaydet(Path::new("target/baslatici-menu.png"), Some((Renk::h(0x3A4A60), Renk::h(0x1A2433)))); m.t(VK_ESCAPE); }
+    { let b = ac(Kur { saat: 23.5, duvar: 0x0C1230, ..k.clone() }); b.yaz("sınav"); b.kesit("dosya-gece"); b.s.tikla("Aramayı temizle"); b.yaz("128*12,5+64"); b.kesit("hesap"); b.s.t(VK_RETURN); b.kesit("hesap-kopya"); b.s.tikla("Aramayı temizle"); b.yaz("qwxz"); b.kesit("yok"); }
+    { let b = ac(k.clone()); b.s.tikla("Araçlar grubu"); b.kesit("grup"); let m = b.menu("Komut İstemi"); m.tikla("Gruba ekle"); m.durul(); m.t(VK_ESCAPE); b.v(|v| v.adla(AdNe::Yeni("wbd:ekran".into()))); b.s.p.yenile(); b.s.durul(); b.yaz("Sık kullandıklarım"); b.kesit("yeni-grup"); }
+    // sürüklerken: grup şeridi ve gruplar arası sıra
+    { let b = ac(k.clone()); let (a, h) = (b.s.bul("Paint").unwrap(), b.s.bul("Medya grubu").unwrap()); b.s.bas(Dugme::Sol, a.mx(), a.my()); b.s.fare(a.mx() - 40.0, a.my() + 60.0); b.s.fare(290.0, 590.0); b.kesit("surukle"); b.s.t(VK_ESCAPE); b.s.birak(Dugme::Sol, 300.0, 300.0);
+      let a = b.s.bul("Araçlar grubu").unwrap(); b.s.bas(Dugme::Sol, a.mx(), a.my()); b.s.fare(a.mx() + 80.0, a.my() + 10.0); b.s.fare(h.sag_x() - 30.0, h.my()); b.kesit("grup-sira"); b.s.t(VK_ESCAPE); b.s.birak(Dugme::Sol, h.mx(), h.my()); }
+    // dar ve alçak ekran, yandaki ve üstteki bar, boş bilgisayar, kapalı dizin
+    { let k = Kur { ekran: (1366, 768), sinir: Some((560.0, 420.0)), saat: 9.0, duvar: 0x2F5D43, ..k.clone() }; let b = ac(k.clone()); b.resim("alcak", &k); }
+    { let b = ac(Kur { sinir: Some((360.0, 480.0)), ..k.clone() }); b.kesit("dar"); b.yaz("ses"); b.kesit("dar-ara"); }
+    for (konum, ad) in [(1, "ust"), (2, "sol"), (3, "sag")] { let k = Kur { ekran: (2400, 1400), konum, saat: 11.0, duvar: 0x2F5D43, ..k.clone() }; let b = ac(k.clone()); b.resim(ad, &k); }
+    { let b = ac(Kur { dolu: false, ..k.clone() }); b.s.zaman_ileri(400.0); b.kesit("yukleniyor"); b.s.zaman_ileri(11_000.0); b.kesit("liste-yok"); }
+    { let b = ac(Kur { dizin_yok: true, ..k.clone() }); b.yaz("sınıf"); b.kesit("dizin-yok"); }
+    { let b = ac(Kur { bekle: true, ..k.clone() }); b.yaz("not"); b.s.zaman_ileri(500.0); b.kesit("araniyor"); assert!(b.v(|v| v.araniyor.is_some())); }
 }
 #[test] fn arama_ve_acma() {
     let b = ac(Kur::default());
-    b.yaz("not"); assert_eq!(b.secili(), "Not Defteri"); assert_eq!(b.adlar().last().unwrap(), "Notlar.txt");
+    b.yaz("n"); b.yaz("ot"); assert_eq!(b.secili(), "Not Defteri"); assert_eq!(b.adlar(), ["Not Defteri", "Notlar.txt"]);
     b.s.t(VK_RETURN); b.s.durul();
     let l = b.gun(); assert!(l.contains(&r"aç shell:AppsFolder\Microsoft.WindowsNotepad_x!App".into()) && l.contains(&"PanelKapat".into()), "{l:?}");
     assert_eq!(b.v(|v| v.kullanim.puan(r"shell:AppsFolder\Microsoft.WindowsNotepad_x!App", gok::unix())), 20);
+    dosyalar_dursun(); assert!(ayar::oku(kullanim::DOSYA).unwrap().contains("Notepad"), "öğrenilen kalıcı");
+    // yönetici, ayar sayfası, kendi ayarlarımız, web, dosya
+    let dene = |yaz: &str, ctrl: bool| { b.s.t(VK_HOME); b.v(|v| { v.sorgu.clear(); v.sorgu_degisti(); v.odak_ara() }); b.yaz(yaz); b.gun(); b.s.tus(VK_RETURN, ctrl, false, false); b.s.durul(); b.gun().first().cloned().unwrap_or_default() };
+    assert_eq!(dene("cmd", true), r"yönetici shell:AppsFolder\cmd"); assert_eq!(dene("duvar kağıdı", false), "aç ms-settings:personalization-background"); assert_eq!(dene("win bar", false), "Ayarlar");
+    assert_eq!(dene("ornek.com/a", false), "aç https://ornek.com/a"); assert_eq!(dene("takvimi 2026", false), format!("aç {}", DOSYALAR[1].0)); assert_eq!(dene("kilitle", true), "aç wbd:kilit");
+    // hesap: gruplama noktasız kopyalanır, panel açık kalır
+    assert_eq!(dene("128*12,5+64", false), ""); assert_eq!(pano::yazi_al().as_deref(), Some("1664,5")); assert!(b.v(|v| v.ileti.is_some()));
+    // açılamayan program: panel kapanmaz, söyler
+    b.s.bekle(300, || false); b.gun();
+    b.v(|v| { v.sorgu = "regedit".into(); v.sorgu_degisti() }); b.s.p.yenile(); b.s.durul(); b.s.t(VK_RETURN); b.s.durul();
+    let l = b.gun(); assert!(l.contains(&r"aç shell:AppsFolder\regedit".into()) && !l.contains(&"PanelKapat".into()), "{l:?}"); assert!(b.v(|v| v.ileti.as_ref().is_some_and(|i| i.hata))); b.kesit("hata");
+}
+#[test] fn klavye() {
+    let b = ac(Kur::default());
+    let t = |v| b.s.t(v);
+    t(VK_DOWN); assert_eq!(b.secili(), "Dosyalar"); t(VK_RIGHT); assert_eq!(b.secili(), "Microsoft Edge"); t(VK_DOWN); assert_eq!(b.secili(), "Uzak Masaüstü Bağlantısı"); t(VK_UP); t(VK_LEFT); assert_eq!(b.secili(), "Dosyalar");
+    t(VK_UP); assert_eq!(b.secili(), "", "en üstten yukarı: arama satırı");
+    // Tab bölümden bölüme, sonunda güç düğmesi, sonra başa
+    let mut l = vec![]; for _ in 0..4 { t(VK_TAB); l.push(b.secili()) } assert_eq!(l, ["Dosyalar", "Araçlar", "Sınıf fotoğrafı.png", "7-Zip Dosya Yöneticisi"]);
+    b.s.tus(VK_TAB, false, true, false); assert_eq!(b.secili(), "Sınıf fotoğrafı.png"); t(VK_TAB); t(VK_TAB); assert_eq!(b.secili(), "");
+    t(VK_RETURN); let m = sahne_bul::<MenuGorunum>().expect("güç menüsü klavyeyle açılır"); assert_eq!(m.adlar(), ["Kilitle", "Uyku", "Oturumu kapat", "Yeniden başlat", "Bilgisayarı kapat"]); m.t(VK_ESCAPE); b.s.durul(); assert!(!b.gun().iter().any(|x| x.starts_with("güç")));
+    // satırdayken yazınca arama sürer; geri silme de
+    t(VK_TAB); t(VK_DOWN); b.yaz("pa"); assert_eq!(b.v(|v| v.sorgu.clone()), "pa"); assert_eq!(b.secili(), "Paint");
+    t(VK_DOWN); assert_ne!(b.secili(), "Paint"); t(VK_BACK); assert_eq!(b.v(|v| v.sorgu.clone()), "p"); b.yaz("aint"); assert_eq!(b.adlar(), ["Paint"]);
+    t(VK_DOWN); assert_eq!(b.secili(), "Paint"); t(VK_UP); b.yaz("x"); assert_eq!(b.v(|v| v.sorgu.clone()), "paintx"); assert!(b.adlar().is_empty()); t(VK_RETURN); t(VK_DOWN);
+    // menü tuşu
+    t(VK_BACK); t(VK_APPS); let m = sahne_bul::<MenuGorunum>().expect("menü tuşu"); assert!(m.var("Yönetici olarak aç") && m.var("Bardan kaldır")); m.t(VK_ESCAPE); b.s.durul();
+    // PageDown / End listeyi izler
+    b.v(|v| v.sayfa_ac(Sayfa::Ev)); b.s.durul(); t(VK_DOWN); t(VK_END); assert!(b.s.var(&b.secili()), "son öğe görünür"); t(VK_PRIOR); assert!(b.s.var(&b.secili())); t(VK_HOME); assert_eq!(b.secili(), "Dosyalar"); assert!(b.v(|v| v.liste.1) < 1.0);
+    // Esc: önce gruptan çıkar, sonra paneli kapatır
+    t(VK_TAB); t(VK_RETURN); assert_eq!(b.v(|v| v.sayfa.clone()), Sayfa::Grup(0)); t(VK_ESCAPE); assert_eq!(b.v(|v| v.sayfa.clone()), Sayfa::Ev); assert!(b.s.p.gorunur());
+    t(VK_ESCAPE); b.s.durul(); assert!(!b.s.p.gorunur());
+}
+#[test] fn grup_islemleri() {
+    let b = ac(Kur::default());
+    let g = || b.v(|v| v.gruplar.clone());
+    let menuden = |ad: &str, l: &[&str]| { let m = b.menu(ad); m.tikla(l[0]); if l.len() > 1 { let a = pencereler().into_iter().filter(|p| p.ile::<MenuGorunum, _>(|_, _| ()).is_some()).map(Sahne::al).find(|a| a.var(l[1])).expect("alt menü"); a.tikla(l[1]) } b.s.durul() };
+    // ekle, yeni grup, adlandır
+    menuden("Paint", &["Gruba ekle", "İnternet"]); assert!(g()[1].yollar.contains(&r"shell:AppsFolder\Microsoft.Paint_x!App".to_string()));
+    menuden("Dosyalar", &["Gruba ekle", "Yeni grup…"]); b.yaz("İş=1"); b.s.t(VK_RETURN); assert_eq!((g().len(), g()[4].ad.as_str(), g()[4].yollar.clone()), (5, "İş1", vec!["wbd:dosya".to_string()])); assert_eq!(b.v(|v| v.sayfa.clone()), Sayfa::Grup(4));
+    b.s.t(VK_F2); b.yaz("Belgeler"); b.s.t(VK_RETURN); assert_eq!(g()[4].ad, "Belgeler");
+    b.s.t(VK_F2); b.yaz("vazgeç"); b.s.t(VK_ESCAPE); assert_eq!(g()[4].ad, "Belgeler"); assert!(b.s.p.gorunur());
+    // son üye çıkınca grup kalkar
+    menuden("Dosyalar", &["Gruptan çıkar"]); assert_eq!((g().len(), b.v(|v| v.sayfa.clone())), (4, Sayfa::Ev));
+    // sürükleyerek: gruplar arası sıra, grup içi sıra, şeride bırakma, yeni grup
+    let git = |a: Kutu, x: f32, y: f32| { b.s.bas(Dugme::Sol, a.mx(), a.my()); b.s.fare(a.mx() + 9.0, a.my() + 9.0); b.s.fare(x, y); b.s.birak(Dugme::Sol, x, y); b.s.durul() };
+    let (a, m) = (b.s.bul("Araçlar grubu").unwrap(), b.s.bul("Medya grubu").unwrap());
+    git(a, m.sag_x() - 5.0, m.my()); assert_eq!(g().iter().map(|g| g.ad.as_str()).collect::<Vec<_>>(), ["İnternet", "Medya", "Araçlar", "Erişilebilirlik ve yardım"]);
+    b.s.tikla("Araçlar grubu"); assert_eq!(b.adlar(), ["Görev Yöneticisi", "Kayıt Defteri Düzenleyicisi", "Denetim Masası", "Komut İstemi", "Hesap Makinesi"]);
+    let (a, h) = (b.s.bul("Hesap Makinesi").unwrap(), b.s.bul("Görev Yöneticisi").unwrap());
+    git(a, h.x + 4.0, h.my()); assert_eq!(b.adlar()[0], "Hesap Makinesi"); assert!(g()[2].yollar.contains(&r"shell:AppsFolder\yok".to_string()), "bulunmayan yol dosyada kalır");
+    b.s.tikla("Geri");
+    let a = b.s.bul("Not Defteri").unwrap(); let boy = b.s.p.boyut().1;
+    git(a, 90.0, boy - 73.0); assert!(g()[0].yollar.iter().any(|y| y.contains("Notepad")), "şeritteki ilk grup");
+    // dağıt ve dosya
+    menuden("İnternet grubu", &["Grubu dağıt"]); assert_eq!(g().len(), 3); b.kesit("dagitildi");
+    dosyalar_dursun(); assert_eq!(gruplar::oku(&ayar::oku(gruplar::DOSYA).unwrap()), g());
+}
+#[test] fn bara_surukleme_ve_sabitleme() {
+    let b = ac(Kur::default());
+    let (a, boy) = (b.s.bul("Paint").unwrap(), b.s.p.boyut().1);
+    b.s.bas(Dugme::Sol, a.mx(), a.my()); b.s.fare(a.mx(), a.my() + 40.0); assert!(b.gun().is_empty());
+    b.s.fare(300.0, boy + 30.0); b.s.durul(); assert!(b.gun().iter().any(|x| x.starts_with(r"sürükle shell:AppsFolder\Microsoft.Paint")));
+    b.s.fare(300.0, boy - 200.0); b.s.durul(); assert!(b.gun().contains(&"SurukleIptal".into()));
+    b.s.fare(300.0, boy + 30.0); b.s.birak(Dugme::Sol, 300.0, boy + 30.0); b.s.durul(); assert_eq!(b.gun().last().unwrap(), "SurukleBirak"); assert!(b.v(|v| v.tasinan.is_none()));
+    // grup sürüklenirken bar karışmaz
+    let a = b.s.bul("Medya grubu").unwrap(); b.s.bas(Dugme::Sol, a.mx(), a.my()); b.s.fare(a.mx(), boy + 30.0); b.s.birak(Dugme::Sol, a.mx(), boy + 30.0); assert!(b.gun().is_empty());
+    // menüden kaldır / sabitle: sayfa hemen yenilenir
+    b.menu("Paint").tikla("Bardan kaldır"); b.s.bekle(200, || false); assert!(!b.v(|v| v.yer.iter().any(|y| y.b == Bolum::Sabit && y.ad == "Paint")));
+    b.yaz("paint"); b.menu("Paint").tikla("Bara sabitle"); b.s.bekle(200, || false); assert!(kabuk::sabitler().iter().any(|u| u.ad == "Paint"));
+    // bar klasörü yerinde açılır
+    b.s.tikla("Aramayı temizle"); b.s.tikla("Bakım"); assert_eq!(b.adlar().len(), 4); b.s.tikla("Sistem Bilgisi"); assert!(b.gun().contains(&r"aç shell:AppsFolder\msinfo".into()));
+}
+#[test] fn harf_cetveli_ve_gec_dosyalar() {
+    let b = ac(Kur { gruplar: None, ..Kur::default() });
+    // gruplar.txt yoktu: hazır gruplar kuruldu ve yazıldı
+    dosyalar_dursun(); let g = gruplar::oku(&ayar::oku(gruplar::DOSYA).unwrap()); assert_eq!(g.iter().map(|g| g.ad.as_str()).collect::<Vec<_>>(), ["Geliştirici", "İnternet", "Ofis", "Medya", "Araçlar"]);
+    b.s.tikla("K harfi"); let k = b.s.bul("Karakter Eşlem").unwrap(); assert!(k.y < 160.0, "{k:?}");
+    // son harf üste gelemese de cetvelde seçili kalır
+    b.s.tikla("Y harfi"); assert_eq!(b.v(|v| v.harf_istek.map(|h| h.0)), Some('Y')); b.s.tekerle(300.0, 300.0, 1.0); assert_eq!(b.v(|v| v.harf_istek), None);
+    // cetvelde sürükleme
+    let (a, z) = (b.s.bul("Başa dön").unwrap(), b.s.bul("D harfi").unwrap()); b.s.bas(Dugme::Sol, z.mx(), z.my()); b.s.fare(a.mx() + 2.0, a.my()); b.s.birak(Dugme::Sol, a.mx() + 2.0, a.my()); assert!(b.v(|v| v.liste.1) < 1.0);
+    // geç gelen yanıt görünen satırı oynatmaz, seçim öğede kalır; eski aramanın yanıtı atılır
+    b.yaz("sınav"); b.s.t(VK_DOWN); let (once, sec, no) = (b.adlar(), b.secili(), b.v(|v| v.ara_no));
+    b.v(|v| { v.yanit_geldi(no, Yanit { l: vec![Dosya::yeni(r"C:\Users\deniz\Desktop\Sınav.txt", false, 0), Dosya::yeni(&DOSYALAR[0].0.to_ascii_uppercase(), false, 0)], ..Default::default() }); v.yanit_geldi(no - 1, Yanit { l: vec![Dosya::yeni(r"C:\eski sınav.txt", false, 0)], ..Default::default() }) }); b.s.p.yenile(); b.s.durul();
+    let sonra = b.adlar(); assert_eq!((&sonra[..once.len()], sonra.len(), b.secili()), (&once[..], once.len() + 1, sec));
+}
+#[test] fn web() {
+    for (s, y) in [("ornek.com", Some("https://ornek.com")), ("https://a.b/c d", None), ("http://yerel.lan/x", Some("http://yerel.lan/x")), ("www.meb.gov.tr", Some("https://www.meb.gov.tr")), ("localhost:3000/a", Some("http://localhost:3000/a")), ("rapor.docx", None), ("3.5", None), ("a..com", None), ("com", None), ("file:///c:/x", None)] { assert_eq!(web_adresi(s).as_deref(), y, "{s}") }
 }
