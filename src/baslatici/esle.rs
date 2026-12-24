@@ -105,7 +105,6 @@ impl Sorgu {
         let kelime: Vec<Vec<char>> = s.split_whitespace().map(|k| k.chars().filter_map(harf).take(64).collect::<Vec<_>>()).filter(|k| !k.is_empty()).take(8).collect();
         Sorgu { tam: kelime.join(&' '), kelime }
     }
-    pub fn bos(&self) -> bool { self.tam.is_empty() }
     pub fn boy(&self) -> usize { self.tam.len() }
     pub fn kelimeler(&self) -> impl Iterator<Item = String> + '_ { self.kelime.iter().map(|k| k.iter().collect()) }
     /// (kademe, puan, asıl metinde parlatılacak bayt aralıkları)

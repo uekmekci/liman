@@ -22,7 +22,7 @@ const DOSYALAR: &[(&str, bool)] = &[(r"C:\Users\deniz\Documents\Sınav soruları
 type Kayit = Rc<RefCell<Vec<String>>>;
 struct Sahte { l: Kayit, dolu: bool, dizin_yok: bool, bekle: bool, simge: RefCell<HashMap<String, Option<Resim>>> }
 impl Dis for Sahte {
-    fn uygulamalar(&self, f: Box<dyn Fn(Arc<Vec<Uygulama>>) + Send + Sync>) { let l = if self.dolu { uygulamalar() } else { vec![] }; ui(move || f(Arc::new(l))) }
+    fn uygulamalar(&self, f: Box<dyn Fn(Arc<Vec<Uygulama>>) + Send + Sync>) { if self.dolu { ui(move || f(Arc::new(uygulamalar()))) } } // boş bilgisayar: liste hâlâ okunuyor
     fn simge_hazir(&self, yol: &str) -> Option<Resim> {
         let e = if let Some(k) = yol.strip_prefix(r"shell:AppsFolder\") { exe(UYG.iter().find(|u| u.1 == k)?.2) } else if yol.to_lowercase().ends_with(".exe") { yol.into() } else { let d = std::env::current_dir().unwrap().join("target\\sinama"); let _ = std::fs::create_dir_all(&d); let y = d.join(format!("tür.{}", yol.rsplit_once('.')?.1)); let _ = std::fs::write(&y, b""); y.to_string_lossy().into() };
         self.simge.borrow_mut().entry(e.clone()).or_insert_with(|| simge_cikar::cikar(&e, 96, false)).clone()
@@ -51,7 +51,7 @@ fn sabitler() -> Vec<Uyg> {
     let u = |i: usize| Uyg { exe: exe(UYG[i].2), ..Uyg::yeni(UYG[i].0, &format!(r"shell:AppsFolder\{}", UYG[i].1)) };
     vec![Uyg::yeni("", "wbd:dosya"), u(24), u(0), Uyg::yeni("", "wbd:hesap"), Uyg { uyeler: vec![u(13), u(17), u(5), u(22)], ..Uyg::yeni("Bakım", "wbd:klasor:1") }, u(1), Uyg::yeni("", "wbd:ekran"), u(19)]
 }
-struct Kurulu { s: Sahne, bar: Sahne, l: Kayit }
+struct Kurulu { s: Sahne, bar: Sahne, l: Kayit, yer: panel::BarYeri }
 #[derive(Clone)] struct Kur { ekran: (i32, i32), konum: u8, saat: f64, duvar: u32, sinir: Option<(f32, f32)>, dolu: bool, dizin_yok: bool, bekle: bool, gruplar: Option<&'static str> }
 const GRUP: &str = "Araçlar=shell:AppsFolder\\taskmgr|shell:AppsFolder\\regedit|shell:AppsFolder\\Microsoft.Windows.ControlPanel|shell:AppsFolder\\cmd|shell:AppsFolder\\yok|wbd:hesap\r\nİnternet=shell:AppsFolder\\MSEdge|shell:AppsFolder\\mstsc|shell:AppsFolder\\quickassist\r\nMedya=shell:AppsFolder\\Microsoft.Paint_x!App|shell:AppsFolder\\sndvol\r\nErişilebilirlik ve yardım=shell:AppsFolder\\magnify|shell:AppsFolder\\osk|shell:AppsFolder\\narrator\r\n";
 impl Default for Kur { fn default() -> Kur { Kur { ekran: (1920, 1080), konum: 0, saat: 17.2, duvar: 0x5B3A6E, sinir: None, dolu: true, dizin_yok: false, bekle: false, gruplar: Some(GRUP) } } }
@@ -73,7 +73,7 @@ fn ac(k: Kur) -> Kurulu {
     let hiza = if k.konum >= 2 { yer.uzun / 2.0 } else { 33.0 };
     panel::ac::<BaslaticiIcerik>(&p, yer, hiza, if k.konum >= 2 { 0.5 } else { 0.0 });
     let s = Sahne { p }; s.durul(); bar.durul();
-    Kurulu { s, bar, l }
+    Kurulu { s, bar, l, yer }
 }
 impl Kurulu {
     fn v<R>(&self, f: impl FnOnce(&mut BaslaticiIcerik) -> R) -> R { self.s.p.ile::<P, _>(|v, _| f(&mut v.i)).unwrap() }
@@ -101,7 +101,7 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     { let k = Kur { ekran: (1366, 768), sinir: Some((560.0, 420.0)), saat: 9.0, duvar: 0x2F5D43, ..k.clone() }; let b = ac(k.clone()); b.resim("alcak", &k); }
     { let b = ac(Kur { sinir: Some((360.0, 480.0)), ..k.clone() }); b.kesit("dar"); b.yaz("ses"); b.kesit("dar-ara"); }
     for (konum, ad) in [(1, "ust"), (2, "sol"), (3, "sag")] { let k = Kur { ekran: (2400, 1400), konum, saat: 11.0, duvar: 0x2F5D43, ..k.clone() }; let b = ac(k.clone()); b.resim(ad, &k); }
-    { let b = ac(Kur { dolu: false, ..k.clone() }); b.s.zaman_ileri(400.0); b.kesit("yukleniyor"); b.s.zaman_ileri(11_000.0); b.kesit("liste-yok"); }
+    { let b = ac(Kur { dolu: false, ..k.clone() }); b.s.zaman_ileri(400.0); b.kesit("yukleniyor"); b.s.zaman_ileri(11_000.0); assert!(b.s.p.ile::<P, _>(|v, _| !v.i.okunamadi).unwrap(), "süren okuma hata sayıldı"); b.v(|v| v.liste_geldi(&[])); b.s.p.yenile(); b.kesit("liste-yok"); }
     { let b = ac(Kur { dizin_yok: true, ..k.clone() }); b.yaz("sınıf"); b.kesit("dizin-yok"); }
     { let b = ac(Kur { bekle: true, ..k.clone() }); b.yaz("not"); b.s.zaman_ileri(500.0); b.kesit("araniyor"); assert!(b.v(|v| v.araniyor.is_some())); }
 }
@@ -197,6 +197,50 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     b.yaz("sınav"); b.s.t(VK_DOWN); let (once, sec, no) = (b.adlar(), b.secili(), b.v(|v| v.ara_no));
     b.v(|v| { v.yanit_geldi(no, Yanit { l: vec![Dosya::yeni(r"C:\Users\deniz\Desktop\Sınav.txt", false, 0), Dosya::yeni(&DOSYALAR[0].0.to_ascii_uppercase(), false, 0)], ..Default::default() }); v.yanit_geldi(no - 1, Yanit { l: vec![Dosya::yeni(r"C:\eski sınav.txt", false, 0)], ..Default::default() }) }); b.s.p.yenile(); b.s.durul();
     let sonra = b.adlar(); assert_eq!((&sonra[..once.len()], sonra.len(), b.secili()), (&once[..], once.len() + 1, sec));
+}
+/// Program kurulunca liste yenilenir ve sıra numaraları kayar: açık menü, seçili satır ve sürüklenen öğe başka programa dönüşmemeli.
+#[test] fn liste_yenilenince_hedef_kaymaz() {
+    let b = ac(Kur::default());
+    let yeni = || { let mut l = uygulamalar(); l.insert(0, Uygulama { ad: "Aaa Yeni Kurulan".into(), yol: r"shell:AppsFolderaa".into(), exe: String::new() }); l };
+    const PAINT: &str = r"aç shell:AppsFolder\Microsoft.Paint_x!App";
+    // seçili satır: yeni liste geldi, kare çizilmeden Enter
+    b.yaz("paint"); assert_eq!(b.secili(), "Paint"); b.gun();
+    b.v(|v| v.liste_geldi(&yeni())); b.s.p.ile::<P, _>(|v, p| v.i.tus(VK_RETURN, false, false, p));
+    b.s.durul(); let l = b.gun(); assert!(!l.iter().any(|x| x.starts_with("aç ") && x != PAINT), "{l:?}");
+    assert_eq!(b.secili(), "Paint");
+    // açık menü (arama sonucundaki satırın)
+    let m = b.menu("Paint"); b.v(|v| v.liste_geldi(&uygulamalar())); m.tikla("Aç"); b.s.durul();
+    let l = b.gun(); assert!(l.contains(&PAINT.into()), "{l:?}");
+}
+/// Boşta işlemci harcanmaz: her durumda canlandırma kısa sürede durulur (bekleyen durum sabit durur, süre dolunca tek kare çizilir).
+#[test] fn her_durumda_durulur() {
+    let d = |b: &Kurulu, ad: &str| { b.s.p.yenile(); let d = b.s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ad}: {d:?}") };
+    let b = ac(Kur::default()); d(&b, "ev");
+    let k = b.s.bul("Paint").unwrap(); b.s.p.girdi(|g| g.sakin = false); b.s.fare(k.mx(), k.my()); d(&b, "üzerinde");
+    b.s.p.girdi(|g| g.sakin = false); b.s.tikla("K harfi"); d(&b, "harf"); b.s.p.girdi(|g| g.sakin = false); b.s.tekerle(300.0, 400.0, -6.0); d(&b, "kaydırma");
+    b.s.p.girdi(|g| g.sakin = false); b.yaz("sınav"); d(&b, "arama"); b.s.t(VK_DOWN); d(&b, "seçim");
+    b.v(|v| v.bildir("“Örnek” açılamadı. Taşınmış ya da kaldırılmış olabilir.".into(), true)); d(&b, "hata");
+    b.s.tikla("Aramayı temizle"); b.yaz("128*12,5+64"); b.s.t(VK_RETURN); assert_eq!(b.v(|v| v.ileti.as_ref().map(|i| (i.yazi.clone(), i.hata))), Some(("1664,5 kopyalandı".into(), false))); d(&b, "kopyalandı");
+    b.s.tikla("Aramayı temizle"); b.s.tikla("Başa dön"); b.s.tikla("Araçlar grubu"); d(&b, "grup"); b.v(|v| v.adla(AdNe::Grup(0))); d(&b, "adlama"); b.s.t(VK_ESCAPE);
+    b.v(|v| v.sayfa_ac(Sayfa::Ev)); b.s.p.yenile(); b.s.durul(); let k = b.s.bul("Paint").unwrap(); b.s.bas(Dugme::Sol, k.mx(), k.my()); b.s.fare(k.mx() - 40.0, k.my() + 60.0); d(&b, "sürükleme"); b.s.t(VK_ESCAPE); b.s.birak(Dugme::Sol, 300.0, 300.0);
+    drop(b);
+    { let b = ac(Kur { dolu: false, ..Kur::default() }); d(&b, "okunuyor"); b.v(|v| v.liste_geldi(&[])); d(&b, "okunamadı"); }
+    { let b = ac(Kur { bekle: true, ..Kur::default() }); b.yaz("not"); d(&b, "aranıyor"); }
+    { let b = ac(Kur { dizin_yok: true, sinir: Some((360.0, 480.0)), ..Kur::default() }); b.yaz("sınıf"); d(&b, "dizin yok, dar"); b.s.tikla("Aramayı temizle"); b.yaz("qwxz"); d(&b, "sonuç yok"); }
+}
+/// Kapandıktan iki dakika sonra yalnız ilk karenin simgeleri tutulur; erken açılırsa hiçbiri bırakılmaz; bırakılan, satırı görününce yine gelir.
+#[test] fn kapaninca_bellek_birakilir() {
+    let b = ac(Kur::default());
+    const PAINT: &str = r"shell:AppsFolder\Microsoft.Paint_x!App";
+    let say = || b.v(|v| v.simgeler.len());
+    let gez = || { for _ in 0..14 { b.s.tekerle(300.0, 400.0, -6.0) } b.yaz("sınav") };
+    let ac_yine = || { panel::ac::<BaslaticiIcerik>(&b.s.p, b.yer, 33.0, 0.0); b.s.durul() };
+    let ilk = say(); gez(); let hepsi = say(); assert!(hepsi > ilk + 10, "simgeler satırı görününce istenir: {ilk} {hepsi}");
+    panel::kapat::<BaslaticiIcerik>(&b.s.p); b.s.durul(); b.s.zaman_ileri(60_000.0); assert_eq!(say(), hepsi);
+    ac_yine(); b.s.zaman_ileri(70_000.0); assert_eq!(say(), hepsi, "açıkken bırakıldı");
+    panel::kapat::<BaslaticiIcerik>(&b.s.p); b.s.durul(); b.s.zaman_ileri(121_000.0);
+    let kalan = say(); assert!(kalan <= ilk && kalan >= 8, "{kalan} {ilk}"); assert!(b.v(|v| v.simgeler.contains_key(PAINT) && v.istenen.len() == kalan));
+    ac_yine(); assert!(b.s.var("Paint")); gez(); assert_eq!(say(), hepsi);
 }
 #[test] fn web() {
     for (s, y) in [("ornek.com", Some("https://ornek.com")), ("https://a.b/c d", None), ("http://yerel.lan/x", Some("http://yerel.lan/x")), ("www.meb.gov.tr", Some("https://www.meb.gov.tr")), ("localhost:3000/a", Some("http://localhost:3000/a")), ("rapor.docx", None), ("3.5", None), ("a..com", None), ("com", None), ("file:///c:/x", None)] { assert_eq!(web_adresi(s).as_deref(), y, "{s}") }

@@ -71,6 +71,8 @@ pub fn tazele(bitince: impl Fn() + Send + Sync + 'static) {
         }
     })
 }
+/// Ad listelerini bırakır (taranmakta olan hariç); bir sonraki `tazele` yeniden okur.
+pub fn bosalt() { for k in kilit(&KOKLER).iter_mut().filter(|k| !k.taraniyor) { (k.l, k.an) = (Arc::default(), None) } }
 fn bilinen(k: &GUID) -> Option<PathBuf> { unsafe { let p = SHGetKnownFolderPath(k, KF_FLAG_DONT_VERIFY, None).ok()?; let y = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); y.filter(|y| !y.is_empty()).map(PathBuf::from) } }
 
 /// Tazelik ve yakınlık kademe içinde sıralar; dosyanın uzantısız adı tam yazıldıysa en üstte.

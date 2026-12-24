@@ -26,7 +26,7 @@ impl Dis for Gercek {
     fn uygulamalar(&self, f: Box<dyn Fn(Arc<Vec<Uygulama>>) + Send + Sync>) { konak::uygulamalari_izle(f) }
     fn simge_hazir(&self, yol: &str) -> Option<Resim> { konak::simge_hazir(yol, 96) }
     fn simge(&self, yol: &str, f: Box<dyn FnOnce(Option<Resim>) + Send>) { konak::simge(yol, 96, f) }
-    fn tazele(&self, f: Box<dyn Fn() + Send + Sync>) { dosyalar::tazele(move || f()) }
+    fn tazele(&self, f: Box<dyn Fn() + Send + Sync>) { konak::uygulamalari_tazele(); dosyalar::tazele(move || f()) }
     fn son_dosyalar(&self, f: Box<dyn FnOnce(Vec<Dosya>) + Send>) { is_sonra(|| dosyalar::son_dosyalar_esz(4), f) }
     fn dosya_ara(&self, yazi: &str, f: Yaniti) {
         dizin::vazgec();

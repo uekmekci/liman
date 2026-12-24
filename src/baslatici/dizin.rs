@@ -18,7 +18,8 @@ pub fn ara(yazi: &str, f: impl Fn(Yanit) + Send + 'static) {
         d.son_no += 1;
         (d.yuruyen, d.mesgul) = (d.son_no, None);
         let no = d.son_no;
-        if std::thread::Builder::new().name("dizin".into()).stack_size(1 << 20).spawn(move || dongu(no)).is_err() { d.yuruyen = 0 }
+        // iş parçacığı arayüzde açılmaz: üçüncü harfte ilk kez çağrılır, CreateThread yüklü bilgisayarda yüzlerce ms tutabiliyor
+        crate::cekirdek::is(move || if std::thread::Builder::new().name("dizin".into()).stack_size(1 << 20).spawn(move || dongu(no)).is_err() { let mut d = kilit(&D); if d.yuruyen == no { d.yuruyen = 0 } });
     }
     ZIL.notify_all();
 }
@@ -158,6 +159,12 @@ impl Oturum {
 #[cfg(test)]
 mod sinama {
     use super::{super::esle, *};
+    /// İş parçacığı arka plandan açılır; yanıt yine gelir (gerçek dizin, salt okuma; yalnız geldiğine bakılır).
+    #[test] fn ara_yanitlar() {
+        let (g, a) = std::sync::mpsc::channel();
+        ara("wbd-olmayan-dosya-adi", move |y| if y.bitti { let _ = g.send(()); });
+        a.recv_timeout(Duration::from_secs(60)).expect("dizin yanıtlamadı");
+    }
     #[test] fn sorgu_metni() {
         assert_eq!(temiz("ra\"p*or'"), "rapor"); let s = sql(&[vec!["a".into(), "b".into()], vec!["c".into()]]);
         assert!(s.contains("CONTAINS(System.FileName, '\"a*\" OR \"b*\"') AND CONTAINS(System.FileName, '\"c*\"')"), "{s}");
