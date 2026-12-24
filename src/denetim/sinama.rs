@@ -348,3 +348,7 @@ fn kuyruga_git(s: &Sahne, x: f32, y: f32) { s.fare(x, y) }
     let ust = s.bul("Geri").unwrap(); for x in [ust.sag_x() + 60.0, ust.sag_x() + 120.0] { for y in 0..6 { s.tekerle(x, ust.y + y as f32 * 7.0, 1.0) } }
     assert!(!istekler().iter().any(|i| matches!(i, Istek::UygSes(..))), "görünmeyen kaydırıcı tekeri aldı");
 }
+#[test] fn olay_firtinasi() {
+    for t in 1..=4 { let k = ac(dolu(), 13.0, 0x78A9D8, t as u8 - 1); firtina(t, 400); for p in pencereler() { p.kapat() } k.s.durul(); }
+    ayarlar::degistir(|a| *a = Default::default());
+}

@@ -590,4 +590,9 @@ mod sinama {
         }
         masa::duvar_kur(None); gok::ani_sabitle(None);
     }
+    #[test] fn olay_firtinasi() {
+        sinama_baslat();
+        for t in 1..=4 { sifirla(0x3A4A6B); let s = sahne(900.0, 700.0); firtina_ile(t, 400, |ad, o| t % 2 == 0 || ad != "Kapat" && !matches!(o, Olay::Tus { tus: 27, .. })); for p in pencereler() { p.kapat() } s.durul(); }
+        sifirla(0x3A4A6B);
+    }
 }

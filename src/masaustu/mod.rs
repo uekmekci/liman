@@ -403,4 +403,8 @@ pub mod sinama {
             let y = yerler((en, 700.0), o.cizgi, o.boy, true, 2); assert!(y.cizgi.0 >= 72.0 && y.kart.0 >= 72.0, "sol bar {en} {b} {s}: {y:?}");
         } } }
     }
+    #[test] fn olay_firtinasi() {
+        for t in 1..=3 { kur_(17.2, Some(ornek(3, 80, 9.8)), KOYU, |a| a.saat_stil = t as u8); sahne::firtina(t, 300); }
+        ayarlar::degistir(|a| *a = Default::default()); gok::kaydir(0); gok::ani_sabitle(None);
+    }
 }

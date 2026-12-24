@@ -527,3 +527,17 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
         assert!(!s.p.acik());
     }
 }
+/// Yalnız gezinme: silen, taşıyan, program açan ya da klasörün dışına çıkan hiçbir olay gönderilmez.
+#[test] fn olay_firtinasi() {
+    let y = yazi(&ornek());
+    for t in 1..=3 {
+        let s = ac(&[y.clone(), format!(r"{y}\Faturalar")], 1340.0, 780.0);
+        sahne::firtina_ile(t, 300, |ad, o| match o {
+            Olay::Bas { d: Dugme::Sol, .. } | Olay::Birak { .. } => ["Teklif", "Bütçe", "Sunum", "notlar", "kayıt", "Kapadokya", "Sahil", "Yayla", "Faturalar", "Arşiv", "Aralık", "Sekme: ", "Karo görünümü", "Liste görünümü"].iter().any(|a| ad.starts_with(a)),
+            Olay::Bas { .. } | Olay::Yazi(_) => false,
+            Olay::Tus { tus, ctrl, alt, .. } => !ctrl && !alt && [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_ESCAPE, VK_F5].iter().any(|v| v.0 == *tus),
+            _ => true,
+        });
+        drop(s);
+    }
+}
