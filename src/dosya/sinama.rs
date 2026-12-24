@@ -318,7 +318,9 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
 }
 
 // ---------- gerçek süreçte görülen hata sınıfları
-#[track_caller] fn durulur(s: &Sahne2, ne: &str) { let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ne}: {d:?}") }
+#[track_caller] fn durulur(s: &Sahne2, ne: &str) { let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ne}: {d:?}");
+    // kendini postalayan kare: canlandırma yok ama her kare bir yenisini ister
+    let k = s.g(|g| g.simgeler.kare()); dongu::pompala(200); let n = s.g(|g| g.simgeler.kare()) - k; assert!(n < 6, "{ne}: girdi yokken 200 ms'de {n} kare") }
 /// Her durumda çizim durulur: boşta işlemci kullanılmaz.
 #[test] fn bosta_durulur() {
     let k = ornek();
@@ -379,6 +381,28 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     s.ctrl(VK_L); s.yaz(&format!("{y}\\a")); let i = s.g(|g| g.adres.as_ref().unwrap().iptal.clone()); s.yaz(" "); assert!(i.edildi() && !s.g(|g| g.adres.as_ref().unwrap().iptal.edildi()));
     assert_eq!(tara::tara_esz(&format!("{y}\\a klasör"), false, &i, |_| {}), Err(1223), "vazgeçilen tarama diske gitmez");
     s.dur(100); assert_eq!(s.g(|g| g.adres.as_ref().unwrap().oneriler.len()), 1); s.t(VK_ESCAPE);
+}
+/// Ad kutusu odağı yitirince: geçerli ad işlenir, geçersiz ad kutuda kalır; kare kare yeniden denenmez, odak çalınmaz.
+#[test] fn ad_kutusu_odagi() {
+    let (k, y) = uc_satir("adkutusu");
+    let s = ac(&[y.clone()], 1200.0, 700.0);
+    let ad = || s.y(|y| y.adlanan.as_ref().map(|a| a.metin.clone()));
+    s.tikla("dosya 1.txt"); s.t(VK_F2); s.ctrl(VK_A); s.yaz("a:b"); s.tikla("dosya 3.txt"); s.dur(30);
+    assert_eq!(ad().as_deref(), Some("a:b"), "geçersiz ad yitmez"); assert!(s.g(|g| g.bildirim.as_ref().is_some_and(|b| b.hata))); durulur(&s, "geçersiz ad");
+    s.ctrl(VK_A); s.yaz("c.txt"); assert_eq!(ad().as_deref(), Some("c.txt"), "yazmaya devam edilir"); s.t(VK_ESCAPE); assert_eq!(ad(), None);
+    // ad yazılırken soru açıldı
+    s.t(VK_F2); s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::bilgi("Bir iş", "bitti"), p)); durulur(&s, "ad kutusu açıkken soru"); s.t(VK_ESCAPE); s.dur(20); s.t(VK_ESCAPE);
+    // öbür bölmeye geçildi: orada kalan ad işlenir
+    s.t(VK_F6); s.bekle(); s.t(VK_TAB); s.p.ile::<Gezgin, _>(|g, p| { let i = g.yer().gor.iter().position(|s| s.ad == "dosya 1.txt").unwrap(); g.yer_mut().yalniz(i); g.adlandir(p) }); s.dur(20); s.ctrl(VK_A); s.yaz("a.txt"); assert!(!s.g(|g| g.sagda));
+    s.p.ile::<Gezgin, _>(|g, p| g.bolme_sec(true, p)); s.dur(30); assert!(s.g(|g| g.sagda && g.sekmeler[0].adlanan.is_none())); assert!(s.0.bekle(4000, || k.join("a.txt").exists())); s.bekle(); durulur(&s, "öbür bölme");
+    s.t(VK_F6);
+    // süzme kutusuna geçilince odak orada kalır
+    s.tikla("dosya 2.txt"); s.t(VK_F2); s.ctrl(VK_A); s.yaz("b.txt"); s.ctrl(VK_F); s.dur(30); assert_eq!(ad(), None); assert_eq!(s.p.girdi(|g| g.odak()), Some(kimlik("ara-kutusu"))); assert!(s.0.bekle(4000, || k.join("b.txt").exists()));
+    s.0.bekle(4000, || s.g(|g| g.isler.is_empty())); s.bekle(); s.t(VK_ESCAPE);
+    // sekme değişince yazılan ad işlenir; arkadaki iş bitince yazılan ad silinmez
+    s.tikla("dosya 3.txt"); s.t(VK_F2); s.ctrl(VK_A); s.yaz("c.txt"); s.p.ile::<Gezgin, _>(|g, p| g.is_yap(p, true, |b| { b(isler::IsDurum::Bitti(depo::Sonuc { tamam: true, ..Default::default() })); depo::Iptal::default() }, |_, _, _| {})); s.dur(50); assert_eq!(ad().as_deref(), Some("c.txt"));
+    s.ctrl(VK_T); s.dur(30); assert!(s.0.bekle(4000, || k.join("c.txt").exists()), "sekme değişince ad yitmez");
+    s.0.bekle(4000, || s.g(|g| g.isler.is_empty()));
 }
 /// "Durdur ve kapat": iş durup yarım dosyasını silene kadar süreç yaşar; hiç durmazsa 5 saniyede kapanır.
 #[test] fn kapanirken_is_beklenir() {

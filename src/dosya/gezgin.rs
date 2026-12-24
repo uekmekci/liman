@@ -89,7 +89,7 @@ impl Gezgin {
     pub fn sekme_ac(&mut self, y: String, p: &Pencere) { self.sekme_ekle(y); let i = self.sekmeler.len() - 1; self.sekme_sec(i, p); self.kaydet(p) }
     pub fn sekme_sec(&mut self, i: usize, p: &Pencere) {
         if i >= self.sekmeler.len() { return }
-        if i != self.aktif { let e = &mut self.sekmeler[self.aktif]; e.izleyici = None; e.kay_kur = true; e.adlanan = None; self.sekmeler[i].kay_kur = true; self.aktif = i; self.kement = None }
+        if i != self.aktif { self.ad_bitir(false, true, p); let e = &mut self.sekmeler[self.aktif]; e.izleyici = None; e.kay_kur = true; e.adlanan = None; self.sekmeler[i].kay_kur = true; self.aktif = i; self.kement = None }
         self.adres = None;
         self.bolme_sec(false, p);
         self.gorunenleri_ac(p);
@@ -446,7 +446,7 @@ impl Gezgin {
     }
     /// Kendi işimiz bitti: izlenmeyen yerleri okur, izlenenlerde haberi beklemeden tazeler.
     fn islemden_sonra(&mut self, p: &Pencere) {
-        for (no, y) in self.yerler_acik().filter(|y| y.hazir && y.arama.is_none() && y.yukleme.is_none()).map(|y| (y.no, y.yol.clone())).collect::<Vec<_>>() { self.yukle(no, y, Nasil::Yenile, p) }
+        for (no, y) in self.yerler_acik().filter(|y| y.hazir && y.arama.is_none() && y.yukleme.is_none() && y.adlanan.is_none()).map(|y| (y.no, y.yol.clone())).collect::<Vec<_>>() { self.yukle(no, y, Nasil::Yenile, p) }
         self.yerleri_yenile(p);
     }
     pub fn bildir(&mut self, yazi: String, hata: bool, p: &Pencere) { self.bildirim = Some(Bildirim { yazi: yazi.trim().trim_end_matches('.').into(), son: dongu::zaman() + if hata { 12.0 } else { 8.0 }, hata, geri: false }); p.yenile() }

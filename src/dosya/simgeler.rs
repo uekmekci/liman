@@ -78,6 +78,7 @@ impl Simgeler {
         }
     }
     #[cfg(test)] pub fn bosta(&self) -> bool { self.ucan == 0 }
+    #[cfg(test)] pub fn kare(&self) -> u64 { self.kare }
     /// Dosya değişti: kendine özel simgesi (.exe, .ico…) yeniden istenir. Yoldaki istek sürer.
     pub fn unut(&mut self, tam: &str) {
         let k = format!("{}|", tam.to_lowercase());

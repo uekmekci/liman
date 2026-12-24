@@ -101,9 +101,9 @@ impl Gezgin {
             _ => { let yer = self.yer(); let var = if yer.arama.is_some() { vec![] } else { yer.gor.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var }; self.sor(Soru::Toplu(t), p) }
         }
     }
-    /// Satırdaki ad kutusu: kabul et ya da vazgeç.
-    pub fn ad_bitir(&mut self, kabul: bool, p: &Pencere) {
-        let y = self.yer_mut();
+    /// Satırdaki ad kutusu: kabul et ya da vazgeç. Geçersiz ad kutuda, odak kutuda kalır.
+    pub fn ad_bitir(&mut self, sag: bool, kabul: bool, p: &Pencere) {
+        let y = self.bolme_mut(sag);
         let Some(a) = y.adlanan.take() else { return };
         let (no, yer) = (y.no, y.yol.clone());
         let s = y.gor.iter().find(|s| s.no == a.no).cloned();
@@ -111,15 +111,14 @@ impl Gezgin {
         if let (true, Some(s)) = (kabul, s) {
             let eski = yol::ad(&s.ad).to_string();
             if !ad.is_empty() && ad != eski {
-                if let Some(h) = yol::ad_hatasi(&ad) { self.yer_mut().adlanan = Some(a); return self.bildir(h.into(), true, p) }
+                if let Some(h) = yol::ad_hatasi(&ad) { self.bolme_mut(sag).adlanan = Some(a); self.sagda = sag; self.odakla(p, |g| g.odakla(kutu_id(AD))); return self.bildir(h.into(), true, p) }
                 let tam = s.tam(&yer);
                 self.oniz.birak_yollar(std::slice::from_ref(&tam));
                 let yeni = yol::birlestir(&yol::ust(&tam), &ad);
                 self.is_yap(p, true, move |b| isler::adlandir(tam, ad, b), move |g, _, s| if s.tamam { if let Some(y) = g.bul(no) { if !y.yollari_sec(std::slice::from_ref(&yeni)) { y.sec_sonra = Some((vec![yeni], false)) } } });
             }
         }
-        let sag = self.sagda;
-        self.odakla(p, move |g| g.odakla(liste_id(sag)));
+        self.odakla(p, move |g| if g.odakta(kutu_id(AD)) || g.odak() == 0 { g.odakla(liste_id(sag)) }); // kullanıcı başka kutuya geçtiyse orada kalır
         self.bekleyeni_isle(no, p);
         p.yenile();
     }
@@ -275,9 +274,9 @@ impl Gezgin {
         let listeye = || { p.girdi(|g| g.odakla(liste_id(sag))); };
         if id == kutu_id(AD) {
             match v {
-                VK_RETURN => self.ad_bitir(true, p),
-                VK_ESCAPE => self.ad_bitir(false, p),
-                VK_TAB => { let i = self.yer().odak; self.ad_bitir(true, p); if let (Some(i), false) = (i, self.yer().adlanan.is_some()) { if i + 1 < self.yer().gor.len() { self.yer_mut().yalniz(i + 1); self.adlandir(p) } } }
+                VK_RETURN => self.ad_bitir(sag, true, p),
+                VK_ESCAPE => self.ad_bitir(sag, false, p),
+                VK_TAB => { let i = self.yer().odak; self.ad_bitir(sag, true, p); if let (Some(i), false) = (i, self.yer().adlanan.is_some()) { if i + 1 < self.yer().gor.len() { self.yer_mut().yalniz(i + 1); self.adlandir(p) } } }
                 _ => return false,
             }
             return true;

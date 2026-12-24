@@ -67,7 +67,7 @@ impl Gezgin {
         let gor = y.gor.clone();
         let (sec, ad_no, odak) = (y.secim.clone(), y.adlanan.as_ref().map(|a| a.no), y.odak);
         let boy = iz.boy();
-        let mut olaylar: Vec<(usize, Etki)> = vec![];
+        let mut olaylar: Vec<(usize, u32, Etki)> = vec![];
         let of = c.kaydir(id, kutu(k.x, k.y, k.w, k.h), boy, |c, of| {
             for i in iz.gorunen(of) {
                 let s = &gor[i];
@@ -75,7 +75,7 @@ impl Gezgin {
                 let e = c.bolge_ayrinti(kimlik(("satir", sag, s.no)), h, Imlec::Ok, false, &s.ad, Rol::Liste);
                 if s.klasor { self.hedefler.push((h.kesisim(&k), Hedef::Klasor(s.tam(&self.bolme(sag).yol)), e.kimlik)) }
                 let (secili, birak) = (sec.var(s.no), self.ustunde.is_some_and(|u| u.0 == e.kimlik));
-                if ad_no != Some(s.no) { olaylar.push((i, e)) }
+                if ad_no != Some(s.no) { olaylar.push((i, s.no, e)) }
                 let sf = t.secili.alfa(if etkin { 1.0 } else { 0.6 });
                 if iz.sutun == 1 && !pc {
                     if secili {
@@ -101,14 +101,17 @@ impl Gezgin {
         self.bos_yazi(c, sag, k);
     }
 
-    fn liste_olay(&mut self, c: &mut Ciz, sag: bool, iz: &Izgara, of: f32, bos: Etki, l: Vec<(usize, Etki)>) {
+    fn liste_olay(&mut self, c: &mut Ciz, sag: bool, iz: &Izgara, of: f32, bos: Etki, l: Vec<(usize, u32, Etki)>) {
         let p = c.p.clone();
         let (ctrl, shift) = self.ekler;
-        let dokun = |g: &mut Gezgin| { if g.bolme(sag).adlanan.is_some() { g.sagda = sag; g.ad_bitir(true, &p) } g.adres = None; g.bolme_sec(sag, &p) };
+        // geçersiz ad kutudaysa tık yalnız onu hatırlatır
+        let dokun = |g: &mut Gezgin| { g.ad_bitir(sag, true, &p); if g.bolme(sag).adlanan.is_some() { return false } g.adres = None; g.bolme_sec(sag, &p); true };
         let mut suruklenecek = false;
-        for (i, e) in l {
+        for (i, no, e) in l {
+            if (e.basti || e.sag) && !dokun(self) { continue }
+            // ad bitince bekleyen değişiklikler işlenmiş, satırlar kaymış olabilir
+            let i = if self.bolme(sag).gor.get(i).is_some_and(|s| s.no == no) { i } else if let Some(i) = self.bolme(sag).gor.iter().position(|s| s.no == no) { i } else { continue };
             if e.basti {
-                dokun(self);
                 let y = self.bolme_mut(sag);
                 // seçili gruba basılınca seçim bırakılana kadar durur: sürüklenebilsin
                 if ctrl || shift || !y.secili(i) { y.sec(i, ctrl, shift) }
@@ -116,7 +119,7 @@ impl Gezgin {
             if e.tik && !ctrl && !shift && self.bolme(sag).secim.adet() > 1 && !e.cift { self.bolme_mut(sag).yalniz(i) }
             if e.cift && !ctrl && !shift { self.bolme_mut(sag).yalniz(i); let posta = p.posta::<Gezgin>(); posta.gonder(|g, p| g.ac(p)) }
             if e.orta { let y = self.bolme(sag); let s = y.gor[i].clone(); if s.klasor { let t = s.tam(&y.yol); p.posta::<Gezgin>().gonder(move |g, p| { let a = g.aktif; g.sekme_ac(t, p); g.sekme_sec(a, p) }) } }
-            if e.sag { dokun(self); if !self.bolme(sag).secili(i) { self.bolme_mut(sag).yalniz(i) } else { self.bolme_mut(sag).odak = Some(i) } self.menu().ac_farede(&p) }
+            if e.sag { if !self.bolme(sag).secili(i) { self.bolme_mut(sag).yalniz(i) } else { self.bolme_mut(sag).odak = Some(i) } self.menu().ac_farede(&p) }
             suruklenecek |= e.surukle.is_some();
         }
         if suruklenecek && !self.surukleniyor && self.bolme(sag).secim.adet() > 0 && !yol::liste(&self.bolme(sag).yol) {
@@ -124,15 +127,14 @@ impl Gezgin {
             let (l, p2) = (self.bolme(sag).secili_yollar(), p.clone());
             kipli(move || { isler::surukle(&p2, l); p2.ile::<Gezgin, _>(|g, _| { g.surukleniyor = false; g.ustunde = None; }); p2.girdi(|g| g.basmayi_birak()); p2.yenile(); });
         }
-        if bos.basti {
-            dokun(self);
+        if bos.basti && dokun(self) {
             let f = (bos.yer.0 - iz.k.x, bos.yer.1 - iz.k.y + of);
             let y = self.bolme_mut(sag);
             let onceki = if ctrl || shift { y.secim.clone() } else { y.birak(); y.odak = None; Default::default() };
             self.kement = Some(Kement { sag, bas: f, onceki });
         }
         if bos.cift { self.kement = None; if self.yer().geri.is_empty() { self.yukari(&p) } else { self.geri(&p) } }
-        if bos.sag { dokun(self); self.bolme_mut(sag).birak(); self.menu().ac_farede(&p) }
+        if bos.sag && dokun(self) { self.bolme_mut(sag).birak(); self.menu().ac_farede(&p) }
     }
     /// Boş yerden sürükleyince seçim çerçevesi; kenara gelince liste kayar.
     fn kement_ciz(&mut self, c: &mut Ciz, sag: bool, iz: &Izgara, of: f32, e: &Etki) {
@@ -289,7 +291,7 @@ impl Gezgin {
         let p = c.p.clone();
         let id = kutu_id(AD);
         // odak başka yere gitti: yazılan ad kabul edilir
-        if !c.gi.odakta(id) { p.posta::<Gezgin>().gonder(|g, p| if g.yer().adlanan.is_some() && g.sorular.is_empty() { g.ad_bitir(true, p) }) }
+        if !c.gi.odakta(id) && self.sorular.is_empty() { p.posta::<Gezgin>().gonder(move |g, p| if g.sorular.is_empty() { g.ad_bitir(sag, true, p) }) }
         c.dolgu(k, 6.0, Renk::SIYAH.alfa(0.32));
         c.dolgu(kutu(k.x + 5.0, k.alt_y() - 1.5, k.w - 10.0, 1.5), 0.75, t().vurgu);
         if let Some(a) = &mut self.bolme_mut(sag).adlanan { c.metin_kutusu(id, k.ic2(6.0, 0.0), &mut a.metin, "Ad", yz(13.0).renk(t().yazi)); }
