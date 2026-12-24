@@ -346,7 +346,6 @@ pub fn ekranlari_sor(yeniden: bool) {
 }
 
 // ---------- görünüm
-const RENK_ADLARI: [&str; 8] = ["Kömür", "Mürdüm", "Lacivert", "Kahve", "Mor", "Çam", "Vişne", "Gri"];
 fn gorunum(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu) {
     let (t, h) = (t(), ayarlar::al());
     let f = a.alt(34.0);
@@ -356,12 +355,12 @@ fn gorunum(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu) {
         k.ust(4.0);
         let b = k.ust(28.0);
         c.yazi(b, "Renk", yz(14.0).kalin(500).renk(t.yazi));
-        let secili = h.renk.map_or("Duvar kâğıdından", |r| ayarlar::RENKLER.iter().position(|x| Renk::h(*x) == r).map_or("Özel", |i| RENK_ADLARI[i]));
+        let secili = h.renk.map_or("Duvar kâğıdından", |r| ayarlar::RENKLER.iter().position(|x| Renk::h(*x) == r).map_or("Kendi rengin", |i| ayarlar::RENK_ADI[i]));
         c.yazi(b, secili, yz(13.0).sona().renk(t.soluk));
         let r = k.ust(52.0);
         for i in 0..9usize {
             let secim = i.checked_sub(1).map(|i| Renk::h(ayarlar::RENKLER[i]));
-            let ad = if i == 0 { "Duvar kâğıdından" } else { RENK_ADLARI[i - 1] };
+            let ad = if i == 0 { "Duvar kâğıdından" } else { ayarlar::RENK_ADI[i - 1] };
             let m = n(r.x + 14.0 + (r.w - 28.0) * i as f32 / 8.0, r.y + 18.0);
             let e = c.bolge_ayrinti(kimlik(("renk", i)), kutu(m.x - 18.0, m.y - 18.0, 36.0, 44.0), Imlec::El, true, ad, Rol::Sekme);
             let q = c.gec(kimlik(("renk-g", i)), e.uzerinde);
@@ -378,7 +377,9 @@ fn gorunum(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu) {
         c.yazi(kutu(b.x, b.y, b.w, 24.0), "Barın saydamlığı", yz(14.0).kalin(500).renk(t.yazi));
         rakam(c, b, &yuzde(h.saydam), t.yazi);
         v.cizgili(c, Ayarlanan::Saydam, kutu(b.x, b.y + 22.0, b.w, 28.0), b.y + 37.0, &format!("Barın saydamlığı, yüzde {}", yuzde(h.saydam)), t.vurgu);
-        for (ad, simdiki, l) in [("Bar", h.bar, &["Cam", "Şeffaf", "Buzlu"][..]), ("Konum", h.konum, &["Alt", "Üst", "Sol", "Sağ"]), ("Gösterge", h.gosterge, &["Pil", "Bellek", "İşlemci", "Gizli"]), ("Saat", h.saat_stil, &["Ufuk", "Kalın", "Gizli"]), ("Saat boyu", h.saat_boyut, &["Küçük", "Orta", "Büyük"])] {
+        // öbür saat biçimleri Ayarlar'da seçilir; seçiliyse burada da adıyla görünür
+        let saatler = ["Ufuk", "Kalın", "Gizli", ["Saniyeli", "Analog", "Dikey", "Halka"][h.saat_stil.clamp(3, 6) as usize - 3]];
+        for (ad, simdiki, l) in [("Bar", h.bar, &["Cam", "Şeffaf", "Buzlu"][..]), ("Konum", h.konum, &["Alt", "Üst", "Sol", "Sağ"]), ("Gösterge", h.gosterge, &["Pil", "Bellek", "İşlemci", "Gizli"]), ("Saat", h.saat_stil.min(3), &saatler[..if h.saat_stil > 2 { 4 } else { 3 }]), ("Saat boyu", h.saat_boyut, &["Küçük", "Orta", "Büyük"])] {
             let Some(i) = secenek(c, k.ust(36.0), ad, simdiki, l) else { continue };
             ayarlar::degistir(|a| match ad { "Bar" => a.bar = i, "Konum" => a.konum = i, "Gösterge" => a.gosterge = i, "Saat" => a.saat_stil = i, _ => a.saat_boyut = i });
             if ad == "Konum" { kabuk::komut(Komut::PanelKapat) } // bar başka kenara gitti

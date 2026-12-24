@@ -173,7 +173,7 @@ pub fn pil_yazisi(p: &Pil) -> String {
 /// Wi-Fi karosunun ikinci satırı.
 pub fn wifi_yazisi(a: &Ag) -> String {
     match a.radyo {
-        Radyo::Bilinmiyor => String::new(), Radyo::Yok => "Yok".into(), Radyo::Engelli => "Donanımdan kapalı".into(),
+        Radyo::Bilinmiyor => String::new(), Radyo::Yok => "Yok".into(), Radyo::Engelli => "Engellenmiş".into(),
         Radyo::Kapali => if a.ucak { "Uçak modu" } else { "Kapalı" }.into(),
         Radyo::Acik => if a.deneniyor.is_some() { "Bağlanıyor…".into() } else { match &a.bagli { Some(b) if a.internet => b.clone(), Some(b) => format!("{b}, internet yok"), None if a.kablo == Kablo::Internet => "Kabloyla bağlı".into(), None => "Bağlı değil".into() } },
     }
@@ -181,7 +181,7 @@ pub fn wifi_yazisi(a: &Ag) -> String {
 /// Bluetooth karosunun ikinci satırı: bağlı aygıt (piliyle) ya da sayısı.
 pub fn mavi_yazisi(m: &Mavi) -> String {
     match m.radyo {
-        Radyo::Bilinmiyor => String::new(), Radyo::Yok => "Yok".into(), Radyo::Engelli => "Donanımdan kapalı".into(), Radyo::Kapali => "Kapalı".into(),
+        Radyo::Bilinmiyor => String::new(), Radyo::Yok => "Yok".into(), Radyo::Engelli => "Engellenmiş".into(), Radyo::Kapali => "Kapalı".into(),
         Radyo::Acik => { let b: Vec<&Cihaz> = m.liste.iter().flatten().filter(|c| c.bagli).collect(); match b[..] { [] => "Açık".into(), [c] => c.pil.map_or(c.ad.clone(), |p| format!("{} %{p}", c.ad)), _ => format!("{} aygıt bağlı", b.len()) } }
     }
 }

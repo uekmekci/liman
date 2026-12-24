@@ -1,6 +1,6 @@
 //! Ayarlar penceresi (kabuk sürecinde). Değişiklik anında uygulanır; üstteki küçük masa sonucu gösterir.
 //! Her ayar `S` listesinde bir satırdır: bölümü, adı, tek cümlelik açıklaması ve denetimi. Arama aynı listeyi süzer.
-use crate::{gok, ayarlar::{self, Ayarlar, RENKLER}, bar::gorunum::ufuk_isareti, cekirdek::*, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
+use crate::{gok, ayarlar::{self, Ayarlar, RENKLER, RENK_ADI}, bar::gorunum::ufuk_isareti, cekirdek::*, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
 use sehir::{Hata, Yer};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod masa; mod sehir;
@@ -40,7 +40,6 @@ const L: [(S, Bolum, &str, &str, &str); 23] = [
     (Klasor, Bolum::Hakkinda, "Ayar klasörü", "Ayarlar, sabitlenenler ve hesap geçmişi burada düz metin dosyalarında durur; kopyalarsan yedeğin olur.", "yedek dosya"),
     (Baglar, Bolum::Hakkinda, "Kaynak kod", "Program özgür yazılımdır. Hata ve öneriler için GitHub'daki sayfası kullanılır.", "github lisans hata öneri"),
 ];
-const RENK_ADI: [&str; 8] = ["Kömür", "Arduvaz", "Gece mavisi", "Kestane", "Mürdüm", "Çam", "Vişne", "Duman"];
 const DEPO: &str = env!("CARGO_PKG_REPOSITORY");
 
 #[derive(Clone, Debug, PartialEq)]
@@ -252,7 +251,7 @@ impl AyarGorunum {
         match s {
             Ton => self.renk_ciz(c, a, ay),
             Canli => if let Some(v) = Self::anahtar_satiri(c, a, s, ay.canli) { ayarlar::degistir(|a| a.canli = v) },
-            Stil => if let Some(v) = Self::karolar(c, a, s, 104.0, 0.56, &[("Cam", 0), ("Buzlu", 2), ("Şeffaf", 1)], ay.bar, |c, k, v| {
+            Stil => if let Some(v) = Self::karolar(c, a, s, 104.0, 0.56, &[("Cam", 0), ("Şeffaf", 1), ("Buzlu", 2)], ay.bar, |c, k, v| {
                 // fark görünsün diye örnek, seçilenden saydamdır
                 masa::duvar_ciz(c, k, 12.0, ay); masa::bar_ciz(c, k, &Ayarlar { bar: v, konum: 0, bar_saat: 2, gosterge: 3, saydam: ay.saydam.max(0.5), ..ay.clone() }, k.w / 330.0, 0.88)
             }) { ayarlar::degistir(|a| a.bar = v) },

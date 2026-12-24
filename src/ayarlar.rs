@@ -40,6 +40,7 @@ impl Default for Ayarlar {
 }
 /// Hazır renkler (Ayarlar penceresinde); ilki "duvar kâğıdından" seçeneğidir ve listede yoktur.
 pub const RENKLER: [u32; 8] = [0x17181D, 0x2B2A33, 0x1B2B4A, 0x4A2F1A, 0x35214F, 0x1B3F2F, 0x4F2036, 0x3A3A3F];
+pub const RENK_ADI: [&str; 8] = ["Kömür", "Arduvaz", "Gece mavisi", "Kestane", "Mürdüm", "Çam", "Vişne", "Duman"];
 
 const DOSYA: &str = "ayarlar.txt";
 impl Ayarlar {

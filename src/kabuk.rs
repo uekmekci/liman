@@ -284,7 +284,7 @@ impl Kabuk {
     fn acilamadi(&mut self, u: Uyg) {
         self.bar(|v| for o in &mut v.ogeler { if o.u.yol == u.yol { o.aciliyor = None } });
         if self.soru_bekliyor() || !sabitler().iter().any(|s| s.yol == u.yol) { return }
-        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor(&format!("“{}” açılamadı", u.ad), "Taşınmış ya da kaldırılmış olabilir.", "Bardan çıkar", "Kalsın", None, move |e| if e == Some(true) { ile(|k| k.sabit_degis(|l| l.retain(|s| s.yol != u.yol))); }));
+        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor(&format!("“{}” açılamadı", u.ad), "Taşınmış ya da kaldırılmış olabilir.", "Bardan kaldır", "Kalsın", None, move |e| if e == Some(true) { ile(|k| k.sabit_degis(|l| l.retain(|s| s.yol != u.yol))); }));
         self.soruyu_getir_sonra();
     }
     fn onizleme_denetle(&mut self) {

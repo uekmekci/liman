@@ -159,7 +159,7 @@ impl DenetimIcerik {
         }
         let y = k.y + 66.0;
         if m.sure > 0.0 {
-            let s = self.cizgili(c, Ayarlanan::Medya, kutu(k.x, y - 12.0, k.w, 24.0), y, "Parçanın neresi", t.vurgu);
+            let s = self.cizgili(c, Ayarlanan::Medya, kutu(k.x, y - 12.0, k.w, 24.0), y, "Parçanın yeri", t.vurgu);
             let kn = durum().medya.as_ref().map_or(0.0, |m| m.simdi(c.zaman));
             let r = if s.tutuluyor { t.yazi } else { t.soluk };
             c.yazi(kutu(k.x, y + 5.0, 80.0, 16.0), &sure(kn), yz(12.0).esit().renk(r));
@@ -253,7 +253,7 @@ impl DenetimIcerik {
             let h = kutu(m - 22.0, k.y, 44.0, 44.0);
             let gece = *yol == "wbd:gece";
             let acik = gece && d.gece == Some(true);
-            let not = match *yol { "wbd:ekran" => "Ekran görüntüsü (PrtSc)", "wbd:tekrar" => "Son komutu tekrarla (Ctrl+Alt+R)", "wbd:ayar" => "Windows ayarları", _ => ad };
+            let not = match *yol { "wbd:ekran" => "Ekran görüntüsü (PrtScn)", "wbd:tekrar" => "Son komutu tekrarla (Ctrl+Alt+R)", "wbd:ayar" => "Windows ayarları", _ => ad };
             let e = c.bolge_ayrinti(kimlik(("kisayol", *yol)), h, Imlec::El, true, not, if gece { Rol::Anahtar } else { Rol::Dugme });
             if gece { c.isaretli(acik) }
             let q = c.gec(kimlik(("kisayol-g", *yol)), e.uzerinde);
