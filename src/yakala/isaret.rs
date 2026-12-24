@@ -109,8 +109,8 @@ fn mozaik(e: &[Ekran], r: Px, kare: i32) -> Option<Resim> {
         for y in (r.y + j * kare..(r.y + (j + 1) * kare).min(r.alt())).step_by(adim) { for x in (r.x + i * kare..(r.x + (i + 1) * kare).min(r.sag())).step_by(adim) {
             if let Some(k) = e.iter().find_map(|e| e.renk(x, y)) { for c in 0..3 { t[c] += k[c] as u32 } adet += 1 }
         } }
-        let s = kimlik((tohum, r.x + i * kare, r.y + j * kare));
-        for c in 0..3 { v.push(((t[c] / adet.max(1)) as i32 + ((s >> (c * 16 + 8)) & 0xFFFF) as i32 % 25 - 12).clamp(0, 255) as u8) }
+        let sapma = (kimlik((tohum, r.x + i * kare, r.y + j * kare)) >> 8) as i32 & 0xFFFF;
+        for t in t { v.push(((t / adet.max(1)) as i32 + sapma % 25 - 12).clamp(0, 255) as u8) }
         v.push(255);
     } }
     Some(Resim::yeni(sut as u32, sat as u32, v))
