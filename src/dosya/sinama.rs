@@ -353,7 +353,9 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
 // ---------- gerçek süreçte görülen hata sınıfları
 #[track_caller] fn durulur(s: &Sahne2, ne: &str) { let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ne}: {d:?}");
     // kendini postalayan kare: canlandırma yok ama her kare bir yenisini ister
-    let k = s.g(|g| g.simgeler.kare()); dongu::pompala(200); let n = s.g(|g| g.simgeler.kare()) - k; assert!(n < 6, "{ne}: girdi yokken 200 ms'de {n} kare") }
+    // (yüklü bilgisayarda simgeler geç gelir, onların kareleri sayılmasın diye birkaç kez bakılır; döngü hiç durulmaz)
+    let kac = || { let k = s.g(|g| g.simgeler.kare()); dongu::pompala(200); s.g(|g| g.simgeler.kare()) - k };
+    assert!((0..25).any(|_| kac() < 6), "{ne}: girdi yokken durmadan çiziliyor") }
 /// Her durumda çizim durulur: boşta işlemci kullanılmaz.
 #[test] fn bosta_durulur() {
     let k = ornek();

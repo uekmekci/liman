@@ -98,7 +98,7 @@ impl Gezgin {
                 self.odakla(p, move |g| g.metin_araligi(kutu_id(AD), 0, uz));
                 p.yenile();
             }
-            _ => { let yer = self.yer(); let var = if yer.arama.is_some() { Default::default() } else { yer.gor.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var, hazir: Default::default() }; self.sor(Soru::Toplu(t), p) }
+            _ => { let yer = self.yer(); let var = if yer.arama.is_some() { Default::default() } else { yer.hepsi.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var, hazir: Default::default() }; self.sor(Soru::Toplu(t), p) }
         }
     }
     /// Satırdaki ad kutusu: kabul et ya da vazgeç. Geçersiz ad kutuda, odak kutuda kalır.

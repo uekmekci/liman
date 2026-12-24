@@ -6,7 +6,7 @@ use std::{collections::VecDeque, sync::Arc};
 pub fn liste_id(sag: bool) -> u64 { kimlik(("liste", sag)) }
 /// Bir işin sonunda yapılacak.
 pub type Sonra = Box<dyn FnOnce(&mut Gezgin, &Pencere, &Sonuc)>;
-pub struct Suren { no: u64, pub durum: Ilerleme, pub iptal: Iptal, sonra: Option<Sonra>, tazele: bool }
+pub struct Suren { no: u64, pub durum: Ilerleme, pub iptal: Iptal, sonra: Option<Sonra>, tazele: bool, /** önizlemenin bu sürede açmayacağı ses / video yolları */ pub tutulan: Vec<String> }
 pub struct Bildirim { pub yazi: String, pub son: f64, pub hata: bool, /** yanında "Geri al" düğmesi */ pub geri: bool }
 /// Adres kutusu açıkken: yazılan, öneriler ve seçili öneri.
 #[derive(Default)]
@@ -421,7 +421,7 @@ impl Gezgin {
     /// İşi başlatır; ilerlemesi ufuk çizgisinde ve durum satırında görünür. `sonra`, iş bitince çalışır.
     pub fn is_yap(&mut self, p: &Pencere, tazele: bool, baslat: impl FnOnce(Bildir) -> Iptal + 'static, sonra: impl FnOnce(&mut Gezgin, &Pencere, &Sonuc) + 'static) {
         let no = self.no();
-        self.isler.push(Suren { no, durum: Ilerleme { oran: -1.0, ..Default::default() }, iptal: Iptal::default(), sonra: Some(Box::new(sonra)), tazele });
+        self.isler.push(Suren { no, durum: Ilerleme { oran: -1.0, ..Default::default() }, iptal: Iptal::default(), sonra: Some(Box::new(sonra)), tazele, tutulan: std::mem::take(&mut self.oniz.tutulan) });
         self.is_baslat(no, Box::new(baslat), 0, p);
         p.yenile();
     }
@@ -435,7 +435,7 @@ impl Gezgin {
     /// Bırakılan posta ekleri getiriliyor: bu işi biz başlatmadık, satırı ilk haberde açılır.
     pub fn getirilen(&mut self, d: IsDurum, p: &Pencere) {
         const NO: u64 = u64::MAX;
-        if !self.isler.iter().any(|x| x.no == NO) { self.isler.push(Suren { no: NO, durum: Ilerleme { oran: -1.0, ..Default::default() }, iptal: Iptal::default(), sonra: None, tazele: true }) }
+        if !self.isler.iter().any(|x| x.no == NO) { self.isler.push(Suren { no: NO, durum: Ilerleme { oran: -1.0, ..Default::default() }, iptal: Iptal::default(), sonra: None, tazele: true, tutulan: vec![] }) }
         self.is_durum(NO, d, p)
     }
     fn is_durum(&mut self, no: u64, d: IsDurum, p: &Pencere) {
@@ -453,7 +453,7 @@ impl Gezgin {
                     self.islemden_sonra(p);
                 }
                 if let Some(f) = x.sonra.take() { f(self, p, &s) }
-                if self.isler.is_empty() { self.oniz.isler_bitti() }
+                self.oniz.is_bitti(&x.tutulan);
                 if self.kapaniyor && self.isler.is_empty() { self.kapanis(p) }
             }
         }
