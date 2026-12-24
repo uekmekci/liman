@@ -1,8 +1,13 @@
 //! Gezginin işleri: kopyala / taşı / sil / adlandır, geri al, zip, arama, pano, sürükle-bırak, FTP, ağ.
-//! İSKELET: imzalar arayüzle (dosya/) sözleşmedir. Hepsi hemen döner; `Bildir` ve sonuçlar arayüz iş parçacığında çağrılır.
+//! İmzalar arayüzle (dosya/) sözleşmedir. Hepsi hemen döner; `Bildir` ve sonuçlar arayüz iş parçacığında çağrılır.
 use super::depo::*;
 use crate::cekirdek::*;
 use std::sync::Arc;
+mod ortak; mod kopya; mod kutu; mod geri; mod ftp;
+#[cfg(test)] mod sinama;
+use ortak::*;
+pub use ortak::son_hatalar;
+pub use kopya::toplu_ad;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum IsDurum { Suruyor(Ilerleme), Bitti(Sonuc) }
@@ -16,26 +21,26 @@ pub struct Cakisma { pub kaynak: Oge, pub hedef: Oge, /** sırada kaç çakışm
 pub enum CakismaYanit { UzerineYaz, Atla, IkisiniDeTut, Vazgec }
 /// Arayüz kendi sorusunu buraya kaydeder: `yanitla(yanıt, hepsine_uygula)`.
 pub type CakismaSor = Arc<dyn Fn(Cakisma, Box<dyn FnOnce(CakismaYanit, bool) + Send>) + Send + Sync>;
-pub fn cakisma_soran(_f: CakismaSor) {}
+pub fn cakisma_soran(f: CakismaSor) { kopya::soran(f) }
 
-pub fn kopyala(_kaynaklar: Vec<String>, _hedef: String, _tasi: bool, b: Bildir) -> Iptal { yok(b) }
+pub fn kopyala(kaynaklar: Vec<String>, hedef: String, tasi: bool, b: Bildir) -> Iptal { yurut(b, move |i| kopya::kopyala_is(i, &kaynaklar, &hedef, tasi)) }
 /// Geri dönüşüm kutusuna; `kalici` ise tamamen (arayüz önceden sorar).
-pub fn sil(_yollar: Vec<String>, _kalici: bool, b: Bildir) -> Iptal { yok(b) }
-pub fn adlandir(_yol: String, _yeni_ad: String, b: Bildir) -> Iptal { yok(b) }
+pub fn sil(yollar: Vec<String>, kalici: bool, b: Bildir) -> Iptal { yurut(b, move |i| kopya::sil_is(i, &yollar, kalici)) }
+pub fn adlandir(yol: String, yeni_ad: String, b: Bildir) -> Iptal { toplu_adlandir(vec![(yol, yeni_ad)], b) }
 /// (eski yol, yeni ad) çiftleri; tek geri alma adımı.
-pub fn toplu_adlandir(_l: Vec<(String, String)>, b: Bildir) -> Iptal { yok(b) }
-pub fn klasor_yap(_ust: String, _ad: String, b: Bildir) -> Iptal { yok(b) }
-pub fn dosya_yap(_ust: String, _ad: String, b: Bildir) -> Iptal { yok(b) }
+pub fn toplu_adlandir(l: Vec<(String, String)>, b: Bildir) -> Iptal { yurut(b, move |_| kopya::adlandir_is(l)) }
+pub fn klasor_yap(ust: String, ad: String, b: Bildir) -> Iptal { yurut(b, move |_| kopya::yeni_is(&ust, &ad, true)) }
+pub fn dosya_yap(ust: String, ad: String, b: Bildir) -> Iptal { yurut(b, move |_| kopya::yeni_is(&ust, &ad, false)) }
 /// Kısayol (.lnk) oluşturur.
-pub fn kisayol_yap(_hedef: String, _klasor: String, b: Bildir) -> Iptal { yok(b) }
+pub fn kisayol_yap(hedef: String, klasor: String, b: Bildir) -> Iptal { yurut(b, move |_| kopya::kisayol_is(&hedef, &klasor)) }
 pub fn zip(_yollar: Vec<String>, _hedef_zip: String, b: Bildir) -> Iptal { yok(b) }
 pub fn zip_ac(_zip: String, _hedef: String, b: Bildir) -> Iptal { yok(b) }
 
 /// Geri alınacak / yinelenecek işin adı ("3 öğeyi taşı"); yoksa None.
-pub fn geri_adi() -> Option<String> { None }
-pub fn yinele_adi() -> Option<String> { None }
-pub fn geri_al(b: Bildir) -> Iptal { yok(b) }
-pub fn yinele(b: Bildir) -> Iptal { yok(b) }
+pub fn geri_adi() -> Option<String> { geri::geri_adi() }
+pub fn yinele_adi() -> Option<String> { geri::yinele_adi() }
+pub fn geri_al(b: Bildir) -> Iptal { yurut(b, |i| geri::uygula(i, true)) }
+pub fn yinele(b: Bildir) -> Iptal { yurut(b, |i| geri::uygula(i, false)) }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Arama { pub metin: String, /** dosyaların içinde de ara */ pub icerik: bool, pub gizli: bool }
