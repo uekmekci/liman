@@ -36,7 +36,7 @@ impl Goruntu {
     #[cfg(test)] pub fn bellekten(en: i32, boy: i32, v: Vec<u8>) -> Arc<Goruntu> { assert_eq!(v.len(), (en * boy * 4) as usize); Arc::new(Goruntu { en, boy, bit: v.as_ptr(), sahip: Sahip::Bellek(v) }) }
     pub fn veri(&self) -> &[u8] { unsafe { std::slice::from_raw_parts(self.bit, (self.en * self.boy * 4) as usize) } }
 }
-impl Drop for Goruntu { fn drop(&mut self) { if let Sahip::Dib(h) = self.sahip { unsafe { let _ = DeleteObject(HBITMAP(h as _).into()); } } } }
+impl Drop for Goruntu { fn drop(&mut self) { match self.sahip { Sahip::Dib(h) => unsafe { let _ = DeleteObject(HBITMAP(h as _).into()); }, #[cfg(test)] Sahip::Bellek(_) => {} } } }
 
 impl crate::cekirdek::ciz::Ham for Goruntu { fn boyut(&self) -> (u32, u32) { (self.en as u32, self.boy as u32) } fn veri(&self) -> &[u8] { Goruntu::veri(self) } }
 

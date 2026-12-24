@@ -236,6 +236,24 @@ pub fn hesapla(ifade: &str) -> Option<String> {
 mod sinama {
     use super::*;
     fn h(s: &str) -> String { match coz(s, &Baglam::default()) { Ok(d) => d.yaz(), Err(Hata::Soz(s)) => format!("! {s}"), Err(Hata::Eksik) => "…".into(), Err(Hata::Bos) => String::new() } }
+    /// Rastgele dizilen parçalar: hiçbir ifade çökmez, bitmeyen hesap yoktur, düzeltme imleci karakter ortasında bırakmaz.
+    #[test] fn rastgele_ifade() {
+        use super::super::yazim::*;
+        let p: Vec<&str> = "0 1 9 99999999999999999999 0,000000000000000000000001 , . ( ) + - − × * / ÷ ^ ! % √ ² ³ ⁻¹ π e sin( cos⁻¹( tan ln( log( mod yanıt km m² L sa dk °C °F kg GB İ ı ş ₺ 😀 10^28 → = ' ’".split(' ').chain([" ", "\u{a0}", "km/sa"]).collect();
+        let mut t = 0x9E37_79B9_7F4A_7C15u64;
+        let mut r = |n: usize| { t ^= t << 13; t ^= t >> 7; t ^= t << 17; (t >> 20) as usize % n };
+        let bas = std::time::Instant::now();
+        for _ in 0..60_000 {
+            let s: String = (0..1 + r(9)).map(|_| p[r(p.len())]).collect();
+            let sinir: Vec<usize> = s.char_indices().map(|x| x.0).chain([s.len()]).collect();
+            let i = sinir[r(sinir.len())];
+            let (d, k) = duzelt(&s, i); assert!(d.is_char_boundary(k), "{s:?} {i} → {d:?} {k}");
+            let (y, k) = isaret(&s, i); assert!(y.is_char_boundary(k), "{s:?}");
+            let _ = (eklenecek(&s[..i], p[r(p.len())]), birim_ekle(&s, "km"), tamamla(&s), aci_var(&s), hesapla(&s));
+            for radyan in [true, false] { if let Ok(v) = coz(&s, &Baglam { radyan, ..Baglam::default() }) { let _ = (v.yaz(), v.yalin()); if let Some(b) = v.b { birim::oneriler(v.d, b); } } }
+        }
+        assert!(bas.elapsed().as_secs() < 60, "{:?}", bas.elapsed());
+    }
     /// Eski sürümün 1.474 ifadesi. vektor.txt'de bilerek değişen 28 satır yenidir: tam üs ve kök artık tam (eskisi 99,99² = 9.998,000099999999), "%18" yazımı geçerli.
     #[test] fn eski_surumle_ayni() {
         let mut n = 0;
