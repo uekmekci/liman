@@ -65,7 +65,7 @@ pub enum Istek {
     /// Panel açıldı: her aygıt kendini tazeler. Kapandı: yalnız açıkken gereken izlemeler biter.
     Acildi, Kapandi,
     Ses(f32), Sessiz(bool), Cikis(String), /** Ses sayfası açık mı (uygulamalar yalnız o zaman izlenir) */ SesSayfasi(bool), UygSes(String, f32), UygSessiz(String, bool),
-    Parlaklik(f32), DisParlaklik(String, f32), /** harici ekranlara ilk kez parlaklık sor */ EkranlariYokla,
+    Parlaklik(f32), DisParlaklik(String, f32), /** harici ekranlara ilk kez parlaklık sor; true: yanıt vermeyene de */ EkranlariYokla(bool),
     Wifi(bool), Bluetooth(bool), Ucak(bool),
     /** Ağ sayfası açıldı / yenile: izin istenir, taranır */ AglariTara, AgaBaglan(AgOge, Option<Parola>), AgiKes, AgiUnut(String),
     CihazlariIzle(bool), CihazBagla(String, bool),
@@ -102,6 +102,10 @@ pub fn degistir(f: impl FnOnce(&mut Durum)) {
     ozet_duyur();
     if let Some(p) = bul_tur::<Panel<super::DenetimIcerik>>() { super::gorunum::durum_degisti(&p) }
 }
+/// Kullanıcının değiştirdiği, çizim içinden: o kare zaten çiziliyor.
+pub fn yerinde_degistir(f: impl FnOnce(&mut Durum)) { DURUM.with(|d| f(Rc::make_mut(&mut d.borrow_mut()))); ozet_duyur() }
+/// İşçi yanıt vermezse arayüz beklemeyi `ms` sonra kendisi bitirir.
+pub fn sureli(ms: u32, f: impl FnOnce(&mut Durum) + 'static) { sonra(ms, || degistir(f)); }
 fn tutulani_koru(eski: &Durum, y: &mut Durum) {
     let Some(t) = TUTULAN.with(|t| t.borrow().as_ref().filter(|t| zaman() < t.1).map(|t| t.0.clone())) else { return };
     match t {

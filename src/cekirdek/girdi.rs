@@ -167,6 +167,8 @@ impl Girdi {
 
     /// Klavye odağını bir bölgeye verir (0: hiçbiri).
     pub fn odakla(&mut self, id: u64) { self.odak = id }
+    /// Klavyeyle gelinmiş gibi: halkası görünür, Enter çalışır (ok tuşlarıyla gezilen listeler).
+    pub fn klavyeyle_odakla(&mut self, id: u64) { (self.odak, self.klavyeyle) = (id, true) }
     pub fn odakta(&self, id: u64) -> bool { self.odak == id }
     pub fn odak(&self) -> u64 { self.odak }
     pub fn surukleniyor(&self) -> bool { self.suruklenir && self.basili != 0 }

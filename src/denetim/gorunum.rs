@@ -1,6 +1,6 @@
 //! Denetim merkezinin ana sayfası, sayfalar arası geçiş, klavye ve teker. Bölümler çizgiyle ayrılmaz: her bölüm kendi çizgisinin
 //! üstünde durur. Alt sayfa da panel gibi açılır: çizgi yükselir, üstünden geçtiği yer yeni sayfadır.
-use super::{cizgi::{self, Kaydir}, durum::*};
+use super::{cizgi::{self, Kaydir}, durum::*, sayfa};
 use crate::{ayarlar, bar::{gorunum::{isikli_cizgi, oge_ciz}, model::{KISAYOLLAR, Uyg}, panel::{self, Icerik, Panel}}, cekirdek::{menu::{Isaret, MenuGorunum}, *}, gok, kabuk::{self, Komut}};
 use windows::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::GetForegroundWindow};
 
@@ -36,11 +36,15 @@ pub struct DenetimIcerik {
     kaydiricilar: Vec<(Kutu, u64, Ayarlanan)>,
     /// Ağ listesinde açılan satır, yazılan parola.
     pub acilan: Option<String>, pub parola: String, pub parola_acik: bool,
+    /// Parola yazılırken Enter'a basıldı; kısa parola gönderilmek istendi.
+    pub gonder: bool, pub kisa: bool,
+    /// Alt sayfadaki satırlar (kimlik, içerikteki yeri, boyu): ok tuşları bunlar arasında gezer.
+    pub satirlar: Vec<(u64, f32, f32)>, pub icerik_y: f32,
     surukle: Option<Uyg>,
 }
 
 impl DenetimIcerik {
-    pub fn yeni() -> DenetimIcerik { let mut v = DenetimIcerik { sayfa: Sayfa::Ana, alt: Sayfa::Ana, acik: false, boy: 0.0, tavan: 700.0, kaydiricilar: vec![], acilan: None, parola: String::new(), parola_acik: false, surukle: None }; v.boy = v.istenen_boy(); v }
+    pub fn yeni() -> DenetimIcerik { let mut v = DenetimIcerik { sayfa: Sayfa::Ana, alt: Sayfa::Ana, acik: false, boy: 0.0, tavan: 700.0, kaydiricilar: vec![], acilan: None, parola: String::new(), parola_acik: false, gonder: false, kisa: false, satirlar: vec![], icerik_y: 0.0, surukle: None }; v.boy = v.istenen_boy(); v }
     fn dogal_boy(&self) -> f32 { PAY + PAY_BAR + bolumler(&durum()).iter().map(|b| b.1 + b.2).sum::<f32>() }
     /// Az donanımlı PC'de de listeler rahat sığsın.
     fn istenen_boy(&self) -> f32 { self.dogal_boy().max(if self.sayfa == Sayfa::Ana { 0.0 } else { 400.0 }).min(self.tavan) }
@@ -51,7 +55,7 @@ impl DenetimIcerik {
         if (self.istenen_boy() - self.boy).abs() < 0.5 { return }
         if !self.acik { self.boy = self.istenen_boy(); return }
         let p = p.clone();
-        birazdan(move || { if p.ile::<Panel<DenetimIcerik>, _>(|v, _| { let b = v.i.istenen_boy(); std::mem::replace(&mut v.i.boy, b) != b }) == Some(true) { panel::boyut_degisti::<DenetimIcerik>(&p) } });
+        birazdan(move || { if p.ile::<Panel<DenetimIcerik>, _>(|v, _| { let b = v.i.istenen_boy(); v.i.acik && std::mem::replace(&mut v.i.boy, b) != b }) == Some(true) { panel::boyut_degisti::<DenetimIcerik>(&p, 1.0) } });
     }
 
     // ---------- sayfalar
@@ -61,12 +65,15 @@ impl DenetimIcerik {
         self.satiri_kapat();
         self.sayfa = s;
         if s != Sayfa::Ana { self.alt = s }
-        match s { Sayfa::Wifi => iste(Istek::AglariTara), Sayfa::Bluetooth => iste(Istek::CihazlariIzle(true)), Sayfa::Ses => iste(Istek::SesSayfasi(true)), Sayfa::Ekran => iste(Istek::EkranlariYokla), _ => {} }
+        match s { Sayfa::Wifi => sayfa::tara(), Sayfa::Bluetooth => iste(Istek::CihazlariIzle(true)), Sayfa::Ses => iste(Istek::SesSayfasi(true)), Sayfa::Ekran => sayfa::ekranlari_sor(false), _ => {} }
         p.girdi(|g| { g.odakla(0); g.kaydir_kur(kimlik("alt-liste"), 0.0) });
-        self.boyla(p);
+        // panel büyüyecekse çizgi yükselmeden, küçülecekse çizgi indikten sonra
+        if s != Sayfa::Ana || !self.acik || c_sakin(p) { return self.boyla(p) }
+        let p = p.clone();
+        sonra(190, move || { p.ile::<Panel<DenetimIcerik>, _>(|v, p| v.i.boyla(p)); });
     }
     /// Açılmış ağ satırını kapatır; yazılan parola bellekte kalmaz.
-    pub fn satiri_kapat(&mut self) { self.acilan = None; self.parola_acik = false; drop(Parola(std::mem::take(&mut self.parola))); }
+    pub fn satiri_kapat(&mut self) { self.acilan = None; (self.parola_acik, self.gonder, self.kisa) = (false, false, false); drop(Parola(std::mem::take(&mut self.parola))); }
 
     // ---------- ayarlanan değerler
     /// Değeri uygular: önce ekranda, sonra aygıtta.
@@ -117,8 +124,10 @@ impl DenetimIcerik {
         let d = durum();
         let l = bolumler(&d);
         let boy = self.dogal_boy();
+        // panel alt sayfa için uzunken bölümler bara yakın yerlerinde kalır
+        let y0 = if ayarlar::al().konum == 1 { k.y } else { k.y + (k.h - boy).max(0.0) };
         let mut ciz = |c: &mut Ciz, of: f32| {
-            let mut a = kutu(k.x + PAY, k.y + self.ust_pay() - of, k.w - 2.0 * PAY, boy);
+            let mut a = kutu(k.x + PAY, y0 + self.ust_pay() - of, k.w - 2.0 * PAY, boy);
             for (b, h, bosluk) in l {
                 let k = a.ust(h);
                 a.ust(bosluk);
@@ -167,17 +176,17 @@ impl DenetimIcerik {
         if wifi {
             let s = if d.ag.radyo == Radyo::Acik { if d.ag.bagli.is_some() { sinyal_simgesi(d.ag.sinyal) } else { simge::WIFI } } else if d.ag.ucak { simge::UCAK } else { simge::WIFI_KAPALI };
             match karo(c, a, s, "Wi-Fi", &wifi_yazisi(&d.ag), d.ag.radyo, "Ağları göster") {
-                KaroEtki::Tik => { let y = d.ag.radyo != Radyo::Acik; yerinde_degistir(|d| { d.ag.radyo = if y { Radyo::Acik } else { Radyo::Kapali }; if !y { d.ag.bagli = None } }); iste(Istek::Wifi(y)) }
+                KaroEtki::Tik => sayfa::radyo_degis(true, d.ag.radyo != Radyo::Acik),
                 KaroEtki::Ok => self.git(Sayfa::Wifi, &p), KaroEtki::Yok => {}
             }
         } else {
             // Wi-Fi donanımı yok: kablolu bağlantının hali
             let (bagli, y) = match d.ag.kablo { Kablo::Internet => (true, "Bağlı"), Kablo::Takili => (true, "Bağlı, internet yok"), Kablo::Yok => (false, "Kablo takılı değil") };
-            if karo(c, a, simge::AG, "Kablolu ağ", y, if bagli { Radyo::Acik } else { Radyo::Kapali }, "") == KaroEtki::Tik { self.windows_ayari("ms-settings:network-status", &p) }
+            if karo(c, a, simge::AG, "Kablolu ağ", y, if bagli { Radyo::Acik } else { Radyo::Kapali }, "") == KaroEtki::Tik { self.windows_ayari("ms-settings:network-status") }
         }
         if mavi {
             match karo(c, b, if d.mavi.radyo == Radyo::Acik { simge::BLUETOOTH } else { simge::BLUETOOTH_KAPALI }, "Bluetooth", &mavi_yazisi(&d.mavi), d.mavi.radyo, "Aygıtları göster") {
-                KaroEtki::Tik => { let y = d.mavi.radyo != Radyo::Acik; yerinde_degistir(|d| d.mavi.radyo = if y { Radyo::Acik } else { Radyo::Kapali }); iste(Istek::Bluetooth(y)) }
+                KaroEtki::Tik => sayfa::radyo_degis(false, d.mavi.radyo != Radyo::Acik),
                 KaroEtki::Ok => self.git(Sayfa::Bluetooth, &p), KaroEtki::Yok => {}
             }
         }
@@ -258,7 +267,7 @@ impl DenetimIcerik {
             if e.sag {
                 let x = u.clone();
                 let m = Menu::<Panel<DenetimIcerik>>::yeni().oge(if kabuk::sabitli(&u) { "Bardan kaldır" } else { "Bara sabitle" }, if kabuk::sabitli(&u) { simge::IGNE_KALDIR } else { simge::IGNE }, "", move |_, _| kabuk::komut(Komut::SabitDegis(x)));
-                m.ayrac().oge_ise(gece, "Gece ışığı ayarları…", Isaret::Yok, "", |v, p| v.i.windows_ayari("ms-settings:nightlight", p)).ac_farede(&p);
+                m.ayrac().oge_ise(gece, "Gece ışığı ayarları…", Isaret::Yok, "", |v, _| v.i.windows_ayari("ms-settings:nightlight")).ac_farede(&p);
             }
             if e.tik {
                 // Gece ışığı panel açıkken değişir; öbürleri paneli kapatıp çalışır
@@ -277,11 +286,9 @@ impl DenetimIcerik {
         if yazi_dugme(c, k, "Tüm ayarlar", Some(simge::SURGU), true).tik { kabuk::komut(Komut::PanelKapat); kabuk::komut(Komut::Ayarlar) }
     }
     /// Windows'un ayar sayfasını açar; panel kapanır.
-    pub fn windows_ayari(&mut self, s: &str, _p: &Pencere) { kabuk::komut(Komut::PanelKapat); iste(Istek::Ac(s.to_string())) }
+    pub fn windows_ayari(&mut self, s: &str) { kabuk::komut(Komut::PanelKapat); iste(Istek::Ac(s.to_string())) }
 }
 
-/// Durumu çizim içinden, pencereye haber vermeden değiştirir (o kare zaten çiziliyor).
-pub fn yerinde_degistir(f: impl FnOnce(&mut Durum)) { degistir_sessiz(f) }
 /// Ana sayfadaki parlaklık: dizüstünün ekranı; yoksa yanıt veren ilk harici ekran.
 pub fn ana_parlaklik(p: &Parlaklik) -> Option<f32> { p.ic.or_else(|| p.dis.iter().find(|e| e.hal == DisHal::Hazir).map(|e| e.deger)) }
 /// Aygıttan yeni durum geldi.
@@ -371,13 +378,14 @@ impl Icerik for DenetimIcerik {
     fn boyut(&self) -> (f32, f32) { (EN, self.boy) }
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
         self.kaydiricilar.clear();
+        self.satirlar.clear();
         let s = c.yaylan(kimlik("sayfa-s"), (self.sayfa != Sayfa::Ana) as u8 as f32, if self.sayfa == Sayfa::Ana { 1600.0 } else { 900.0 }).clamp(0.0, 1.0);
         // çizgi bardan uzaklaşarak yükselir
         let ustten = ayarlar::al().konum == 1;
         let y = c.px(if ustten { k.y + k.h * s } else { k.alt_y() - k.h * s });
         let (ana, alt) = if ustten { (kutu(k.x, y, k.w, k.alt_y() - y), kutu(k.x, k.y, k.w, y - k.y)) } else { (kutu(k.x, k.y, k.w, y - k.y), kutu(k.x, y, k.w, k.alt_y() - y)) };
         if s < 1.0 { c.icinde(ana, |c| self.ana(c, k)) }
-        if s > 0.0 { let a = self.alt; c.icinde(alt, |c| super::sayfa::ciz(self, a, c, k)) }
+        if s > 0.0 { let a = self.alt; c.icinde(alt, |c| sayfa::ciz(self, a, c, k)) }
         if s > 0.0 && s < 1.0 { isikli_cizgi(c, &Yol::kur(|p| { p.git(k.x, y); p.cizgi(k.sag_x(), y) }), n(k.x + k.w * gok::simdi().yol, y), &gok::simdi()) }
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
@@ -396,7 +404,7 @@ impl Icerik for DenetimIcerik {
                 if v == VK_ESCAPE && self.acilan.is_some() { self.satiri_kapat(); p.girdi(|g| g.odakla(0)); return true }
                 if (v == VK_ESCAPE || v == VK_BACK) && self.sayfa != Sayfa::Ana { self.git(Sayfa::Ana, p); return true }
                 let odak = p.girdi(|g| g.odak()).unwrap_or(0);
-                let Some(a) = self.kaydiricilar.iter().find(|k| k.1 == odak).map(|k| k.2.clone()) else { return super::sayfa::tus(self, v, p) };
+                let Some(a) = self.kaydiricilar.iter().find(|k| k.1 == odak).map(|k| k.2.clone()) else { return sayfa::tus(self, v, p) };
                 let e = Self::deger(&a);
                 let y = match v { VK_RIGHT | VK_UP => e + 0.02, VK_LEFT | VK_DOWN => e - 0.02, VK_PRIOR => e + 0.1, VK_NEXT => e - 0.1, VK_HOME => 0.0, VK_END => 1.0, _ => return false };
                 self.ayarla(&a, y, p);
@@ -407,19 +415,25 @@ impl Icerik for DenetimIcerik {
     }
     fn acildi(&mut self, p: &Pencere) {
         if self.acik { return } // yalnız yeniden yerleşti
+        self.git(Sayfa::Ana, p);
+        p.girdi(|g| g.yay_kur(kimlik("sayfa-s"), 0.0));
         self.acik = true;
         self.olc_tavan(p);
         iste(Istek::Acildi);
         self.boyla(p);
     }
     fn kapandi(&mut self, p: &Pencere) {
-        self.git(Sayfa::Ana, p);
+        self.satiri_kapat();
         self.acik = false;
+        // panel inerken sayfa değişmesin; indikten sonra bir dahaki açılışa hazırlanır
+        let q = p.clone();
+        sonra(400, move || { q.ile::<Panel<DenetimIcerik>, _>(|v, p| if !v.i.acik { v.i.git(Sayfa::Ana, p); v.i.boyla(p) }); });
         self.surukle = None;
         p.girdi(|g| g.odakla(0));
         iste(Istek::Kapandi);
     }
 }
+fn c_sakin(p: &Pencere) -> bool { p.girdi(|g| g.sakin).unwrap_or(true) }
 fn menuyu_bekle(p: Pencere) {
     if sinamada() { return }
     sonra(120, move || if bul_tur::<MenuGorunum>().is_some() { menuyu_bekle(p) } else if unsafe { GetForegroundWindow() } != p.hwnd() { panel::kapat::<DenetimIcerik>(&p) });
