@@ -101,7 +101,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
 #[test] fn kisayollar() {
     let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
     let s = &k.s;
-    s.tikla("Gece ışığı"); assert_eq!(istekler(), [Istek::Gece(true)]); assert!(s.var("Gece ışığı, açık") && k.komutlar.borrow().is_empty(), "panel açık kalır");
+    s.tikla("Gece ışığı"); assert_eq!(istekler(), [Istek::Gece(true)]); assert!(s.isaretli("Gece ışığı") == Some(true) && k.komutlar.borrow().is_empty(), "panel açık kalır");
     s.tikla("Hesap Makinesi"); assert_eq!(istekler(), [Istek::Ac("wbd:hesap".into())]); assert_eq!(k.komutlar.take(), [Komut::PanelKapat]);
     degistir(|d| d.gece = None); s.durul(); s.tikla("Gece ışığı"); assert_eq!(istekler(), [Istek::Ac("wbd:gece".into())]); k.komutlar.take();
     for (ad, yol) in [("Kilitle", "wbd:kilit"), ("Ekran görüntüsü", "wbd:ekran"), ("Yansıt", "wbd:yansit"), ("Windows ayarları", "wbd:ayar"), ("Son komutu tekrarla", "wbd:tekrar")] { s.tikla(ad); assert_eq!(istekler(), [Istek::Ac(yol.into())]); }

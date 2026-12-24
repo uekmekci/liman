@@ -23,6 +23,13 @@ pub fn yerel() -> &'static PathBuf {
 /// `WBD_KLASOR` ile açılmış deneme kopyasının eki, normalde boş. Kilidi ve borusu ayrıdır, genel kısayolları almaz, bilgisayardaki kayıtlara dokunmaz.
 pub fn deneme() -> &'static str { static E: OnceLock<String> = OnceLock::new(); E.get_or_init(|| std::env::var_os("WBD_KLASOR").map_or(String::new(), |k| format!(".{:x}", super::kimlik(k)))) }
 pub fn yol(ad: &str) -> PathBuf { klasor().join(ad) }
+/// Tercih klasöründe durabilen her dosya (tema ve sehir 2.x'indir).
+const TERCIHLER: [&str; 14] = ["ayarlar.txt", "tema.txt", "sehir.txt", "sabit.txt", "gruplar.txt", "kullanim.txt", "son.txt", "dosya.txt", "sik.txt", "ag.txt", "ftp.txt", "hesap.txt", "hesap-gecmis.txt", "yakala.txt"];
+/// Bu klasörden ilk kez mi çalışıyoruz?
+pub fn bos() -> bool { !TERCIHLER.iter().any(|a| yol(a).exists()) }
+/// Yeni sürüm başka klasöre indirilmiş: önceki kopyanın yanındaki ayarlar, sabitlenenler ve geçmiş buraya da alınır (oradakilere dokunulmaz).
+pub fn tasin_esz(eski_exe: &str) { if let Some(k) = Path::new(eski_exe).parent().filter(|k| *k != klasor()) { tasin(k, klasor()) } }
+fn tasin(eski: &Path, yeni: &Path) { for a in TERCIHLER { if !yeni.join(a).exists() { let _ = fs::copy(eski.join(a), yeni.join(a)); } } }
 pub fn yerel_yol(ad: &str) -> PathBuf { yerel().join(ad) }
 
 /// Bu çalışmada okunamamış dosyalar: üzerlerine yazılmaz, içindeki veri kaybolmasın.
@@ -153,6 +160,13 @@ mod sinama {
         // artık okunabiliyor: içeriği elde, yeniden yazılır
         assert!(matches!(oku_dosya(&y), Okuma::Metin(_))); assert!(yaz_dosya(&y, b"a=2")); assert_eq!(kayit_hatasi(), None);
         let _ = fs::remove_file(&y);
+    }
+    #[test] fn baska_klasorden() {
+        let k = Path::new("target/sinama/tasin"); let _ = fs::remove_dir_all(k); let (e, y) = (k.join("eski"), k.join("yeni")); for d in [&e, &y] { fs::create_dir_all(d).unwrap() }
+        for (a, m) in [("tema.txt", "1;2"), ("sabit.txt", "eski"), ("ftp.txt", "x"), ("tani.txt", "t"), ("mektup.txt", "özel")] { fs::write(e.join(a), m).unwrap() } fs::write(y.join("sabit.txt"), "yeni").unwrap();
+        tasin(&e, &y); tasin(&k.join("yok"), &y);
+        let mut l: Vec<_> = fs::read_dir(&y).unwrap().flatten().map(|d| (d.file_name().into_string().unwrap(), fs::read_to_string(d.path()).unwrap())).collect(); l.sort();
+        assert_eq!(l, [("ftp.txt", "x"), ("sabit.txt", "yeni"), ("tema.txt", "1;2")].map(|(a, m)| (a.to_string(), m.to_string())), "yalnız bizim dosyalarımız gelir, var olanın üstüne yazılmaz"); assert!(e.join("tema.txt").exists());
     }
     #[test] fn kodlamalar() {
         crate::cekirdek::sinama_baslat();

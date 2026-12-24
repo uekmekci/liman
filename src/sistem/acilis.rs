@@ -64,7 +64,8 @@ fn gorev_xml(exe: &str, kim: &str) -> String {
 </Task>"#)
 }
 /// Yeniden denemesi olmayan görev 2.x'ten kalmadır: komutu tanınmaz, onarılırken yenisi kurulur.
-fn xml_komutu(x: &str) -> String { if !x.contains("<RestartOnFailure>") { return String::new() } x.split_once("<Command>").and_then(|(_, k)| k.split_once("</Command>")).map(|(k, _)| k.trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")).unwrap_or_default() }
+fn xml_komutu(x: &str) -> String { if x.contains("<RestartOnFailure>") { xml_exe(x) } else { String::new() } }
+fn xml_exe(x: &str) -> String { x.split_once("<Command>").and_then(|(_, k)| k.split_once("</Command>")).map(|(k, _)| k.trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")).unwrap_or_default() }
 
 // ---------- klasörler Dosyalar ile açılsın
 fn gezgin_komutu(exe: &str) -> String { format!("\"{exe}\" --dosya \"%1\"") }
@@ -121,6 +122,12 @@ pub fn ilk_kur(f: impl FnOnce(bool) + Send + 'static) {
     if sinamada() || !ayar::deneme().is_empty() { return ui(move || f(false)) }
     is_sonra(|| { let (e, mut s) = (exe(), Win::yeni()); if gecici(&e) { acik(&s) } else { ayarla(&mut s, true, &e, &sid()) } }, f)
 }
+/// Windows ile birlikte açılan kopyamızın (2.x de olabilir) exe'si.
+pub fn kayitli_exe_esz() -> Option<String> {
+    let s = Win::yeni();
+    let g = s.gorevler.as_ref().and_then(|k| unsafe { k.GetTask(&BSTR::from(AD)).ok()?.Xml().ok() }).map(|x| xml_exe(&String::from_utf16_lossy(&x))).filter(|k| !k.is_empty());
+    g.or_else(|| [AD].iter().chain(&ESKI).find_map(|a| s.oku(RUN, a)).map(|d| komuttaki(&d).into()))
+}
 fn gecici(exe: &str) -> bool { let k = |y: &std::path::Path| std::fs::canonicalize(y).unwrap_or_else(|_| y.into()); k(exe.as_ref()).starts_with(k(&std::env::temp_dir())) }
 /// Exe taşındıysa kaydı düzeltir (açılışta, düşük öncelikte). Zorla kapatılmış önceki kopyadan gizli kalan görev çubuğunu da geri getirir.
 pub fn onar() { if !sinamada() && ayar::deneme().is_empty() { is(|| { super::cubuk::artigi_temizle_esz(); super::prtsc::tazele_esz(); onar_esz(); }) } }
@@ -162,7 +169,7 @@ mod sinama {
         assert!(ayarla(&mut s, true, EXE, "")); assert_eq!(s.oku(RUN, AD), Some(format!("\"{EXE}\""))); assert!(!ayarla(&mut s, false, EXE, ""));
     }
     #[test] fn onarma() {
-        assert_eq!((xml_komutu(&gorev_xml(EXE, "S-1")), xml_komutu("<Command>C:\\2.x.exe</Command>")), (EXE.into(), String::new()));
+        assert_eq!((xml_komutu(&gorev_xml(EXE, "S-1")), xml_komutu("<Command>C:\\2.x.exe</Command>")), (EXE.into(), String::new())); assert_eq!(xml_exe("<Command>C:\\a &amp; b\\2.x.exe</Command>"), r"C:\a & b\2.x.exe");
         let g = std::env::temp_dir().join(format!("wbd-gecici-{}.exe", std::process::id())); std::fs::write(&g, b"").unwrap(); assert!(gecici(&g.to_string_lossy()) && !gecici(&exe())); let _ = std::fs::remove_file(g);
         assert_eq!(onar_ic(&mut Sahte::default(), EXE, ""), "kapalı");
         let mut s = Sahte::default().gorevli(r"C:\eski\WinBarDesktop.exe", true); assert_eq!(onar_ic(&mut s, EXE, ""), "görev"); assert_eq!(s.gorev(AD).unwrap().0, EXE); assert_eq!(onar_ic(&mut s, EXE, ""), "yerinde");

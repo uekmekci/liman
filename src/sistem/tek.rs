@@ -8,7 +8,7 @@ use std::{sync::{Arc, Mutex, atomic::{AtomicU8, Ordering::SeqCst}, mpsc}, time::
 use windows::{
     Win32::{
         Foundation::*, Security::{Authorization::*, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES}, Storage::FileSystem::*,
-        System::{IO::*, Pipes::*, RemoteDesktop::ProcessIdToSessionId, Threading::*}, UI::WindowsAndMessaging::{AllowSetForegroundWindow, EnumWindows, PostMessageW, WM_CLOSE},
+        System::{IO::*, Pipes::*, RemoteDesktop::ProcessIdToSessionId, Threading::*}, UI::WindowsAndMessaging::{AllowSetForegroundWindow, EnumWindows, FindWindowW, PostMessageW, WM_CLOSE},
     },
     core::*,
 };
@@ -47,8 +47,10 @@ pub fn kardesler() -> Vec<u32> {
 }
 /// Üst düzey pencerelerin süreçleri ve sınıfları.
 fn pencereler() -> Vec<(HWND, u32, String)> { extern "system" fn her(h: HWND, l: LPARAM) -> BOOL { unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) } true.into() } let mut v: Vec<HWND> = Vec::new(); unsafe { let _ = EnumWindows(Some(her), LPARAM(&mut v as *mut _ as _)); } v.into_iter().map(|h| (h, pencere_pid(h), sinif(h))).collect() }
+/// Çalışan kabuğun (3.x) exe'si.
+pub fn calisan_exe() -> Option<String> { let h = unsafe { FindWindowW(w!("WinBarDesktop.Pencere"), w!("Win Bar Desktop")) }.ok()?; Some(exe(pencere_pid(h))).filter(|e| !e.is_empty()) }
 /// Çalışan 2.x (WPF) kopyasının süreci: aynı kilidi tutar ama konuşulacak borusu yoktur.
-pub fn eski_kopya() -> Option<u32> { pencereler().into_iter().find(|(_, p, s)| s.starts_with("HwndWrapper[") && ["winbardesktop.exe", "kabuk.exe", "liman.exe"].contains(&dosya_adi(&exe(*p)).to_lowercase().as_str())).map(|x| x.1) }
+pub fn eski_kopya() -> Option<(u32, String)> { pencereler().into_iter().find(|(_, p, s)| s.starts_with("HwndWrapper[") && ["winbardesktop.exe", "kabuk.exe", "liman.exe"].contains(&dosya_adi(&exe(*p)).to_lowercase().as_str())).map(|x| (x.1, exe(x.1))) }
 /// Süreci bitirir (kullanıcı onayladıysa) ve bitmesini bekler.
 pub fn bitir_esz(pid: u32) -> bool { surec(pid, PROCESS_TERMINATE | PROCESS_SYNCHRONIZE).is_some_and(|s| unsafe { TerminateProcess(s.0, 0).is_ok() && WaitForSingleObject(s.0, 5000) == WAIT_OBJECT_0 }) }
 /// Öbür süreçlerimizin pencerelerine kapanmalarını söyler, en çok `sure` bekler. Dönen: hâlâ çalışan var mı (ör. süren bir kopyalama).

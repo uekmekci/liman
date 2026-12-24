@@ -47,7 +47,7 @@ impl Ciz<'_> {
         let id = kimlik(("a", ad));
         let e = self.bolge_ayrinti(id, k, Imlec::El, true, ad, Rol::Anahtar);
         if e.tik { *acik = !*acik }
-        self.gi.durum(*acik as u8 as f32);
+        self.isaretli(*acik);
         let g = self.gec(kimlik((id, "g")), *acik);
         let y = k.ortala(40.0, 22.0);
         self.dolgu(y, 11.0, t.secili.karis(t.vurgu, g));

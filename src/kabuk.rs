@@ -481,17 +481,22 @@ pub fn calistir(acilista: &[String]) -> ! {
     // üstünde, arka plan işçileri onların bir basamak altında (dongu::arka_oncelik; ilk iş parçacığından önce ayarlanır).
     // Bardan açılan programlar bunu devralmaz.
     unsafe { use windows::Win32::System::Threading::*; let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); }
+    let tasinacak = ayar::deneme().is_empty() && ayar::bos();
+    let mut onceki = None;
     if !tek::ilk_mi("kabuk") {
+        if tasinacak { onceki = tek::calisan_exe() }
         let bosaldi = |sn: u64| { let b = Instant::now(); loop { if tek::ilk_mi("kabuk") { return true } if b.elapsed().as_secs() >= sn { return false } std::thread::sleep(Duration::from_millis(150)) } };
         // çalışan daha eskiyse yerini bize bırakır (güncelleme); değilse başlatıcısını açar
-        if !tek::gonder_esz("kabuk", &["goster".into(), env!("CARGO_PKG_VERSION").into()]) && let Some(p) = tek::eski_kopya() {
+        if !tek::gonder_esz("kabuk", &["goster".into(), env!("CARGO_PKG_VERSION").into()]) && let Some((p, exe)) = tek::eski_kopya() {
             // 2.x: aynı kilidi tutar ama bizi duymaz
             if !sor("Win Bar Desktop'ın eski sürümü çalışıyor.\n\nKapatılıp yeni sürüm açılsın mı? Ayarların ve bara sabitlediklerin korunur.") { dongu::bitir(0) }
+            if tasinacak { onceki = Some(exe) }
             if !tek::bitir_esz(p) { soyle("Eski sürüm kapatılamadı. Görev Yöneticisi'nden kapatıp yeniden dene."); dongu::bitir(0) }
             cubuk::eskiden_kalani_goster_esz();
         }
         if !bosaldi(6) { dongu::bitir(0) }
     }
+    if tasinacak && let Some(e) = onceki.or_else(acilis::kayitli_exe_esz).filter(|e| !e.starts_with(r"\\")) { ayar::tasin_esz(&e) } // ölü ağ yeri açılışı bekletmesin
     cubuk::kabuk_bekle_esz(); // oturum açılışında Gezgin hazır olmadan pencere açmak onu çökertebiliyor
     aygit::kabuk_sureci();
     dongu::baslat();

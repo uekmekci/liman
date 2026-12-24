@@ -95,6 +95,7 @@ fn isaret(c: &mut Ciz, k: Kutu, ad: &str, v: &mut bool) {
     let t = t();
     let e = c.bolge_ayrinti(kimlik(("isaret", ad)), k, Imlec::El, true, ad, Rol::Anahtar);
     if e.tik { *v = !*v }
+    c.isaretli(*v);
     let mut a = k;
     let b = a.sol(18.0).ortala(18.0, 18.0);
     c.dolgu(b, 5.0, if *v { t.vurgu } else if e.uzerinde { t.secili } else { t.uzeri });

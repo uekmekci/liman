@@ -254,7 +254,8 @@ impl DenetimIcerik {
             let gece = *yol == "wbd:gece";
             let acik = gece && d.gece == Some(true);
             let not = match *yol { "wbd:ekran" => "Ekran görüntüsü (PrtSc)", "wbd:tekrar" => "Son komutu tekrarla (Ctrl+Alt+R)", "wbd:ayar" => "Windows ayarları", _ => ad };
-            let e = c.bolge_ayrinti(kimlik(("kisayol", *yol)), h, Imlec::El, true, &if acik { format!("{not}, açık") } else { not.to_string() }, if gece { Rol::Anahtar } else { Rol::Dugme });
+            let e = c.bolge_ayrinti(kimlik(("kisayol", *yol)), h, Imlec::El, true, not, if gece { Rol::Anahtar } else { Rol::Dugme });
+            if gece { c.isaretli(acik) }
             let q = c.gec(kimlik(("kisayol-g", *yol)), e.uzerinde);
             c.dolgu(h, 12.0, t.uzeri.alfa(q));
             if e.basili { c.dolgu(h, 12.0, t.uzeri) }
@@ -314,6 +315,7 @@ fn karo(c: &mut Ciz, k: Kutu, s: Simge, ad: &str, hal: &str, r: Radyo, ok: &str,
     let etkin = !matches!(r, Radyo::Engelli | Radyo::Bilinmiyor);
     let lv = kutu(k.x - 8.0, k.y - 6.0, k.w + 16.0, 52.0);
     let e = c.bolge_ayrinti(kimlik(("karo", ad)), lv, if etkin { Imlec::El } else { Imlec::Ok }, etkin, &format!("{ad}, {hal}"), Rol::Anahtar);
+    c.isaretli(acik);
     let g = c.gec(kimlik(("karo-g", ad)), e.uzerinde && etkin);
     c.dolgu(lv, 12.0, t.uzeri.alfa(g));
     let q = c.gec(kimlik(("karo-a", ad)), acik);

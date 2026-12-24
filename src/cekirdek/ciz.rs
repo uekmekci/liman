@@ -367,6 +367,8 @@ impl<'a> Ciz<'a> {
         let d = self.donusum;
         self.gi.kaydet(Bolge { kimlik: id, kutu: g, imlec, odaklanir, ad: ad.to_string(), rol, durum: None }, |x, y| ((x - d.m31) / d.m11, (y - d.m32) / d.m22))
     }
+    /// Son bölge anahtarsa açık mı: ekran okuyucu söyler.
+    pub fn isaretli(&mut self, acik: bool) { self.gi.durum(acik as u8 as f32) }
     /// Fare konumu (yerel koordinat); pencere dışındaysa yok.
     pub fn fare(&self) -> Option<Vector2> { let d = &self.donusum; self.gi.fare.map(|(x, y)| n((x - d.m31) / d.m11, (y - d.m32) / d.m22)) }
     /// Fare her kıpırdadığında bu pencereyi yeniden çiz (dalga gibi imleci izleyen çizimler).

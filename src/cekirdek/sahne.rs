@@ -35,6 +35,8 @@ impl Sahne {
     pub fn bul(&self, ad: &str) -> Option<Kutu> { self.p.girdi(|g| { let l = &g.bolgeler; l.iter().rev().find(|b| b.ad == ad).or_else(|| l.iter().rev().find(|b| b.ad.contains(ad))).map(|b| b.kutu) }).flatten() }
     pub fn adlar(&self) -> Vec<String> { self.p.girdi(|g| g.bolgeler.iter().filter(|b| !b.ad.is_empty()).map(|b| b.ad.clone()).collect()).unwrap_or_default() }
     pub fn var(&self, ad: &str) -> bool { self.bul(ad).is_some() }
+    /// Bu adlı anahtar açık mı (ekran okuyucunun söylediği).
+    #[cfg(test)] pub fn isaretli(&self, ad: &str) -> Option<bool> { self.p.girdi(|g| g.bolgeler.iter().rev().find(|b| b.ad == ad).and_then(|b| b.durum).map(|d| d > 0)).flatten() }
     #[track_caller] fn yeri(&self, ad: &str) -> (f32, f32) { let k = self.bul(ad).unwrap_or_else(|| panic!("öğe yok: {ad}\nolanlar: {:?}", self.adlar())); (k.mx(), k.my()) }
     #[track_caller] pub fn tikla(&self, ad: &str) { let (x, y) = self.yeri(ad); self.tikla_yer(x, y) }
     #[track_caller] pub fn sag_tikla(&self, ad: &str) { let (x, y) = self.yeri(ad); self.sag_tikla_yer(x, y) }

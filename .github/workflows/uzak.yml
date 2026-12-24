@@ -1,0 +1,78 @@
+# Programı bizde olmayan üç Windows'ta (Windows 10 kabuklu Server 2022, Server 2025, Windows 11 ARM) derler, sınar ve gerçek fareyle kullanır.
+name: Öbür bilgisayarlar
+on:
+  push:
+    branches: [main, rust, "ci-**"]
+  workflow_dispatch:
+concurrency: { group: "${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  derle:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    strategy: { matrix: { ne: [program, sinama] } }
+    steps:
+      - uses: actions/checkout@v4
+      - id: hazir
+        uses: actions/cache@v4
+        with: { path: cikis, key: "${{ matrix.ne }}-${{ hashFiles('src/**', 'varlik/**', 'Cargo.*', 'build.rs', 'uygulama.manifest', '.cargo/**') }}" }
+      - if: steps.hazir.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "derleme-${{ matrix.ne }}-${{ hashFiles('Cargo.lock') }}" }
+      - if: steps.hazir.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          mkdir -p cikis
+          if [ ${{ matrix.ne }} = program ]; then
+            cargo build --profile hizli && cp target/hizli/WinBarDesktop.exe target/hizli/WinBarDesktop.pdb cikis/
+          else
+            cargo test --profile hizli --no-run 2>&1 | tee cikti.txt; e=$(grep -oE '\([^)]*\.exe\)' cikti.txt | tail -1 | tr -d '()' | tr '\\' '/'); cp "$e" cikis/sinama.exe
+          fi
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.ne }}", path: cikis, retention-days: 5 }
+  sina:
+    needs: derle
+    strategy: { fail-fast: false, matrix: { os: [windows-2022, windows-2025, windows-11-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: sinama, path: cikis }
+      - shell: bash
+        run: |
+          mkdir -p cikti; kos() { m=$1; f="cikti/${m//:/_}.txt"; atla=""; [ "$m" = dosya ] && atla="--skip dosya::isler"
+            RUST_TEST_THREADS=1 timeout 600 cikis/sinama.exe "$m::" $atla > "$f" 2>&1 || echo "FAILED: çıkış kodu $?" >> "$f"
+            { echo "$m: $(grep -E '^test result' "$f")"; grep -E "FAILED|ÇÖKME|panicked" -A3 "$f" || true; } | head -40; }
+          export -f kos
+          cikis/sinama.exe --list | grep ': test' | sed -E 's/^((dosya::isler|sistem::[a-z_]+|cekirdek|[a-z_]+))::.*/\1/' | sort -u | xargs -P 2 -I{} bash -c 'kos "{}"'
+          ! grep -lE "FAILED" cikti/*.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "sinama-${{ matrix.os }}", path: cikti, retention-days: 5 }
+  kullan:
+    needs: derle
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+        ne: # her parça ayrı bir makinede, ayrı ekran boyunda
+          - { ad: kullan, secenek: "-bolum ilk,kullan,yakala -en 1366 -boy 768" }
+          - { ad: dosya, secenek: "-bolum dosya -en 1920 -boy 1080 -olcek 1" }
+          - { ad: yasam, secenek: "-bolum yasam,yuk -en 1600 -boy 900" }
+          - { ad: gecis, secenek: "-bolum guncelle,kaldir -en 1280 -boy 720 -eski eski\\WinBarDesktop.exe" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: program, path: cikis }
+      - if: matrix.ne.ad == 'gecis'
+        shell: bash
+        run: gh release download v2.2.0 -p WinBarDesktop.exe -D eski
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - shell: powershell
+        run: ./arac/uzak/dene.ps1 -exe "$PWD\cikis\WinBarDesktop.exe" -cikti cikti ${{ matrix.ne.secenek }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "kullanim-${{ matrix.os }}-${{ matrix.ne.ad }}", path: cikti, retention-days: 5 }

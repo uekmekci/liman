@@ -6,10 +6,10 @@ use windows::{
     core::*,
 };
 
-struct Oge { kimlik: u64, kutu: Kutu, ad: String, rol: Rol, odaklanir: bool }
+struct Oge { kimlik: u64, kutu: Kutu, ad: String, rol: Rol, odaklanir: bool, /** anahtarsa: açık mı */ acik: Option<bool> }
 fn ogeler(h: isize) -> Vec<Oge> {
     let Some(p) = bul(h) else { return vec![] };
-    p.girdi(|g| { let (mut l, mut var): (Vec<Oge>, _) = (Vec::new(), std::collections::HashSet::new()); for b in &g.bolgeler { if !b.ad.is_empty() && !b.kutu.bos() && var.insert(b.kimlik) { l.push(Oge { kimlik: b.kimlik, kutu: b.kutu, ad: match (b.durum, b.rol) { (None, _) | (Some(0), Rol::Sekme) => b.ad.clone(), (Some(_), Rol::Sekme) => format!("{}, seçili", b.ad), (Some(v), Rol::Kaydirici) => format!("{}, %{v}", b.ad), (Some(v), _) => format!("{}, {}", b.ad, if v > 0 { "açık" } else { "kapalı" }) }, rol: b.rol, odaklanir: b.odaklanir }) } } l }).unwrap_or_default()
+    p.girdi(|g| { let (mut l, mut var): (Vec<Oge>, _) = (Vec::new(), std::collections::HashSet::new()); for b in &g.bolgeler { if !b.ad.is_empty() && !b.kutu.bos() && var.insert(b.kimlik) { l.push(Oge { kimlik: b.kimlik, kutu: b.kutu, ad: match (b.durum, b.rol) { (None, _) | (_, Rol::Anahtar) | (Some(0), Rol::Sekme) => b.ad.clone(), (Some(_), Rol::Sekme) => format!("{}, seçili", b.ad), (Some(v), Rol::Kaydirici) => format!("{}, %{v}", b.ad), (Some(v), _) => format!("{}, {}", b.ad, if v > 0 { "açık" } else { "kapalı" }) }, rol: b.rol, odaklanir: b.odaklanir, acik: (b.rol == Rol::Anahtar).then_some(b.durum.unwrap_or(0) > 0) }) } } l }).unwrap_or_default()
 }
 fn yok<T>() -> Result<T> { Err(Error::empty()) } // boş işaretçi, S_OK
 fn gitti<T>() -> Result<T> { Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into()) }
@@ -23,7 +23,7 @@ fn ekranda(h: isize, k: Kutu) -> UiaRect {
 
 #[implement(IRawElementProviderSimple, IRawElementProviderFragment, IRawElementProviderFragmentRoot)]
 struct Kok { h: isize }
-#[implement(IRawElementProviderSimple, IRawElementProviderFragment, IInvokeProvider)]
+#[implement(IRawElementProviderSimple, IRawElementProviderFragment, IInvokeProvider, IToggleProvider)]
 struct Dugum { h: isize, kimlik: u64 }
 impl Dugum { fn oge(&self) -> Result<Oge> { ogeler(self.h).into_iter().find(|o| o.kimlik == self.kimlik).map_or_else(gitti, Ok) } }
 fn dugum(h: isize, o: Option<&Oge>) -> Result<IRawElementProviderFragment> { match o { Some(o) => Ok(Dugum { h, kimlik: o.kimlik }.into()), None => yok() } }
@@ -49,7 +49,10 @@ impl IRawElementProviderFragmentRoot_Impl for Kok_Impl {
 }
 impl IRawElementProviderSimple_Impl for Dugum_Impl {
     fn ProviderOptions(&self) -> Result<ProviderOptions> { Ok(SECENEK) }
-    fn GetPatternProvider(&self, d: UIA_PATTERN_ID) -> Result<IUnknown> { if d == UIA_InvokePatternId && !matches!(self.oge()?.rol, Rol::Bilgi) { return Ok(IInvokeProvider::from(Dugum { h: self.h, kimlik: self.kimlik }).into()) } yok() }
+    fn GetPatternProvider(&self, d: UIA_PATTERN_ID) -> Result<IUnknown> {
+        let (o, yeni) = (self.oge()?, || Dugum { h: self.h, kimlik: self.kimlik });
+        match d { UIA_TogglePatternId if o.acik.is_some() => Ok(IToggleProvider::from(yeni()).into()), UIA_InvokePatternId if o.acik.is_none() && o.rol != Rol::Bilgi => Ok(IInvokeProvider::from(yeni()).into()), _ => yok() }
+    }
     fn GetPropertyValue(&self, o: UIA_PROPERTY_ID) -> Result<VARIANT> {
         let g = self.oge()?;
         Ok(match o {
@@ -78,6 +81,11 @@ impl IRawElementProviderFragment_Impl for Dugum_Impl {
 }
 impl IInvokeProvider_Impl for Dugum_Impl { fn Invoke(&self) -> Result<()> { let (h, k) = (self.h, self.kimlik); birazdan(move || if let Some(p) = bul(h) { p.girdi(|g| g.tikla(k)); p.ciz_kare(); p.yenile() }); Ok(()) } }
 
+impl IToggleProvider_Impl for Dugum_Impl {
+    fn Toggle(&self) -> Result<()> { self.Invoke() }
+    fn ToggleState(&self) -> Result<ToggleState> { Ok(if self.oge()?.acik == Some(true) { ToggleState_On } else { ToggleState_Off }) }
+}
+
 /// WM_GETOBJECT yanıtı.
 pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) } }
 /// Klavye odağı değişti: ekran okuyucu yeni öğeyi okusun.
@@ -86,7 +94,10 @@ pub(super) fn odak_degisti(p: &Pencere) { if !super::sinamada() && unsafe { UiaC
 pub(super) fn deger_degisti(p: &Pencere) {
     if super::sinamada() || !unsafe { UiaClientsAreListening() }.as_bool() { return }
     let k = p.girdi(|g| g.odak()).unwrap_or(0);
-    if let Some(o) = ogeler(p.no()).into_iter().find(|o| o.kimlik == k) { unsafe { let _ = UiaRaiseAutomationPropertyChangedEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), UIA_NamePropertyId, &VARIANT::default(), &VARIANT::from(o.ad.as_str())); } }
+    if let Some(o) = ogeler(p.no()).into_iter().find(|o| o.kimlik == k) {
+        let (ne, deger) = o.acik.map_or_else(|| (UIA_NamePropertyId, VARIANT::from(o.ad.as_str())), |a| (UIA_ToggleToggleStatePropertyId, VARIANT::from(a as i32)));
+        unsafe { let _ = UiaRaiseAutomationPropertyChangedEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), ne, &VARIANT::default(), &deger); }
+    }
 }
 /// Pencere yok edilmeden: UIA'nın tuttuğu başvurular bırakılır.
 pub(super) fn birak(h: HWND) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
@@ -105,7 +116,8 @@ mod sinama {
             let a = k.Navigate(NavigateDirection_FirstChild).unwrap();
             let ad = |x: &IRawElementProviderFragment| x.cast::<IRawElementProviderSimple>().unwrap().GetPropertyValue(UIA_NamePropertyId).unwrap().to_string();
             assert_eq!(ad(&a), "Kaydet");
-            let b = a.Navigate(NavigateDirection_NextSibling).unwrap(); assert_eq!(ad(&b), "Wi-Fi, açık");
+            let b = a.Navigate(NavigateDirection_NextSibling).unwrap(); assert_eq!(ad(&b), "Wi-Fi");
+            let y = b.cast::<IRawElementProviderSimple>().unwrap(); assert!(y.GetPatternProvider(UIA_InvokePatternId).is_err()); assert_eq!(y.GetPatternProvider(UIA_TogglePatternId).unwrap().cast::<IToggleProvider>().unwrap().ToggleState().unwrap(), ToggleState_On, "yoksa ekran okuyucu her anahtara \"işaretli değil\" der");
             let (mut l, mut x) = (vec![], b); while let Ok(y) = x.Navigate(NavigateDirection_NextSibling) { l.push(ad(&y)); x = y }
             assert_eq!(l, ["Ses, %40", "Alt", "Üst, seçili", "Parola"], "durum okunur, parola okunmaz");
             a.cast::<IRawElementProviderSimple>().unwrap().GetPatternProvider(UIA_InvokePatternId).unwrap().cast::<IInvokeProvider>().unwrap().Invoke().unwrap();

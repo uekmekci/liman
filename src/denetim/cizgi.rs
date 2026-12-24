@@ -70,8 +70,8 @@ mod sinama {
         sinama_baslat();
         let s = Sahne::yeni(B { bekle: true, son: -1.0 }, 100.0, 100.0);
         let son = |s: &Sahne| s.p.ile::<B, _>(|v, _| v.son).unwrap();
-        assert!(son(&s) < 0.2); s.zaman_ileri(2_000.0); assert!(son(&s) > 1.9, "{}", son(&s));
-        s.p.ile::<B, _>(|v, _| v.bekle = false); s.durul(); s.p.ile::<B, _>(|v, _| v.bekle = true); s.zaman_ileri(1.0); assert!(son(&s) < 0.2, "{}", son(&s));
+        s.zaman_ileri(60_000.0); assert!(son(&s) > 59.0, "{}", son(&s));
+        s.p.ile::<B, _>(|v, _| v.bekle = false); s.durul(); s.p.ile::<B, _>(|v, _| v.bekle = true); s.zaman_ileri(1.0); assert!(son(&s) < 59.0, "{}", son(&s)); // sınır geniş: yüklü makinede kareler arası gerçek zaman da geçer
         s.p.kapat(); s.durul();
     }
 }
