@@ -15,11 +15,13 @@ fn baglan() -> Result<IWbemServices> {
         Ok(s)
     }
 }
+/// Süresi dolan sorgu başarı kodu döner ve boştur: "böyle bir ekran yok" sanılmasın (kaydırıcı uykuya kadar kaybolurdu).
+fn sonuc(h: HRESULT) -> Result<()> { if h.0 == WBEM_S_TIMEDOUT.0 { Err(Error::from_hresult(ERROR_TIMEOUT.to_hresult())) } else { h.ok() } }
 fn sorgu(s: &IWbemServices, q: &str) -> Result<Vec<IWbemClassObject>> {
     unsafe {
         let e = s.ExecQuery(&BSTR::from("WQL"), &BSTR::from(q), WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None)?;
         let mut c = vec![];
-        for _ in 0..8 { let (mut o, mut n) = ([None], 0); e.Next(4_000, &mut o, &mut n).ok()?; match o[0].take() { Some(o) if n == 1 => c.push(o), _ => break } }
+        for _ in 0..8 { let (mut o, mut n) = ([None], 0); sonuc(e.Next(4_000, &mut o, &mut n))?; match o[0].take() { Some(o) if n == 1 => c.push(o), _ => break } }
         Ok(c)
     }
 }
@@ -111,6 +113,7 @@ pub fn calis(k: &'static Isci) {
 mod sinama {
     use super::*;
     #[test] fn basamaklar() { assert_eq!([en_yakin(&[], 43), en_yakin(&[0, 10, 20, 100], 14), en_yakin(&[0, 10, 20, 100], 16), en_yakin(&[0, 255], 90)], [43, 10, 20, 0]); }
+    #[test] fn yavas_wmi() { assert!(sonuc(HRESULT(WBEM_S_TIMEDOUT.0)).is_err_and(|e| !yok_mu(&e)) && sonuc(S_OK).is_ok() && sonuc(S_FALSE).is_ok() && sonuc(E_FAIL).is_err()); }
     /// Yalnız okur.
     #[test] fn okuma() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }

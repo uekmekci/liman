@@ -20,11 +20,13 @@ impl Isci {
         drop(k);
         self.zil.notify_one();
     }
-    /// İşçiye iletir; ilk iletide iş parçacığı başlar.
-    pub fn gonder(&'static self, m: Mesaj) {
-        self.koy(m);
-        if self.basladi.swap(true, AcqRel) { return }
+    /// İşçiye iletir; ilk iletide iş parçacığı başlar. İş parçacığı kurmak çekirdeği, csrss'i ve virüs tarayıcısını bekletir (yük
+    /// altında 100 ms'yi geçti): arayüzde değil, havuzdaki bir işçide kurulur.
+    pub fn gonder(&'static self, m: Mesaj) { self.koy(m); if !self.basladi.swap(true, AcqRel) { is(move || self.kur()) } }
+    fn kur(&'static self) {
+        #[cfg(test)] { *kilit(&sinama::KURAN) = Some(std::thread::current().id()) }
         let r = std::thread::Builder::new().name(self.ad.into()).stack_size(1 << 19).spawn(move || {
+            dongu::arka_oncelik();
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE); }
             // gövde dönmez; çökerse (kancaya yazılır) biraz bekleyip baştan kurar
             loop { let _ = catch_unwind(AssertUnwindSafe(|| (self.govde)(self))); std::thread::sleep(Duration::from_secs(5)) }
@@ -89,7 +91,7 @@ pub fn dagit(i: Istek) {
         Parlaklik(_) => &[&PARLAKLIK],
         DisParlaklik(..) | EkranlariYokla(_) => &[&EKRAN],
         Wifi(_) | Bluetooth(_) | Ucak(_) => &[&RADYO],
-        AglariTara | AgaBaglan(..) | AgiKes | AgiUnut(_) => &[&AG],
+        AglariTara | AglariBirak | AgaBaglan(..) | AgiKes | AgiUnut(_) => &[&AG],
         CihazlariIzle(_) | CihazBagla(..) => &[&MAVI],
         Gece(_) | GucModu(_) => &[&GUC],
         Medya(k) => return medya::komut(*k),
@@ -109,7 +111,7 @@ fn ac(s: String) {
 }
 /// Bardaki simgeler için gerekenleri başlatır; kalanlar panel kurulurken (`isin`) uyanır.
 pub fn baslat() {
-    for x in [&SES, &AG, &RADYO] { x.gonder(Mesaj::Olay(TAZELE)) }
+    tazele(vec![&SES, &AG, &RADYO]);
     medya::izle(|m| super::durum::degistir(|d| d.medya = m));
     sistem_dinle(|o| match o {
         SistemOlay::Uyandi | SistemOlay::Ekran => {
@@ -123,7 +125,9 @@ pub fn baslat() {
     });
 }
 /// Boşta, panel daha açılmadan: ilk açılış da son bilinen değerlerle olsun.
-pub fn isin() { if sinamada() { return } for x in [&MAVI, &PARLAKLIK, &EKRAN, &GUC] { x.gonder(Mesaj::Olay(TAZELE)) } }
+pub fn isin() { if !sinamada() { tazele(vec![&MAVI, &PARLAKLIK, &EKRAN, &GUC]) } }
+/// Birkaç işçiyi tek arka plan işiyle uyandırır: açılışta arayüz yedi iş parçacığının kurulmasını beklemesin.
+fn tazele(l: Vec<&'static Isci>) { for x in &l { x.koy(Mesaj::Olay(TAZELE)) } is(move || for x in l { if !x.basladi.swap(true, AcqRel) { x.kur() } }) }
 /// Bütün işçilerin anladığı bildirimler: değerleri yeniden oku; nesneleri baştan kur (uyku sonrası).
 pub const TAZELE: u64 = 1;
 pub const YENIDEN: u64 = 2;
@@ -132,6 +136,16 @@ pub const YENIDEN: u64 = 2;
 mod sinama {
     use super::*;
     static DENEME: Isci = Isci::yeni("deneme", |_| {});
+    pub static KURAN: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+    /// İş parçacığını çağıran (arayüz) kurmaz; ileti yine de yerine ulaşır.
+    #[test] fn is_parcacigi_cagiranda_kurulmaz() {
+        static GORDU: AtomicBool = AtomicBool::new(false);
+        static D2: Isci = Isci::yeni("deneme2", |k| loop { if k.al(None) == Some(Mesaj::Olay(7)) { GORDU.store(true, Release) } });
+        D2.gonder(Mesaj::Olay(7));
+        let b = Instant::now(); while !GORDU.load(Acquire) && b.elapsed() < Duration::from_secs(120) { std::thread::sleep(Duration::from_millis(2)) }
+        assert!(GORDU.load(Acquire), "işçi başlamadı");
+        assert_ne!(*kilit(&KURAN), Some(std::thread::current().id()));
+    }
     #[test] fn son_deger_kazanir() {
         let i = |x| Mesaj::Istek(x);
         for m in [i(Istek::Ses(0.1)), i(Istek::Sessiz(true)), i(Istek::Ses(0.2)), i(Istek::UygSes("a".into(), 0.3)), i(Istek::UygSes("b".into(), 0.4)), i(Istek::UygSes("a".into(), 0.5)), Mesaj::Olay(9), Mesaj::Olay(9), i(Istek::Ses(0.3))] { DENEME.koy(m) }

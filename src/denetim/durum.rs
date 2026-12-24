@@ -1,7 +1,7 @@
 //! Aygıtların son bilinen hali ve arayüzün aygıtlardan istedikleri. Arayüz yalnız bunlarla konuşur: işçiler `yayinla` ile
 //! değiştirir, arayüz `iste` ile ister. Sınamada istekler aygıta gitmez, listede birikir.
 use crate::{bar::panel::Panel, cekirdek::*, sistem::medya::MedyaDurum};
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
 
 /// Aç / kapa anahtarı olan bir aygıtın hali. `Engelli`: donanım düğmesi ya da kurum kuralı kapatmış, buradan açılamaz.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub enum Istek {
     Ses(f32), Sessiz(bool), Cikis(String), /** Ses sayfası açık mı (uygulamalar yalnız o zaman izlenir) */ SesSayfasi(bool), UygSes(String, f32), UygSessiz(String, bool),
     Parlaklik(f32), DisParlaklik(String, f32), /** harici ekranlara ilk kez parlaklık sor; true: yanıt vermeyene de */ EkranlariYokla(bool),
     Wifi(bool), Bluetooth(bool), Ucak(bool),
-    /** Ağ sayfası açıldı / yenile: izin istenir, taranır */ AglariTara, AgaBaglan(AgOge, Option<Parola>), AgiKes, AgiUnut(String),
+    /** Ağ sayfası açıldı / yenile: izin istenir, taranır */ AglariTara, /** ağ listesi kapandı: liste artık okunmaz */ AglariBirak, AgaBaglan(AgOge, Option<Parola>), AgiKes, AgiUnut(String),
     CihazlariIzle(bool), CihazBagla(String, bool),
     Gece(bool), GucModu(GucModu),
     Medya(i8), MedyaGit(f32),
@@ -91,21 +91,30 @@ thread_local! {
     static TUTULAN: RefCell<Option<(Ayarlanan, f64)>> = const { RefCell::new(None) };
     static ISTEKLER: RefCell<Vec<Istek>> = const { RefCell::new(Vec::new()) };
     static KURULU: Cell<bool> = const { Cell::new(false) };
+    /// Süren bekleyişlerin zamanlayıcıları.
+    static SURELER: RefCell<HashMap<&'static str, usize>> = Default::default();
 }
 /// O anki durum (ucuz kopya).
 pub fn durum() -> Rc<Durum> { DURUM.with(|d| d.borrow().clone()) }
 /// İşçilerden: durumu değiştirir; bardaki simgeler ve açık panel yenilenir.
 pub fn yayinla(f: impl FnOnce(&mut Durum) + Send + 'static) { ui(move || degistir(f)) }
-/// Arayüz iş parçacığında durumu değiştirir. Elde tutulan kaydırıcının değeri korunur.
+/// Arayüz iş parçacığında durumu değiştirir. Elde tutulan kaydırıcının değeri korunur. Panel açılınca yedi işçi de son değerini
+/// yineler: değişen yoksa hiçbir şey yeniden çizilmez (panelin bir karesi zayıf işlemcide 6 ms'dir).
 pub fn degistir(f: impl FnOnce(&mut Durum)) {
-    DURUM.with(|d| { let mut d = d.borrow_mut(); let eski = d.clone(); let y = Rc::make_mut(&mut d); f(y); tutulani_koru(&eski, y) });
+    if !DURUM.with(|d| { let mut d = d.borrow_mut(); let eski = d.clone(); let y = Rc::make_mut(&mut d); f(y); tutulani_koru(&eski, y); !ayni(&eski, y) }) { return }
     ozet_duyur();
     if let Some(p) = bul_tur::<Panel<super::DenetimIcerik>>() { super::gorunum::durum_degisti(&p) }
+    super::yan::durum_degisti();
 }
-/// Kullanıcının değiştirdiği, çizim içinden: o kare zaten çiziliyor.
-pub fn yerinde_degistir(f: impl FnOnce(&mut Durum)) { DURUM.with(|d| f(Rc::make_mut(&mut d.borrow_mut()))); ozet_duyur() }
-/// İşçi yanıt vermezse arayüz beklemeyi `ms` sonra kendisi bitirir.
-pub fn sureli(ms: u32, f: impl FnOnce(&mut Durum) + 'static) { sonra(ms, || degistir(f)); }
+/// Kullanıcının değiştirdiği, çizim içinden: o kare zaten çiziliyor; panelle yan listeden öbürü de yenilenir.
+pub fn yerinde_degistir(f: impl FnOnce(&mut Durum)) { DURUM.with(|d| f(Rc::make_mut(&mut d.borrow_mut()))); ozet_duyur(); super::yan::tazele() }
+fn ayni(a: &Durum, b: &Durum) -> bool {
+    let m = |d: &Durum| d.medya.as_ref().map(|m| (m.baslik.clone(), m.sanatci.clone(), m.kapak.clone(), m.caliyor, m.konum, m.sure, m.an));
+    (&a.ses, &a.ag, &a.mavi, &a.parlaklik, a.pil, a.guc, a.gece) == (&b.ses, &b.ag, &b.mavi, &b.parlaklik, b.pil, b.guc, b.gece) && m(a) == m(b)
+}
+/// İşçi yanıt vermezse arayüz beklemeyi `ms` sonra kendisi bitirir. Aynı işin (`ne`) yeni denemesi eskisinin süresini siler: yoksa
+/// eskiden kalan süre yeni denemeyi yarıda "olmadı" sayardı.
+pub fn sureli(ne: &'static str, ms: u32, f: impl FnOnce(&mut Durum) + 'static) { let no = sonra(ms, || degistir(f)); if let Some(e) = SURELER.with(|s| s.borrow_mut().insert(ne, no)) { sonra_iptal(e) } }
 fn tutulani_koru(eski: &Durum, y: &mut Durum) {
     let Some(t) = TUTULAN.with(|t| t.borrow().as_ref().filter(|t| zaman() < t.1).map(|t| t.0.clone())) else { return };
     match t {
@@ -153,7 +162,7 @@ impl GucModu {
 }
 /// Pilin yanındaki cümle: "3 sa 20 dk kaldı", "dolmasına 45 dk", "fişte".
 pub fn pil_yazisi(p: &Pil) -> String {
-    let sure = |d: u32| if d >= 60 { format!("{} sa {} dk", d / 60, d % 60) } else { format!("{d} dk") };
+    let sure = crate::sistem::olcum::sure_yazi;
     match (p.fiste, p.sarj, p.kalan) {
         (true, true, Some(d)) if d > 0 => format!("dolmasına {}", sure(d)),
         (true, true, _) => "şarj oluyor".into(), (true, false, _) => if p.yuzde >= 99 { "dolu" } else { "fişte" }.into(),
@@ -185,7 +194,7 @@ mod sinama {
     use super::*;
     #[test] fn yazilar() {
         let p = |fiste, sarj, kalan, yuzde| pil_yazisi(&Pil { yuzde, fiste, sarj, kalan });
-        assert_eq!([p(false, false, Some(200), 62), p(true, true, Some(45), 62), p(true, true, None, 62), p(true, false, None, 100), p(true, false, None, 80), p(false, false, None, 62)], ["3 sa 20 dk kaldı", "dolmasına 45 dk", "şarj oluyor", "dolu", "fişte", "pilde"]);
+        assert_eq!([p(false, false, Some(200), 62), p(true, true, Some(45), 62), p(true, true, None, 62), p(true, false, None, 100), p(true, false, None, 80), p(false, false, None, 62), p(false, false, Some(120), 62)], ["3 sa 20 dk kaldı", "dolmasına 45 dk", "şarj oluyor", "dolu", "fişte", "pilde", "2 sa kaldı"]);
         let mut a = Ag { radyo: Radyo::Acik, ..Default::default() };
         assert_eq!(wifi_yazisi(&a), "Bağlı değil"); a.bagli = Some("Ev".into()); assert_eq!(wifi_yazisi(&a), "Ev, internet yok"); a.internet = true; assert_eq!(wifi_yazisi(&a), "Ev");
         a.sinyal = 30; assert_eq!(ag_simgesi(&a), simge::WIFI_AZ); a.kablo = Kablo::Internet; assert_eq!(ag_simgesi(&a), simge::AG);

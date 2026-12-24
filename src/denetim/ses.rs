@@ -81,8 +81,9 @@ impl Aygit {
             let d = e.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
             let v: IAudioEndpointVolume = d.Activate(CLSCTX_ALL, None)?;
             let haber: IAudioEndpointVolumeCallback = DuzeyHaber(AtomicU64::new(u64::MAX)).into();
-            v.RegisterControlChangeNotify(&haber)?;
-            Ok(Aygit { id: al_dizgi(d.GetId()?), d, v, haber, yonetici: None, oturumlar: vec![] })
+            let id = al_dizgi(d.GetId()?);
+            v.RegisterControlChangeNotify(&haber)?; // en son: bundan sonra düşen adım haberi kayıtlı bırakırdı
+            Ok(Aygit { id, d, v, haber, yonetici: None, oturumlar: vec![] })
         }
     }
     fn oku(&self) -> Result<(f32, bool)> { unsafe { Ok((self.v.GetMasterVolumeLevelScalar()?, self.v.GetMute()?.as_bool())) } }
@@ -97,7 +98,7 @@ impl Aygit {
                 let Ok(k) = l.GetSession(i).and_then(|k| k.cast::<IAudioSessionControl2>()) else { continue };
                 if k.GetState().map_or(true, |s| s == AudioSessionStateExpired) { continue }
                 let yol = if k.IsSystemSoundsSession() == S_OK { String::new() } else { match k.GetProcessId().ok().filter(|p| *p != 0).map(program_yolu) { Some(y) if !y.is_empty() => y, _ => continue } };
-                let v: ISimpleAudioVolume = k.cast()?;
+                let Ok(v) = k.cast::<ISimpleAudioVolume>() else { continue }; // o an biten oturum yüzünden bütün aygıt baştan kurulmasın
                 let haber: IAudioSessionEvents = OturumHaber.into();
                 let _ = k.RegisterAudioSessionNotification(&haber);
                 self.oturumlar.push(Oturum { id: if yol.is_empty() { "sistem".into() } else { yol.to_lowercase() }, yol, k, v, haber });

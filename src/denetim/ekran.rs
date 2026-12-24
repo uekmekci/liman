@@ -10,6 +10,7 @@ use std::{
 use windows::{Win32::{Devices::Display::*, Foundation::*, Graphics::Gdi::*}, core::*};
 
 /// Son konuşulan ekran: süreç o sırada bilgisayarla birlikte düştüyse bir dahaki sefere o ekrana kendiliğinden dokunulmaz.
+/// Bu bilgisayara özeldir: exe'nin yanında değil yerel klasörde durur (yazılamayan klasörde nöbetçi hiç tutulmazdı).
 const NOBETCI: &str = "ekran-deneme.txt";
 const PARLAKLIK: u8 = 0x10;
 
@@ -41,11 +42,13 @@ fn bagli_ekranlar() -> Vec<Bagli> {
     }
 }
 
-// ---------- yardımcı süreç: satır satır "oku<sekme>kimlik", "yaz<sekme>kimlik<sekme>0-1"; yanıt "tamam<sekme>değer" | "yok" | "hata"
+// ---------- yardımcı süreç: satır satır "oku<sekme>kimlik", "yaz<sekme>kimlik<sekme>0-1"; açılınca "hazir", sonra her satıra "tamam<sekme>değer" | "yok" | "hata"
 /// Ana süreç ölürse (boru kapanırsa) kendini bitirir; o sırada bir ekranda takılı olsa bile.
 pub fn calistir() -> ! {
     let (g, a) = channel::<String>();
     std::thread::spawn(move || { for s in std::io::stdin().lock().lines() { let Ok(s) = s else { break }; if g.send(s).is_err() { break } } dongu::bitir(0) });
+    println!("hazir");
+    let _ = std::io::stdout().flush();
     let mut en_cok: HashMap<String, u32> = HashMap::new();
     while let Ok(s) = a.recv() {
         let mut p = s.split('\t');
@@ -112,8 +115,11 @@ impl Yardimci {
         let mut cocuk = Command::new(std::env::current_exe()?).arg("--ekran").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn()?; // CREATE_NO_WINDOW
         let (g, oku) = channel();
         let c = cocuk.stdout.take().unwrap();
-        std::thread::Builder::new().name("ekran-oku".into()).stack_size(1 << 18).spawn(move || for s in BufReader::new(c).lines().map_while(|s| s.ok()) { if g.send(s).is_err() { break } })?;
-        Ok(Yardimci { yaz: cocuk.stdin.take(), cocuk, oku })
+        std::thread::Builder::new().name("ekran-oku".into()).stack_size(1 << 18).spawn(move || { dongu::arka_oncelik(); for s in BufReader::new(c).lines().map_while(|s| s.ok()) { if g.send(s).is_err() { break } } })?;
+        let mut y = Yardimci { yaz: cocuk.stdin.take(), cocuk, oku };
+        // sürecin açılışı (yavaş disk, virüs taraması) ekranın yanıt süresinden sayılmaz: ekran haksız yere kara listeye girerdi
+        if y.oku.recv_timeout(Duration::from_secs(30)).is_err() { y.bitir(); return Err(std::io::ErrorKind::TimedOut.into()) }
+        Ok(y)
     }
     fn sor(&mut self, s: &str) -> Yanit {
         if self.yaz.as_mut().is_none_or(|y| writeln!(y, "{s}").and_then(|_| y.flush()).is_err()) { return Yanit::Sustu }
@@ -137,10 +143,10 @@ impl Is {
         if !self.uygun() { return Yanit::Hata }
         if self.y.is_none() { match Yardimci::baslat() { Ok(y) => self.y = Some(y), Err(e) => { hata("ekran yardımcısı", &Error::from(e)); return Yanit::Hata } } }
         let ilk = !self.iyi.contains(id);
-        if ilk { ayar::yaz(NOBETCI, id); }
+        if ilk { ayar::yerel_yaz(NOBETCI, id); }
         let r = self.y.as_mut().unwrap().sor(s);
         if r == Yanit::Sustu { self.kara.insert(id.into()); } // nöbetçi dosyası kalır: süreç yeniden başlarsa da bilinsin
-        else if ilk { let _ = std::fs::remove_file(ayar::yol(NOBETCI)); }
+        else if ilk { ayar::yerel_sil(NOBETCI) }
         match r { Yanit::Tamam(_) => { self.iyi.insert(id.into()); } Yanit::Yok => { self.yok.insert(id.into()); } _ => {} }
         if r == Yanit::Sustu && self.y.as_mut().unwrap().bitir() { self.y = None }
         r
@@ -151,7 +157,7 @@ fn isle(id: &str, r: Yanit) {
     yayinla(move |d| if let Some(e) = d.parlaklik.dis.iter_mut().find(|e| e.id == id) { match r { Yanit::Tamam(v) => (e.hal, e.deger) = (DisHal::Hazir, v), Yanit::Yok => e.hal = DisHal::Desteklemiyor, _ => e.hal = DisHal::Yanitsiz } });
 }
 pub fn calis(k: &'static Isci) {
-    let mut i = Is { y: None, kara: ayar::oku(NOBETCI).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).into_iter().collect(), yok: HashSet::new(), iyi: HashSet::new() };
+    let mut i = Is { y: None, kara: ayar::yerel_oku(NOBETCI).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).into_iter().collect(), yok: HashSet::new(), iyi: HashSet::new() };
     let mut l: Vec<Bagli> = vec![];
     let mut son_yazma = Instant::now();
     loop {
