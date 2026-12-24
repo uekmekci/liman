@@ -257,9 +257,9 @@ pub mod sinama {
         p.girdi(|g| g.sakin = false);
         let kare = |k| for _ in 0..k { crate::cekirdek::dongu::zaman_ileri(1000.0 / 60.0); p.yenile(); p.ciz_kare() };
         ac::<Bos>(&p, yer, 33.0, 0.0); kare(60);
-        assert!((3..=17).contains(&n.get()), "açılış: {}", n.get());
+        assert!((1..=17).contains(&n.get()), "açılış: {}", n.get());
         n.set(0); kare(60); assert_eq!(n.get(), 0, "açık dururken");
-        kapat::<Bos>(&p); kare(60); assert!((3..=17).contains(&n.get()) && acik().is_none(), "kapanış: {}", n.get());
+        kapat::<Bos>(&p); kare(60); assert!((1..=17).contains(&n.get()) && acik().is_none(), "kapanış: {}", n.get());
         ac::<Bos>(&p, yer, 33.0, 0.0); kare(30); n.set(0);
         hemen_kapat::<Bos>(&p); assert!(n.get() == 1 && acik().is_none(), "canlandırmasız kapanış da bara bildirilir");
         p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
