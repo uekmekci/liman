@@ -117,8 +117,8 @@ impl Kabuk {
         let Some(d) = &self.duvar else { return };
         let (e, b, o, s) = (pencere::ekran(HWND::default()).0, self.bar.yer(), self.bar.olcek(), self.bar.boyut());
         let (w, h) = (e.2.max(1) as f32, e.3.max(1) as f32);
-        let (l, sapma) = d.parlaklik(kutu((b.0 - e.0) as f32 / w, (b.1 - e.1) as f32 / h, s.0 * o / w, s.1 * o / h));
-        self.bar(|v| v.zemin = (l + sapma).min(1.0));
+        let l = d.parlaklik(kutu((b.0 - e.0) as f32 / w, (b.1 - e.1) as f32 / h, s.0 * o / w, s.1 * o / h)).0;
+        self.bar(|v| v.zemin = l);
     }
     fn bar_yeri(&self) -> BarYeri {
         let (b, o, y) = (self.bar.boyut(), self.bar.olcek(), self.bar.yer());
