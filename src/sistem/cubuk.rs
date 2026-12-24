@@ -63,6 +63,8 @@ const SINDIR: u64 = 100;
 /// Çubukları gösterir, asıl ayarı geri koyar. Kaç kez, hangi süreçten çağrılırsa çağrılsın zararsız. false: Explorer yok ya da direniyor (kayıt durur).
 fn geri(d: &mut impl Dunya, hatira: Option<u32>, sil: bool) -> bool {
     let k = d.kayit();
+    if k == Some(OKUNAMADI) && hatira.is_none() { for h in d.cubuklar() { d.goster(h) } return false } // asıl ayar bilinmiyor: yalnız göster, sonra yeniden dene
+    let kimin = k.as_ref().map(|k| (k.pid, k.bas));
     let Some(asil) = k.as_ref().filter(|k| k.pid != 0).map(|k| k.durum).or(hatira).or(k.as_ref().map(|k| k.durum)) else { return true };
     if let Some(k) = k.filter(|k| !k.takildi) { d.kayit_yaz(&Kayit { takildi: true, ..k }); } // çalışan koruyucu gösterileni geri gizlemesin
     for ms in [200, 400, 800] {
@@ -70,6 +72,7 @@ fn geri(d: &mut impl Dunya, hatira: Option<u32>, sil: bool) -> bool {
         for h in &l { d.goster(*h) }
         if !l.is_empty() && d.durum() != asil { d.durum_kur(asil) }
         d.uyu(ms); // yolda kalmış bir gizleme isteği sonradan yetişebilir
+        if d.kayit().is_some_and(|y| y.pid != 0 && Some((y.pid, y.bas)) != kimin) { return true } // o arada açılan yeni kopya kaydı üstlendi: çubuk da ayar da artık onun
         let l = d.cubuklar();
         if !l.is_empty() && l.iter().all(|h| d.gorunur(*h)) { if sil { d.kayit_sil() } return true }
     }
@@ -531,6 +534,20 @@ mod sinama {
         let mut c = Cubuk::yeni(8, 80); c.gizle(0); kos(&mut c, &mut d, 0, 200_000);
         assert_eq!((d.kayit.clone().unwrap(), d.gizleme), (Kayit { durum: 0, pid: 8, bas: 80, takildi: false }, once));
         c.goster(); kos(&mut c, &mut d, 0, 9000); assert!(d.hepsi(true) && d.durum == 0);
+    }
+    #[test] fn yeni_kopya_kaydi_silinmez() {
+        // bekçi (ya da `--geri`) çubuğu geri getirirken kullanıcı programı yeniden açtı: kaydı artık yeni kopyanındır. Silinseydi yeni kopya kendini
+        // "geri alındı" sanıp bırakır, kullanıcının asıl ayarı kaybolur, kendiliğinden gizlenme açık kalırdı
+        let (_, mut d) = gizlenmis(0); let mut c = Cubuk::yeni(8, 80); c.gizle(400_000); d.koruyucu = Some(Box::new(c));
+        assert!(geri(&mut d, None, true)); assert_eq!(d.kayit, Some(Kayit { durum: 0, pid: 8, bas: 80, takildi: false }));
+        let mut c = *d.koruyucu.take().unwrap(); kos(&mut c, &mut d, 600_000, 700_000); assert!(d.hepsi(false) && c.evre == Evre::Gizli, "yeni kopya gizli tutar");
+        c.goster(); kos(&mut c, &mut d, 700_001, 800_000); assert!(d.hepsi(true) && d.durum == 0 && d.kayit.is_none());
+    }
+    #[test] fn okunamayan_kayitla_ayar_degismez() {
+        // zorla kapatılmış kopyanın kaydını virüs koruması tutuyor: kullanıcının kendi "otomatik gizle" ayarı kapatılmaz, kayıt durur, sonra yeniden denenir
+        let (_, mut d) = gizlenmis(1); let k = d.kayit.replace(OKUNAMADI);
+        assert!(!geri(&mut d, None, true)); assert!(d.hepsi(true), "çubuk yine de hemen görünür"); assert_eq!((d.durum, d.kayit.clone()), (1, Some(OKUNAMADI)));
+        d.kayit = k; assert!(geri(&mut d, None, true)); assert_eq!((d.durum, d.kayit), (1, None));
     }
     #[test] fn eski_surumden_kalan() {
         // 2.x zorla kapatılmış: kayıt yok, çubuk gizli, otomatik gizlenme açık. Bu, kullanıcının ayarı sayılmaz
