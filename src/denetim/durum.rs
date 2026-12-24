@@ -113,7 +113,8 @@ fn tutulani_koru(eski: &Durum, y: &mut Durum) {
         Ayarlanan::Parlaklik => if y.parlaklik.ic.is_some() { y.parlaklik.ic = eski.parlaklik.ic.or(y.parlaklik.ic) },
         Ayarlanan::Uyg(id) => if let (Some(e), Some(y)) = (eski.ses.uygulamalar.iter().find(|u| u.id == id), y.ses.uygulamalar.iter_mut().find(|u| u.id == id)) { (y.duzey, y.sessiz) = (e.duzey, e.sessiz) },
         Ayarlanan::Dis(id) => if let (Some(e), Some(y)) = (eski.parlaklik.dis.iter().find(|u| u.id == id), y.parlaklik.dis.iter_mut().find(|u| u.id == id)) { y.deger = e.deger },
-        Ayarlanan::Saydam | Ayarlanan::Medya => {}
+        Ayarlanan::Medya => if let (Some(e), Some(y)) = (&eski.medya, &mut y.medya) { if e.baslik == y.baslik { (y.konum, y.an) = (e.konum, e.an) } },
+        Ayarlanan::Saydam => {}
     }
 }
 /// Kullanıcı bir değeri değiştiriyor: aygıt yetişene kadar (0,8 sn) onun dediği görünür.

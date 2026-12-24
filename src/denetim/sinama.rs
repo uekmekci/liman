@@ -84,6 +84,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     s.tikla("Duraklat"); s.tikla("Sonraki parça"); s.tikla("Önceki parça"); assert_eq!(istekler(), [Istek::Medya(0), Istek::Medya(1), Istek::Medya(-1)]); assert!(s.var("Oynat"));
     let c = s.bul("Parçanın neresi").unwrap();
     s.surukle((c.x + 60.0, c.my()), (c.x + c.w * 0.5, c.my())); assert!(matches!(istekler()[..], [Istek::MedyaGit(v)] if (v - 120.0).abs() < 6.0));
+    degistir(|d| d.medya.as_mut().unwrap().konum = 83.0); assert!((durum().medya.as_ref().unwrap().konum - 120.0).abs() < 6.0, "oynatıcının geç gelen eski yeri geri sıçratmaz");
     // güç modu menüsü
     s.tikla("Güç modu: Dengeli"); let m = sahne_bul::<MenuGorunum>().unwrap(); k.png("ana-guc-menu"); m.tikla("Tasarruflu"); s.durul(); assert_eq!(istekler(), [Istek::GucModu(GucModu::Tasarruf)]); assert!(s.var("Güç modu: Tasarruflu"));
 }
