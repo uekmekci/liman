@@ -285,7 +285,12 @@ pub fn oge_ciz(c: &Ciz, k: Kutu, u: &Uyg, opak: f32) {
 }
 
 /// Beyaz yazının (4,5:1) bu parlaklıktaki duvar kâğıdında okunması için gövdenin en az opaklığı; koyu kâğıtta 0.
-fn govde_tabani(zemin: f32, panel: Renk) -> f32 { let z = Renk { r: zemin, g: zemin, b: zemin, a: 1.0 }; (0..20).map(|i| i as f32 * 0.05).find(|a| Renk::BEYAZ.karsitlik(z.karis(panel, *a)) >= 4.5).unwrap_or(1.0) }
+/// Şeffaf stilde gövde ancak simgeler de seçilmez olunca (3:1 altı) gelir: orta tonlu kâğıtta seçilen görünüm bozulmaz.
+pub fn govde_tabani(zemin: f32, panel: Renk, seffaf: bool) -> f32 {
+    let z = Renk { r: zemin, g: zemin, b: zemin, a: 1.0 };
+    if seffaf && Renk::BEYAZ.karsitlik(z) >= 3.0 { return 0.0 }
+    (0..20).map(|i| i as f32 * 0.05).find(|a| Renk::BEYAZ.karsitlik(z.karis(panel, *a)) >= 4.5).unwrap_or(1.0)
+}
 /// Üstündeki beyaz sayı okunacak kadar koyu su: barın gövdesi ne kadar saydam olursa olsun.
 fn sivi(mut r: Renk) -> Renk { while Renk::BEYAZ.karsitlik(r) < 5.0 { r = r.karis(Renk::SIYAH, 0.05) } r.alfa(0.92) }
 
@@ -387,7 +392,7 @@ impl Gorunum for BarGorunum {
         let tm = t();
         let acilma = acik.map_or(0.0, |a| a.2.min(1.0));
         let altinda = acik.is_some_and(|a| gunes_u > a.0 && gunes_u < a.1); // ışık panelin altında kaldıysa panelin üst kenarındadır
-        let taban = govde_tabani(self.zemin, tm.panel);
+        let taban = govde_tabani(self.zemin, tm.panel, self.kip == 1);
         if (self.kip != 1 || taban > 0.0) && cek < 0.999 {
             c.golge(kut(0.0, 0.0, uz, tk), dr, 8.0, Renk::SIYAH.alfa(0.34));
             if let (2, Some(r)) = (self.kip, &self.buzlu) { c.resim_kapla(kut(0.0, 0.0, uz, tk), dr, r, 1.0) }
@@ -659,9 +664,9 @@ pub mod sinama {
         gok::ani_sabitle(None);
     }
     #[test] fn beyaz_okunur() {
-        // açık duvar kâğıdında şeffaf bar: yazılar ve simgeler kaybolmasın; koyu kâğıtta şeffaf bar gövdesiz kalsın
+        // açık duvar kâğıdında şeffaf bar: yazılar ve simgeler kaybolmasın; koyu ve orta tonlu kâğıtta şeffaf bar gövdesiz kalsın
         let p = gok::govde_rengi(Renk::BEYAZ);
-        for z in [0.0f32, 0.3, 0.46, 0.6, 0.8, 1.0] { let a = govde_tabani(z, p); let k = Renk::BEYAZ.karsitlik(Renk { r: z, g: z, b: z, a: 1.0 }.karis(p, a)); assert!(k >= 4.5 && a < 0.8, "{z} {a} {k}"); assert!(z > 0.46 || a == 0.0, "{z} {a}") }
+        for z in [0.0f32, 0.3, 0.46, 0.55, 0.6, 0.8, 1.0] { let a = govde_tabani(z, p, false); let k = Renk::BEYAZ.karsitlik(Renk { r: z, g: z, b: z, a: 1.0 }.karis(p, a)); assert!(k >= 4.5 && a < 0.8, "{z} {a} {k}"); assert!(z > 0.46 || a == 0.0, "{z} {a}"); assert_eq!(govde_tabani(z, p, true), if z < 0.58 { 0.0 } else { a }) }
         for r in [0x5EE07A, 0x6FB6FF, 0xFFB454, 0xF2777A] { let s = sivi(Renk::h(r)); for z in [Renk::SIYAH, p] { let k = Renk::BEYAZ.karsitlik(s.ustune(z)); assert!(k >= 4.5, "{r:06X} {k}") } }
     }
     #[test] fn durulur() {
