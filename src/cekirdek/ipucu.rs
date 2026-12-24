@@ -47,9 +47,12 @@ pub(super) fn gizle(p: &Pencere) {
     let bizim = D.with(|d| { let mut d = d.borrow_mut(); let b = d.sahip == h && (d.bekleyen.is_some() || d.gosterilen != 0); if b { d.sus = d.bekleyen.take().map_or(d.gosterilen, |b| b.0); d.gosterilen = 0; } b });
     if bizim { kapat_balon() }
 }
+/// `h` penceresinin süresi doldu: bekleyen ipucu onunsa verir. Fare bu arada başka penceremizdeki bir öğeye geçmişse bekleyen onundur ve
+/// kendi süresini bekler: eski pencerenin zamanlayıcısı onu alırsa balon yanlış pencereye göre yerleşir, vaktinden önce çıkardı.
+fn suresi_dolan(d: &mut Durum, h: isize) -> Option<(u64, String, Kutu)> { if d.sahip == h { d.bekleyen.take() } else { None } }
 /// Süre doldu: balonu öğenin üstünde (sığmazsa altında) göster.
 pub(super) fn goster(p: &Pencere) {
-    let Some((id, yazi, k)) = D.with(|d| d.borrow_mut().bekleyen.take()) else { return };
+    let Some((id, yazi, k)) = D.with(|d| suresi_dolan(&mut d.borrow_mut(), p.no())) else { return };
     let s = yz(12.0).sar(16.0);
     let en = olc(&yazi, yz(12.0)).0.min(360.0) + 1.0;
     let boy = olc_sarili(&yazi, s, en);
@@ -65,4 +68,14 @@ pub(super) fn goster(p: &Pencere) {
     b.yerlestir(bx, if ust >= e.1 { ust } else { y + bh + (2.0 * o) as i32 }, pw, ph);
     b.goster();
     D.with(|d| { let mut d = d.borrow_mut(); d.gosterilen = id; });
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    #[test] fn baska_pencerenin_suresi() {
+        let mut d = Durum { sahip: 2, bekleyen: Some((7, "Ses".into(), kutu(0.0, 0.0, 10.0, 10.0))), ..Default::default() };
+        assert!(suresi_dolan(&mut d, 1).is_none() && d.bekleyen.is_some(), "eski pencerenin zamanlayıcısı yeni pencerenin ipucunu aldı");
+        assert_eq!(suresi_dolan(&mut d, 2).map(|b| b.0), Some(7));
+    }
 }

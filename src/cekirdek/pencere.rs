@@ -250,6 +250,8 @@ impl Pencere {
         i.gosterilince.take();
         i.bekleyen.take();
         i.acilis.take();
+        i.izleniyor.set(false); i.son_fare.set(-1);
+        if let Ok(mut g) = i.girdi.try_borrow_mut() { g.gizlendi() }
         if i.kagit { return true }
         unsafe {
             // bekleyen yer kaybolmasın: yeniden gösterilince orada açılır
@@ -370,11 +372,12 @@ impl Pencere {
     }
 
     // ---------- çizim
-    /// Şu an çizmenin anlamı var mı: gizli, simge durumunda, başka sanal masaüstünde ya da ekran kapalıyken yok.
+    /// Şu an çizmenin anlamı var mı: gizli, simge durumunda, başka sanal masaüstünde, ekran kapalıyken ya da oturum kilitliyken yok
+    /// (kilit ekranının arkasında saniyeli saat her saniye çizilmesin). Dönüşte `SistemOlay::Gorunurluk` bütün pencereleri yeniden çizdirir.
     fn cizilir(&self) -> bool {
         let i = &self.0;
         if i.kagit { return true }
-        if !i.gorunur.get() || i.simge.get() || !ekran_acik() || AYGIT_YOK.get() { return false }
+        if !i.gorunur.get() || i.simge.get() || !ekran_acik() || oturum_kilitli() || AYGIT_YOK.get() { return false }
         if i.tur != Tur::Normal { return true }
         let mut v = 0u32;
         unsafe { let _ = DwmGetWindowAttribute(self.hwnd(), DWMWA_CLOAKED, &mut v as *mut _ as _, 4); }
@@ -528,12 +531,17 @@ impl Pencere {
                 let v = VIRTUAL_KEY(*tus);
                 if v == VK_TAB && !*ctrl && !*alt { if let Ok(mut g) = i.girdi.try_borrow_mut() { g.odak_ilerle(*shift) } super::erisim::odak_degisti(self); self.yenile() }
                 else if (v == VK_RETURN || v == VK_SPACE) && !*tekrar && !*ctrl && !*alt && i.girdi.try_borrow_mut().is_ok_and(|mut g| g.klavyeyle && g.odak_tikla()) { self.ciz_kare(); self.yenile() }
+                // Menü tuşu / Shift+F10: odaktaki öğenin sağ tık menüsü, öğenin yanında
+                else if (v == VK_APPS || v == VK_F10 && *shift) && !*tekrar && !*ctrl && !*alt { if let Some(k) = i.girdi.try_borrow_mut().ok().and_then(|mut g| g.odak_sag()) { super::menu::KLAVYE.set(Some((i.h, k))); self.ciz_kare(); super::menu::KLAVYE.set(None); self.yenile() } }
+                else if !*ctrl && !*alt { if let Some(a) = match v { VK_LEFT | VK_DOWN => Some(-0.05), VK_RIGHT | VK_UP => Some(0.05), VK_HOME => Some(-1.0), VK_END => Some(1.0), _ => None } { if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.odak_adim(a)) { self.ciz_kare(); self.yenile() } } }
             }
             Olay::Yazi(k) => {
                 if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.metne_yazi(*k)) { self.ciz_kare(); self.yenile(); return }
                 if self.gorunum_olay(&o) { self.yenile() }
             }
-            Olay::Kapat => { if !self.gorunum_olay(&o) { self.kapat() } }
+            // bar, masaüstü saati gibi kapatma düğmesi olmayan pencereler dışarıdan gelen WM_CLOSE ile yok olmaz ("bütün pencereleri kapat"
+            // araçları, taskkill): Windows görev çubuğu gizliyken barsız kalınırdı
+            Olay::Kapat => { if !self.gorunum_olay(&o) && matches!(i.tur, Tur::Normal | Tur::Panel) { self.kapat() } }
             Olay::IcZaman(z) => match *z { Z_KAYBOL => if i.kapaniyor.get() { self.gizle() }, Z_IPUCU => super::ipucu::goster(self), _ => self.yenile() },
             Olay::Boyut => { self.gorunum_olay(&o); self.yenile() }
             Olay::Zaman(_) => { if self.gorunum_olay(&o) { self.yenile() } }
@@ -589,6 +597,14 @@ pub fn ekran(h: HWND) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
         let k = |r: RECT| (r.left, r.top, r.right - r.left, r.bottom - r.top);
         (k(b.rcMonitor), k(b.rcWork))
     }
+}
+
+/// Noktanın (piksel) bulunduğu ekranın çalışma alanı: iki ekrana yayılmış pencerede menü, tıklanan ekranda açılsın.
+pub fn calisma_nokta(x: i32, y: i32) -> (i32, i32, i32, i32) {
+    if super::sinamada() { return (0, 0, 1920, 1080) }
+    let mut b = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), &mut b); }
+    (b.rcWork.left, b.rcWork.top, b.rcWork.right - b.rcWork.left, b.rcWork.bottom - b.rcWork.top)
 }
 
 /// Kuyruktaki pencere olaylarını işler. İşlenen olduysa true.
@@ -743,11 +759,12 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 at(Olay::Tus { tus: v.0, ctrl, shift: tus(VK_SHIFT), alt, tekrar: (l.0 >> 30) & 1 == 1 });
             }
             WM_KEYUP | WM_SYSKEYUP => at(Olay::TusBirak { tus: w.0 as u16 }),
-            WM_SYSCHAR => {} // Alt+harf bip sesi çıkarmasın
+            // Alt+Boşluk'un sistem menüsünü bu ileti açar (WM_SYSKEYDOWN değil); gerisi yutulur: Alt+harf bip sesi çıkarmasın
+            WM_SYSCHAR => if normal && w.0 == 0x20 { return DefWindowProcW(h, m, w, l) },
             WM_CHAR => {
                 let u = w.0 as u16;
                 if (0xD800..0xDC00).contains(&u) { i.vekil.set(u) } else {
-                    let k = if (0xDC00..0xE000).contains(&u) { char::decode_utf16([i.vekil.get(), u]).next().and_then(|r| r.ok()) } else { char::from_u32(u as u32) };
+                    let k = if (0xDC00..0xE000).contains(&u) { char::decode_utf16([i.vekil.replace(0), u]).next().and_then(|r| r.ok()) } else { char::from_u32(u as u32) };
                     if let Some(k) = k.filter(|k| !k.is_control()) { at(Olay::Yazi(k)) }
                 }
             }
@@ -794,7 +811,8 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 at(Olay::Sistem(SistemOlay::Ekran));
             }
             WM_CLOSE => at(Olay::Kapat),
-            WM_DESTROY => { PENCERELER.with(|k| k.borrow_mut().remove(&id)); }
+            // bizim `kapat`ımız pencereyi listeden önce çıkarır, buraya gelmez: pencereyi başkası yok etti, yüzeyi ve ekran okuyucu bağı kalmasın
+            WM_DESTROY => { PENCERELER.with(|k| k.borrow_mut().remove(&id)); p.yuzey_birak(); super::erisim::birak(h); }
             WM_NCCALCSIZE if normal && w.0 != 0 => {
                 // kenarlardaki görünmez boyutlandırma payı kalsın, üstteki başlık şeridi bizim olsun
                 let pr = &mut *(l.0 as *mut NCCALCSIZE_PARAMS);

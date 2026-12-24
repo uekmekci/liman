@@ -11,6 +11,8 @@ pub struct MetinDurum {
     tuslar: Vec<(u16, bool, bool)>, yazilan: String,
     gecmis: Vec<(String, usize)>, ileri: Vec<(String, usize)>,
     son_kare: u64, son_etki: f64, hepsini_sec: bool,
+    /// Son çift tıklamanın anı: hemen ardından gelen tık üçüncüdür, hepsini seçer.
+    cift_an: f64,
     /// Parola: geri alma geçmişi tutulmaz.
     gizli: bool,
 }
@@ -32,7 +34,8 @@ impl Girdi {
     }
     /// Ctrl+V / Shift+Insert bir metin kutusuna mı basıldı? (Pano arka planda okunur.)
     pub(super) fn yapistirma_mi(&mut self, t: u16, ctrl: bool, shift: bool, alt: bool) -> bool { let v = VIRTUAL_KEY(t); !alt && (ctrl && !shift && v == VK_V || shift && !ctrl && v == VK_INSERT) && self.metin_odakta().is_some() }
-    pub(super) fn metne_yapistir(&mut self, s: &str) { if let Some(m) = self.metin_odakta() { m.yazilan.push_str(s.trim_end_matches(['\r', '\n'])); m.yazilan = m.yazilan.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ") } }
+    /// Panodaki yazı tek satıra indirilir; denetim karakterleri (NUL dahil) atılır. Sınırdan uzunu baştan kesilir: megabaytlık pano arayüzde işlenmesin.
+    pub(super) fn metne_yapistir(&mut self, s: &str) { if let Some(m) = self.metin_odakta() { let s = kirp(s, EN_COK); m.yazilan.extend(s.trim_end_matches(['\r', '\n']).replace("\r\n", " ").chars().map(|c| if matches!(c, '\r' | '\n' | '\t') { ' ' } else { c }).filter(|c| !c.is_control())) } }
     pub(super) fn metne_yazi(&mut self, k: char) -> bool { match self.metin_odakta() { Some(m) => { m.yazilan.push(k); true } None => false } }
     /// Kutudaki yazının tamamını seçili getirir (yeniden adlandırma, adres çubuğu).
     pub fn metin_sec(&mut self, id: u64) { self.metinler.entry(id).or_default().hepsini_sec = true; self.odak = id }
@@ -47,6 +50,10 @@ impl Girdi {
     pub fn metin_bekleyen(&self, id: u64, tus: VIRTUAL_KEY, ctrl: bool) -> bool { self.metinler.get(&id).is_some_and(|m| m.tuslar.iter().any(|(t, c, _)| *t == tus.0 && *c == ctrl)) }
 }
 
+/// Tek satırlık kutunun alabileceği en uzun yazı (bayt): yazı her değişiklikte baştan ölçülür, sınırsız yapıştırma arayüzü dondururdu.
+const EN_COK: usize = 8192;
+/// En çok `n` baytlık baş parça (karakter ortasından kesmeden).
+fn kirp(s: &str, n: usize) -> &str { let mut n = n.min(s.len()); while !s.is_char_boundary(n) { n -= 1 } &s[..n] }
 fn onceki(s: &str, i: usize) -> usize { s[..i].char_indices().next_back().map_or(0, |(k, _)| k) }
 fn sonraki(s: &str, i: usize) -> usize { s[i..].chars().next().map_or(i, |c| i + c.len_utf8()) }
 fn kelime(s: &str, mut i: usize, geri: bool) -> usize {
@@ -60,6 +67,9 @@ fn kelime(s: &str, mut i: usize, geri: bool) -> usize {
     }
     i
 }
+
+/// Çift tıklanan kelimenin sonu: ardındaki boşluk, noktalama ve emoji seçime girmez. Kelime değilse tek karakter.
+fn kelime_sonu(s: &str, bas: usize) -> usize { let n = s[bas..].find(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(s.len(), |n| bas + n); if n == bas { sonraki(s, bas) } else { n } }
 
 impl MetinDurum {
     fn aralik(&self) -> (usize, usize) { (self.imlec.min(self.uc), self.imlec.max(self.uc)) }
@@ -93,7 +103,7 @@ impl MetinDurum {
             }
             self.sinirla(s);
         }
-        if !self.yazilan.is_empty() { self.kaydet(s); let y = std::mem::take(&mut self.yazilan); self.yerine(s, &y) }
+        if !self.yazilan.is_empty() { self.kaydet(s); let y = std::mem::take(&mut self.yazilan); let (a, b) = self.aralik(); self.yerine(s, kirp(&y, EN_COK.saturating_sub(s.len() - (b - a)))) }
         *s != eski
     }
 }
@@ -123,9 +133,11 @@ impl Ciz<'_> {
         if let Some(l) = duzen(&gosterilen, y2, 100_000.0, k.h) {
             let xy = |b: usize| unsafe { let (mut px, mut py, mut mt) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default()); let _ = l.HitTestTextPosition(u16_say(&gosterilen[..cevir(b)]), false, &mut px, &mut py, &mut mt); (px, mt.top, mt.height) };
             let yerden = |x: f32| unsafe { let (mut son, mut ic, mut mt) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default()); let _ = l.HitTestPoint(x, k.h / 2.0, &mut son, &mut ic, &mut mt); geri(bayt(&gosterilen, mt.textPosition + if son.as_bool() { mt.length } else { 0 })) };
-            if e.cift { m.uc = kelime(s, sonraki(s, m.imlec).min(s.len()), true); m.imlec = kelime(s, m.uc, false); while m.imlec > m.uc && s[..m.imlec].ends_with(' ') { m.imlec -= 1 } }
+            if e.cift { m.cift_an = zaman; m.uc = kelime(s, sonraki(s, m.imlec).min(s.len()), true); m.imlec = kelime_sonu(s, m.uc) }
+            else if e.basti && m.cift_an != 0.0 && zaman - m.cift_an < 0.5 { (m.uc, m.imlec, m.cift_an) = (0, s.len(), 0.0) } // üçüncü tık: hepsi
             else if e.basti { m.imlec = yerden(e.yer.0 - k.x + m.kay); m.uc = m.imlec; }
-            else if e.basili || e.surukle.is_some() { if let Some(f) = self.fare() { m.imlec = yerden(f.x - k.x + m.kay) } }
+            // yalnız fare gerçekten sürüklenince: düğme basılıyken çizilen her kare imleci fareye çekerse çift tıkla seçilen kelime tıklanan yere kadar kısalır
+            else if e.surukle.is_some() { if let Some(f) = self.fare() { m.imlec = yerden(f.x - k.x + m.kay) } }
             let (ix, iy, ih) = xy(m.imlec);
             // imleç görünür kalsın
             if ix - m.kay > k.w - 2.0 { m.kay = ix - k.w + 2.0 } else if ix < m.kay { m.kay = ix }
@@ -167,5 +179,56 @@ mod sinama {
         m.yazilan = "ş".into(); m.uygula(&mut s, false); assert_eq!(s, "ş");
         t(&mut m, &mut s, &[(VK_RIGHT, false, false), (VK_DELETE, false, false), (VK_BACK, false, false), (VK_BACK, false, false)]); assert_eq!(s, "");
     }
-    #[test] fn donusum() { let s = "aş😀b"; assert_eq!(u16_say(s), 5); assert_eq!(bayt(s, 4), 7); assert_eq!(bayt(s, 99), s.len()); assert_eq!(kelime("bir iki", 0, false), 4); assert_eq!(kelime("bir iki", 7, true), 4); }
+    /// Gerçek kutu: tıkla, yaz, çift ve üçlü tık, parola; her durumda çizim durulur.
+    #[test] fn kutu() {
+        use crate::cekirdek::{Gorunum, sahne::Sahne, sinama_baslat, t};
+        struct S { ad: String, parola: String, bos: String }
+        impl Gorunum for S {
+            fn ciz(&mut self, c: &mut Ciz) {
+                c.dolgu(c.alan, 0.0, t().panel);
+                let mut a = c.alan.ic(12.0);
+                for (i, (s, ipucu, parola)) in [(&mut self.ad, "Ad", false), (&mut self.parola, "Parola", true), (&mut self.bos, "Ara: dosya, klasör, program", false)].into_iter().enumerate() {
+                    let k = a.ust(34.0); a.ust(8.0);
+                    c.dolgu(k, 8.0, t().kart);
+                    c.metin_kutusu_ayrinti(kimlik(("kutu", i)), k.ic2(10.0, 0.0), s, ipucu, yz(14.0).renk(t().yazi), parola);
+                }
+            }
+        }
+        sinama_baslat();
+        let s = Sahne::yeni(S { ad: String::new(), parola: String::new(), bos: String::new() }, 320.0, 150.0);
+        let (ad, secim) = (|s: &Sahne| s.p.ile::<S, _>(|v, _| v.ad.clone()).unwrap(), |s: &Sahne| s.p.girdi(|g| g.metin_secimi(kimlik(("kutu", 0usize)))).unwrap());
+        s.tikla("Ad"); s.yaz("Çiğ köfte 😀 e\u{301}");
+        assert_eq!(ad(&s), "Çiğ köfte 😀 e\u{301}");
+        assert!(s.durulma().is_some_and(|x| x < 0.5), "yazdıktan sonra durulmuyor");
+        let k = s.bul("Ad").unwrap();
+        s.cift_tikla_yer(k.x + 40.0, k.my()); assert_eq!(secim(&s), (6, 12), "çift tık kelimeyi seçer"); // "köfte"
+        s.tikla_yer(k.x + 40.0, k.my()); assert_eq!(secim(&s), (0, ad(&s).len()), "üçüncü tık hepsini seçer");
+        s.kaydet(std::path::Path::new("target/sinama/cekirdek-metin/secili.png"), None);
+        // seçim kutunun dışına sürüklenir: çökmez, uca kadar seçer
+        s.surukle((k.x + 2.0, k.my()), (k.x + 900.0, k.my() + 300.0)); assert_eq!(secim(&s), (0, ad(&s).len()));
+        s.tus(VK_A, true, false, false); s.yaz("x"); assert_eq!(ad(&s), "x");
+        s.t(VK_BACK); s.t(VK_BACK); s.t(VK_LEFT); s.t(VK_DELETE); assert_eq!(ad(&s), "");
+        // parola: nokta görünür, kopyalanmaz, geri alma geçmişi tutulmaz
+        s.tikla("Parola"); s.yaz("gizli şifre"); s.tus(VK_A, true, false, false); s.tus(VK_C, true, false, false); s.durul();
+        assert_ne!(pano::yazi_al().as_deref(), Some("gizli şifre"), "parola panoya gitti");
+        assert!(s.p.girdi(|g| g.metinler[&kimlik(("kutu", 1usize))].gecmis.is_empty()).unwrap(), "parola geçmişte tutuldu");
+        assert!(s.durulma().is_some_and(|x| x < 0.5));
+        s.kaydet(std::path::Path::new("target/sinama/cekirdek-metin/parola.png"), None);
+    }
+    #[test] fn sinir_ve_yapistirma() {
+        let (mut m, mut s) = (MetinDurum::default(), "ab".to_string());
+        (m.imlec, m.uc) = (2, 2);
+        m.yazilan = "ğ".repeat(40_000); m.uygula(&mut s, false);
+        assert!(s.len() <= EN_COK && s.len() > EN_COK - 4 && s.is_char_boundary(s.len()), "{}", s.len());
+        m.yazilan = "x".into(); assert!(!m.uygula(&mut s, false), "dolu kutuya yazılmaz");
+        // seçim varken yer açılır
+        (m.uc, m.imlec) = (0, s.len()); m.yazilan = "yeni".into(); m.uygula(&mut s, false); assert_eq!(s, "yeni");
+        assert_eq!(kirp("aş", 2), "a");
+        let mut g = Girdi::default();
+        g.metinler.insert(5, MetinDurum::default()); g.odak = 5;
+        g.metne_yapistir("bir\r\niki\tüç\0dört\u{7}\r\n");
+        assert_eq!(g.metinler[&5].yazilan, "bir iki üçdört");
+        g.metne_yapistir(&"a".repeat(5_000_000)); assert!(g.metinler[&5].yazilan.len() <= EN_COK + 20);
+    }
+    #[test] fn donusum() { let s = "aş😀b"; assert_eq!(u16_say(s), 5); assert_eq!(bayt(s, 4), 7); assert_eq!(bayt(s, 99), s.len()); assert_eq!(kelime("bir iki", 0, false), 4); assert_eq!(kelime("bir iki", 7, true), 4); assert_eq!(kelime_sonu("köfte 😀 e", 0), 6); assert_eq!(kelime_sonu("a, b", 1), 2); assert_eq!(kelime_sonu("ab", 2), 2); }
 }

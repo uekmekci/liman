@@ -55,13 +55,16 @@ impl Ciz<'_> {
         halka(self, &e, 11.0);
         e.tik
     }
-    /// Yatay kaydırıcı (0-1): sürükle, tıkla. Değiştiyse true. Ok tuşlarını sahibi `olay`da işler (odak: `kimlik(("k", ad))`); teker sayfayı kaydırır.
+    /// Yatay kaydırıcı (0-1): sürükle, tıkla; odaktayken ok tuşları %5, Home / End uçlara. Değiştiyse true. Sahibi ok tuşlarını `olay`da kendisi
+    /// işliyorsa (odak: `kimlik(("k", ad))`) buraya gelmez; teker sayfayı kaydırır.
     pub fn kaydirici(&mut self, k: Kutu, ad: &str, deger: &mut f32) -> bool {
         let t = tema::t();
         let id = kimlik(("k", ad));
         let e = self.bolge_ayrinti(id, k, Imlec::El, true, ad, Rol::Kaydirici);
         let eski = *deger;
-        if e.basti || e.basili || e.surukle.is_some() { if let Some(f) = self.fare() { *deger = ((f.x - k.x - 8.0) / (k.w - 16.0)).clamp(0.0, 1.0) } }
+        if e.basti || e.basili || e.surukle.is_some() { if let Some(f) = self.fare() { *deger = ((f.x - k.x - 8.0) / (k.w - 16.0).max(1.0)).clamp(0.0, 1.0) } }
+        let adim = self.gi.adim_al(id);
+        if adim != 0.0 { *deger = (*deger + adim).clamp(0.0, 1.0) }
         let g = self.gec(kimlik((id, "g")), e.uzerinde || e.surukle.is_some());
         let v = self.yaylan(kimlik((id, "v")), *deger, 900.0).clamp(0.0, 1.0);
         let ray = kutu(k.x, k.my() - 3.0, k.w, 6.0);
@@ -76,6 +79,7 @@ impl Ciz<'_> {
     pub fn secim(&mut self, k: Kutu, ad: &str, l: &[&str], secili: &mut usize) -> bool {
         let t = tema::t();
         let mut d = false;
+        if l.is_empty() { return false }
         self.dolgu(k, 10.0, t.kart);
         let ic = k.ic(3.0);
         let x = self.yaylan(kimlik(("s", ad)), ic.sutun((*secili).min(l.len() - 1), l.len(), 2.0).x, 520.0);
@@ -116,8 +120,18 @@ mod sinama {
         let k = s.bul("Ses").unwrap();
         s.surukle((k.x + 10.0, k.my()), (k.x + k.w * 0.75, k.my()));
         let d = s.p.ile::<S, _>(|v, _| v.deger).unwrap(); assert!((d - 0.75).abs() < 0.03, "{d}");
-        // klavye: odak son dokunulan "Ses"te; sekme sonraki öğeye (Alt) geçer, boşluk onu seçer
+        // klavye: odak son dokunulan "Ses"te: ok tuşları kaydırıcıyı oynatır
+        let deger = |s: &Sahne| s.p.ile::<S, _>(|v, _| v.deger).unwrap();
+        s.t(VK_LEFT); assert!((deger(&s) - (d - 0.05)).abs() < 0.001, "{}", deger(&s));
+        s.t(VK_END); assert_eq!(deger(&s), 1.0); s.t(VK_HOME); assert_eq!(deger(&s), 0.0); s.t(VK_UP); assert!((deger(&s) - 0.05).abs() < 0.001);
+        // sekme sonraki öğeye (Alt) geçer, boşluk onu seçer; ok tuşu artık kaydırıcıya gitmez
         s.t(VK_TAB); s.t(VK_SPACE); assert_eq!(al(&s), (true, 0, 11));
+        s.t(VK_RIGHT); assert!((deger(&s) - 0.05).abs() < 0.001);
+        // dar kutu ve boş seçenek listesi çökmez, değer sayı kalır
+        struct Dar(f32);
+        impl Gorunum for Dar { fn ciz(&mut self, c: &mut Ciz) { c.kaydirici(kutu(0.0, 0.0, 12.0, 20.0), "Dar", &mut self.0); let mut i = 0; c.secim(kutu(0.0, 30.0, 100.0, 30.0), "Boş", &[], &mut i); } }
+        let dar = Sahne::yeni(Dar(0.5), 120.0, 80.0);
+        dar.tikla_yer(6.0, 10.0); assert!(dar.p.ile::<Dar, _>(|v, _| v.0).unwrap().is_finite());
         s.kaydet(std::path::Path::new("target/bilesen.png"), Some((Renk::h(0x12131C), Renk::h(0x12131C))));
     }
 }
