@@ -155,6 +155,13 @@ mod sinama {
         assert_eq!(bul(&k, "istanbul", true, false).0, [r"alt\derin\not.md"]); assert_eq!(super::super::ek_bilgi(&format!(r"{k}\alt\derin\not.md")).as_deref(), Some("2: Buluşma İSTANBUL'da")); assert!(taranan() >= 4); assert_eq!(bul(&k, "GÜNEŞ", true, false).0, [r"alt\1254.txt"]);
         assert_eq!(bul(&format!("{k}\\yok"), "a", false, false).1.as_deref(), Some("Aranamadı: bulunamadı")); assert!(bul("ftp://s/a", "x", false, false).1.unwrap().starts_with("Alt klasör araması"));
     }
+    /// Kendine dönen kavşakta dönüp durmaz; okunamayan klasör ve paylaşıma kapalı dosya aramayı bozmaz, gerisi bulunur.
+    #[test] fn dongu_ve_kilit() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let k = alan("ara-dongu"); for a in [r"alt\bul.txt", r"kilitli\bul.txt", "bul.txt", "kapalı.txt"] { yaz(&birlestir(&k, a), "aranan söz") } assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J", &format!(r"{k}\alt\bul kavşak"), &k]).output().unwrap().status.success());
+        let ac = |y: &str| std::fs::OpenOptions::new().read(true).share_mode(0).custom_flags(0x0200_0000).open(uzun(&birlestir(&k, y))).unwrap(); let _t = (ac("kilitli"), ac("kapalı.txt"));
+        assert_eq!(bul(&k, "bul", false, false), (vec![r"alt\bul kavşak".into(), r"alt\bul.txt".into(), "bul.txt".into()], None)); assert_eq!(bul(&k, "SÖZ", true, false), (vec![r"alt\bul.txt".into(), "bul.txt".into()], None));
+    }
     #[test] fn durdur() {
         sinama_baslat();
         let (n, i) = (Arc::new(AtomicUsize::new(0)), Iptal::default()); let (n2, i2) = (n.clone(), i.clone());

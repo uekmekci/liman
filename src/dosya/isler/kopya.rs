@@ -112,7 +112,7 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
             match if i.deneme.ayri_birim { Err(17) } else { yerinden_al(&k.k.yol, &k.hedef, k.degistir) } {
                 Ok(()) => { if !k.ic && !k.degistir { o.yeni.push((k.k.yol.clone(), k.hedef.clone())) } }
                 Err(17) => { let bas = kalan.len(); kalan.push(k); let mut j = bas; while j < kalan.len() && !i.dur() { let u = kalan[j].clone(); j += 1; if u.k.klasor && !u.baglanti && let Err(e) = listele(&u.k.yol, &mut |x| { kalan.push(Kalem { hedef: birlestir(&u.hedef, &x.oge.ad), k: x.oge, degistir: false, ic: true, kok: u.kok, baglanti: x.baglanti }); !i.dur() }) { bozuk[u.kok] = true; o.hatalar.push(hata_satiri(&u.k.yol, e)) } } }
-                Err(e) => { bozuk[k.kok] = true; o.hatalar.push(hata_satiri(&k.k.yol, e)) }
+                Err(e) => { bozuk[k.kok] = true; o.hatalar.push(tasima_hatasi(&k.k.yol, &k.hedef, e)) }
             }
         }
         plan = kalan;
@@ -133,6 +133,12 @@ pub fn yerinden_al(k: &str, h: &str, degistir: bool) -> std::result::Result<(), 
         Err(5 | 32) => { std::thread::sleep(Duration::from_millis(120)); dene() } // virüs tarayıcısı az önce açmış olabilir
         r => r,
     }
+}
+/// İçinde açık dosya olan klasör taşınırken Windows yalnız "erişim yok" der: hakkımız varsa neden budur, "yönetici ol" denmez.
+fn tasima_hatasi(k: &str, h: &str, e: u32) -> String {
+    let hak = |y: &str, h: FILE_ACCESS_RIGHTS| unsafe { CreateFileW(&w(y), h.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, None) }.map(|h| unsafe { let _ = CloseHandle(h); }).is_ok();
+    if e == 5 && klasor_mu(k) && hak(k, DELETE) && hak(ust_klasor(h), FILE_ADD_SUBDIRECTORY) { return format!("{}: içinde açık bir dosya var; kullanan programı kapatıp yeniden dene", son_ad(k)) }
+    hata_satiri(k, e)
 }
 fn salt_okunuru_kaldir(y: &str) { if let Ok(a) = oznitelik(y) { if a & FILE_ATTRIBUTE_READONLY.0 != 0 { unsafe { let _ = SetFileAttributesW(&w(y), FILE_FLAGS_AND_ATTRIBUTES(a & !FILE_ATTRIBUTE_READONLY.0)); } } } }
 pub fn rastgele() -> String { use std::hash::{BuildHasher, Hasher}; format!("{:012x}", std::collections::hash_map::RandomState::new().build_hasher().finish() >> 16) }
@@ -305,12 +311,12 @@ pub fn adlandir(ciftler: &[(String, String)]) -> std::result::Result<(), (Vec<(S
     let mut biten = Vec::new();
     // geri dönemeyen olursa geçici adı söylenir: dosya gizli adla sessizce kaybolmasın
     let geri_koy = |ara: &HashMap<&str, String>, mut s: String| { for (e, g) in ara { if yerinden_al(g, e, false).is_err() { s += &format!("; “{}” şimdilik “{}” adıyla duruyor", son_ad(e), son_ad(g)) } } s };
-    if dolasik { for (e, _) in ciftler { let g = birlestir(ust_klasor(e), &format!(".{}.wbd-ad", rastgele())); if let Err(k) = yerinden_al(e, &g, false) { return yok(geri_koy(&ara, hata_satiri(e, k))) } ara.insert(e, g); } }
+    if dolasik { for (e, _) in ciftler { let g = birlestir(ust_klasor(e), &format!(".{}.wbd-ad", rastgele())); if let Err(k) = yerinden_al(e, &g, false) { return yok(geri_koy(&ara, tasima_hatasi(e, e, k))) } ara.insert(e, g); } }
     for (e, y) in ciftler {
         if let Err(k) = yerinden_al(ara.get(&**e).map_or(e, |g| g), y, false) {
             // dolaşık adlarda bitenler başkasının eski adında durur: önce onlar geçici ada çekilir, sonra herkes eski adına döner
             if dolasik { for (e, y) in ciftler.iter().take(biten.len()) { let g = birlestir(ust_klasor(e), &format!(".{}.wbd-ad", rastgele())); if yerinden_al(y, &g, false).is_ok() { ara.insert(e, g); } } biten.clear() }
-            return Err((biten, geri_koy(&ara, hata_satiri(e, k))))
+            return Err((biten, geri_koy(&ara, tasima_hatasi(e, y, k))))
         }
         ara.remove(&**e);
         biten.push((e.clone(), y.clone()));
