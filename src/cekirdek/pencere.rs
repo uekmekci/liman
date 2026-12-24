@@ -89,6 +89,7 @@ thread_local! {
     static PENCERELER: RefCell<HashMap<isize, Pencere>> = Default::default();
     static OLAYLAR: RefCell<VecDeque<(isize, Olay)>> = Default::default();
     static KAGIT_NO: Cell<isize> = const { Cell::new(-1000) };
+    static CIZILIYOR: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Başka iş parçacığından pencerenin görünümüne iş gönderme tutamacı. Pencere kapandıysa iş düşer.
@@ -387,11 +388,18 @@ impl Pencere {
     pub fn ciz_kare(&self) {
         let i = &self.0;
         i.kirli.set(true);
-        if !self.cizilir() || i.girdi.try_borrow_mut().is_err() || i.gorunum.try_borrow_mut().is_err() { return }
+        // çizim bağlamı ortaktır: bir pencere çizilirken başkası çizilemez, sırasını bekler
+        if CIZILIYOR.get() || !self.cizilir() || i.girdi.try_borrow_mut().is_err() || i.gorunum.try_borrow_mut().is_err() { return }
+        CIZILIYOR.set(true);
+        struct Bitti;
+        impl Drop for Bitti { fn drop(&mut self) { CIZILIYOR.set(false) } }
+        let bitti = Bitti;
         i.kirli.set(false);
         i.sunulacak.set(false);
         let bas = std::time::Instant::now();
-        match self.ciz_dene() {
+        let sonuc = self.ciz_dene();
+        drop(bitti);
+        match sonuc {
             Ok(()) => {}
             Err(h) if h.code() == DXGI_ERROR_WAS_STILL_DRAWING => { i.sunulacak.set(true); BEKLETILEN.set(BEKLETILEN.get() + 1); i.son_sunum.set(dongu::zaman()); kare_iste(); return } // sıradaki karede
             Err(h) if kayip(h.code()) => return aygit_kaybi(h.code()),
