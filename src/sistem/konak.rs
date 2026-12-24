@@ -40,7 +40,7 @@ pub(super) fn tur_yolu(yol: &str) -> Option<String> { if yol.starts_with('*') ||
 
 // ---------- dosya türü
 /// Kayıt defterindeki tür bilgisi (`*.pdf`, `*`, `*\` için). Eklenti yüklemez ama arayüzden çağrılmaz.
-fn iliskili(tur: &str, ne: ASSOCSTR) -> String {
+pub(super) fn iliskili(tur: &str, ne: ASSOCSTR) -> String {
     let t = match tur.trim_start_matches('*') { "\\" => "Directory", "" => ".", u => u };
     let (mut b, mut n) = ([0u16; 1024], 1024);
     if unsafe { AssocQueryStringW(ASSOCF_NOTRUNCATE, ne, &HSTRING::from(t), None, Some(PWSTR(b.as_mut_ptr())), &mut n) } == windows::Win32::Foundation::S_OK { super::simge_cikar::metin(&b) } else { String::new() }
@@ -248,5 +248,11 @@ mod sinama {
         let lnk = || std::fs::read_dir(&k).unwrap().flatten().filter(|d| d.file_name().to_string_lossy().ends_with(".lnk")).count();
         assert_eq!(lnk(), 0); menu_calistir(o.0, e.komut); assert!(bekle(15000, || lnk() == 1), "komut çalışmadı");
         yeniden(); assert!(bekle(15000, || !yasiyor(pid)), "menü yardımcısı kapanmadı");
+        // takılan eklenti: o menü süresi dolunca boş döner, bu arada istenen başka menü beklemez
+        std::fs::write(k.join("TAKIL.txt"), "x").unwrap();
+        let (s, b) = (Arc::new(Mutex::new(None)), Instant::now()); let s2 = s.clone(); kabuk_menusu(vec![k.join("TAKIL.txt")], move |n, l| *kilit(&s2) = Some((n, l.len())));
+        assert!(m(vec![k.join("belge.txt")], false, false).0 != 0); assert!(kilit(&s).is_none());
+        assert!(bekle(27000, || kilit(&s).is_some())); assert_eq!(*kilit(&s), Some((0, 0))); assert!((9..20).contains(&b.elapsed().as_secs()), "{:?}", b.elapsed());
+        yeniden(); oldu();
     }
 }

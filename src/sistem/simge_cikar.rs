@@ -18,7 +18,16 @@ pub fn cikar(yol: &str, boyut: i32, kucuk_resim: bool) -> Option<Resim> {
     if uzanti == "lnk" && let Some(r) = kisayoldan(yol, boyut) { return Some(r) }
     // doğrudan dosyadan: kabuk değişen programın eski simgesini önbelleğinden verir
     if matches!(uzanti.as_str(), "exe" | "scr" | "ico") && !yol.starts_with('*') && let Some(r) = dosyadan(yol, 0, boyut) { return Some(r) }
+    // küçük boylarda kabuk 48'i küçültür (bulanık); kaynakta o boy ayrıca çizilmiştir
+    if boyut < 48 && let Some(r) = turden(yol, boyut) { return Some(r) }
     simge(&oge(yol)?, boyut)
+}
+/// Dosya türünün kayıt defterindeki simge kaynağından ("dosya,sıra").
+fn turden(tur: &str, boyut: i32) -> Option<Resim> {
+    if !tur.starts_with('*') { return None }
+    let k = super::konak::iliskili(tur, ASSOCSTR_DEFAULTICON);
+    let (yol, no) = k.rsplit_once(',')?;
+    dosyadan(&genislet(&HSTRING::from(yol.trim().trim_matches('"'))), no.trim().parse().ok()?, boyut)
 }
 unsafe fn kabuktan(f: &IShellItemImageFactory, b: i32, bayrak: SIIGBF) -> Option<Resim> {
     unsafe { let h = f.GetImage(SIZE { cx: b, cy: b }, bayrak).ok()?; let r = bitmap(h); let _ = DeleteObject(h.into()); r }
@@ -64,7 +73,7 @@ fn kisayoldan(yol: &str, boyut: i32) -> Option<Resim> {
         let k: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         k.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(yol), STGM_READ).ok()?;
         let (mut b, mut no) = ([0u16; 1024], 0);
-        if k.GetIconLocation(&mut b, &mut no).is_ok() && b[0] != 0 && let Some(r) = dosyadan(&genislet(&b), no, boyut) { return Some(r) }
+        if k.GetIconLocation(&mut b, &mut no).is_ok() && b[0] != 0 && let Some(r) = dosyadan(&genislet(&HSTRING::from_wide(&b[..b.iter().position(|k| *k == 0).unwrap_or(0)])), no, boyut) { return Some(r) }
         let mut b = [0u16; 1024];
         let mut bilgi = WIN32_FIND_DATAW::default();
         let _ = k.GetPath(&mut b, &mut bilgi, 0);
@@ -80,7 +89,7 @@ fn kisayoldan(yol: &str, boyut: i32) -> Option<Resim> {
 pub(super) struct Pidl(pub *mut ITEMIDLIST);
 impl Drop for Pidl { fn drop(&mut self) { unsafe { ILFree(Some(self.0)) } } }
 pub(super) fn metin(b: &[u16]) -> String { String::from_utf16_lossy(&b[..b.iter().position(|k| *k == 0).unwrap_or(b.len())]) }
-fn genislet(b: &[u16]) -> String { let mut c = [0u16; 1024]; unsafe { ExpandEnvironmentStringsW(PCWSTR(b.as_ptr()), Some(&mut c)); } metin(&c) }
+fn genislet(b: &HSTRING) -> String { let mut c = [0u16; 1024]; unsafe { ExpandEnvironmentStringsW(b, Some(&mut c)); } metin(&c) }
 
 /// exe / dll / ico içindeki `no` sıralı (eksi ise kaynak numaralı) simgenin boyları.
 fn boylar(yol: &str, no: i32) -> Option<Vec<u32>> {
@@ -191,7 +200,13 @@ pub(super) mod sinama {
         let b = std::time::Instant::now(); assert!(al(c.to_str().unwrap()).veri == l[4].veri); assert!(b.elapsed().as_millis() < 500, "ağ hedefine dokunuldu");
         // doğrudan okuma kabuğunkiyle aynı simgeyi verir; dosya değişince yenisini
         let fark = |a: &Resim, b: &Resim| a.veri.iter().zip(&*b.veri).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>() / a.veri.len() as u64;
-        for y in [exe, r"C:\Windows\regedit.exe", r"C:\Windows\explorer.exe"] { for b in [16, 32, 48, 72, 96, 256] { let (d, s) = (cikar(y, b, false).unwrap(), simge(&oge(y).unwrap(), b).unwrap()); assert!(d.en != s.en || fark(&d, &s) < 8, "{y} {b}: {} {} {}", d.en, s.en, fark(&d, &s)); } }
+        for y in [exe, r"C:\Windows\regedit.exe", r"C:\Windows\explorer.exe"] { for b in [48, 72, 96, 256] { let (d, s) = (cikar(y, b, false).unwrap(), simge(&oge(y).unwrap(), b).unwrap()); assert!(d.en == s.en && fark(&d, &s) < 8, "{y} {b}: {} {} {}", d.en, s.en, fark(&d, &s)); } }
+        // tür simgesinin kayıttaki kaynağı kabuğun gösterdiğiyle aynı resimdir
+        let (mut bakilan, mut ayri) = (0, 0);
+        for t in ["*\\", "*.txt", "*.jpg", "*.png", "*.mp4", "*.mp3", "*.zip", "*.html", "*.dll", "*.bat", "*.ini", "*.reg", "*.rtf", "*.pdf", "*.ttf", "*.xml", "*.js", "*.log", "*.iso", "*.msi"] {
+            if let (Some(d), Some(s)) = (turden(t, 48), oge(t).and_then(|o| simge(&o, 48))) { bakilan += 1; if d.en != s.en || fark(&d, &s) >= 8 { ayri += 1 } }
+        }
+        assert!(bakilan > 10 && ayri <= 2, "tür simgesi: {bakilan} bakıldı, {ayri} farklı");
         assert_eq!(boylar(r"C:\Windows\System32\imageres.dll", -3).map(|l| l.is_empty()), Some(false)); assert!(boylar(k.join("a.lnk").to_str().unwrap(), 0).is_none());
         // görüntü: yan yana
         let mut v = vec![40u8; 96 * 96 * 4 * l.len()];

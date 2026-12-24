@@ -97,6 +97,7 @@ pub fn calistir() -> ! {
                 menuler.push((no, d.clone()));
                 d.calistir(move || {
                     let sahip = sahip_pencere();
+                    #[cfg(test)] sinama_tuzagi(yollar.first().map_or("", |y| y));
                     let m = dene(|| KabukMenu::ac(sahip, &yollar, zemin, genis)).and_then(|m| m.ok()).filter(|m| !m.ogeler.is_empty());
                     y.yaz(no, Yanit::Menu(m.as_ref().map(|m| m.ogeler.clone()).unwrap_or_default()));
                     if let Some(m) = m { MENU.with(|l| l.borrow_mut().push((no, sahip.0 as isize, m))) }

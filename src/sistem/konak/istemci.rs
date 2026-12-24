@@ -126,14 +126,16 @@ struct Bekci {
     simge: Option<Surec>, menuler: Vec<Surec>,
     /// Art arda düşme sayısı ve bir sonraki açılışın vakti.
     dusme: u32, yeniden: Instant,
-    /// Takan ya da düşüren öğeler: on dakika genel simgeyle geçilir. Simgesi olmayanlar: yarım dakika sorulmaz.
+    /// Takan ya da düşüren öğeler (bir sonraki denemenin vakti): o zamana dek genel simgeyle geçilir. Simgesi olmayanlar: yarım dakika sorulmaz.
     zehir: HashMap<(String, bool), Instant>, olumsuz: HashMap<Anahtar, Instant>,
-    /// Kök + uzantıda art arda takılan küçük resim sayısı.
+    /// Kök + uzantıda art arda takılma sayısı (küçük resim; ağdaysa simge de).
     vurus: HashMap<String, (u32, Instant)>,
     dinleyen: Vec<Dinleyen>, tara: Option<Instant>, tarandi: Option<Instant>, tara_hata: u32,
 }
 const SN: Duration = Duration::from_secs(1);
 const ZEHIR: Duration = Duration::from_secs(600);
+/// Ağ sürücüsü ya da paylaşım (sorusu yerel, beklemez).
+fn uzakta(yol: &str) -> bool { yol.starts_with(r"\\") || yol.get(..2).is_some_and(|h| h.ends_with(':') && unsafe { GetDriveTypeW(&HSTRING::from(format!(r"{h}\"))) } == 4) }
 fn tur_kok(a: &Anahtar) -> String { kok(&a.yol) + &tur_simgesi(&a.yol, false) }
 
 impl Bekci {
@@ -173,9 +175,9 @@ impl Bekci {
     }
     fn vakti_gelenler(&mut self) {
         let t = Instant::now();
-        // takılan disk ya da ağ: okuma sürebilir ama bekleyene "yok" denir
+        // takılan disk ya da ağ: okuma sürebilir ama bekleyen genel simgeyle yanıtlanır
         let olu: Vec<Anahtar> = self.bekleyen.iter().filter(|(_, b)| matches!(b.evre, Evre::Okunuyor(s) if s <= t)).map(|(a, _)| a.clone()).collect();
-        for a in olu { self.teslim(&a, None) }
+        for a in olu { self.zehir.insert((a.yol.clone(), a.kucuk), t + 30 * SN); if let Some(b) = self.bekleyen.remove(&a) { self.yedek(a, b.geri) } }
         if self.tara.is_some_and(|v| v <= t) { self.tara = None; if !self.genel.iter().any(|n| matches!(n, Ne::Uygulamalar)) { self.genel.push_back(Ne::Uygulamalar) } }
         let gecen: Vec<u32> = self.yolda.iter().filter(|(_, y)| y.son <= t).map(|(n, _)| *n).collect();
         for n in gecen {
@@ -242,7 +244,7 @@ impl Bekci {
         if let Some(b) = self.bekleyen.get_mut(&a) { b.geri.push(f); b.sira = sira; return }
         if let Some(r) = kilit(&BELLEK).al(&a) { return ui(move || f(Some(r))) }
         if self.olumsuz.get(&a).is_some_and(|t| t.elapsed() < 30 * SN) { return ui(move || f(None)) }
-        if self.zehir.get(&(a.yol.clone(), a.kucuk)).is_some_and(|t| t.elapsed() < ZEHIR) { return self.yedek(a, vec![f]) }
+        if self.zehir.get(&(a.yol.clone(), a.kucuk)).is_some_and(|t| *t > Instant::now()) { return self.yedek(a, vec![f]) }
         self.bekleyen.insert(a.clone(), Bekleyen { geri: vec![f], sira, evre: Evre::Okunuyor(Instant::now() + 4 * SN), kayit: None, suphe: 0 });
         okumaya_al(a)
     }
@@ -268,7 +270,7 @@ impl Bekci {
         let kimlik = self.surec(s).map_or(0, |s| { s.son_is = Instant::now(); s.cocuk.id() });
         if self.simge.as_ref().is_some_and(|x| x.no == s && x.dogum.elapsed() > 10 * SN) { self.dusme = 0 }
         match (ne, y) {
-            (Ne::Resim(a), Yanit::Resim(r)) => { if a.kucuk { self.vurus.remove(&tur_kok(&a)); } self.teslim(&a, r) }
+            (Ne::Resim(a), Yanit::Resim(r)) => { self.vurus.remove(&tur_kok(&a)); self.teslim(&a, r) }
             (Ne::Coz(_, f), Yanit::Cozum(c)) => ui(move || f(c)),
             (Ne::Menu(f), Yanit::Menu(l)) => { let m = if l.is_empty() { 0 } else { (kimlik as u64) << 32 | no as u64 }; ui(move || f((m, l))) }
             (Ne::Uygulamalar, Yanit::Uygulamalar(l)) => self.uygulamalar(l),
@@ -298,8 +300,8 @@ impl Bekci {
     fn suclu(&mut self, ne: Ne) {
         match ne {
             Ne::Resim(a) => {
-                self.zehir.insert((a.yol.clone(), a.kucuk), Instant::now());
-                if a.kucuk { let v = self.vurus.entry(tur_kok(&a)).or_insert((0, Instant::now())); *v = (v.0 + 1, Instant::now()) }
+                self.zehir.insert((a.yol.clone(), a.kucuk), Instant::now() + ZEHIR);
+                if a.kucuk || uzakta(&a.yol) { let v = self.vurus.entry(tur_kok(&a)).or_insert((0, Instant::now())); *v = (v.0 + 1, Instant::now()) }
                 if let Some(b) = self.bekleyen.remove(&a) { self.yedek(a, b.geri) }
             }
             Ne::Coz(y, f) => ui(move || f(Cozum { exe: if y.to_lowercase().ends_with(".exe") { y } else { String::new() }, ..Default::default() })),
@@ -364,7 +366,7 @@ impl Bekci {
                 None => self.bekleyen.iter().filter(|(a, b)| b.evre == Evre::Sirada && n[a.kucuk as usize] < isci::daire_sayisi()).max_by_key(|(_, b)| b.sira).map(|(a, _)| a.clone()),
             };
             let Some(a) = a else { return };
-            if a.kucuk && self.vurus.get(&tur_kok(&a)).is_some_and(|v| v.0 >= 2 && v.1.elapsed() < 60 * SN) { self.teslim(&a, None); continue }
+            if self.vurus.get(&tur_kok(&a)).is_some_and(|v| v.0 >= 2 && v.1.elapsed() < 60 * SN) { if let Some(b) = self.bekleyen.remove(&a) { self.yedek(a, b.geri) } continue }
             if let Some(b) = self.bekleyen.get_mut(&a) { b.evre = Evre::Yolda }
             #[cfg(test)] { kilit(&SAYILAR).1 += 1; }
             let i = if a.kucuk { Istek::Kucuk(a.yol.clone(), a.piksel) } else { Istek::Simge(a.yol.clone(), a.piksel) };
