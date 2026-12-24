@@ -99,7 +99,7 @@ pub fn ara(kok: String, a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sy
     let i2 = iptal.clone();
     let ver = move |p: Parca| { let (f, i) = (f.clone(), i2.clone()); ui(move || if !i.edildi() { f(p) }) };
     if a.metin.trim().is_empty() { return ver(Parca::Bitti) }
-    if super::ftp::ftp_mu(&kok) || kok.starts_with("wbd:") || sunucu_mu(&kok) { return ver(Parca::Hata("Alt klasör araması yalnız yerel ve ağ klasörlerinde yapılır; burada yazdıkça süzebilirsin".into())) }
+    if super::ftp::ftp_mu(&kok) || kok.starts_with("wbd:") || yol::sunucu(&kok) { return ver(Parca::Hata("Alt klasör araması yalnız yerel ve ağ klasörlerinde yapılır; burada yazdıkça süzebilirsin".into())) }
     if a.icerik { *kilit(&SATIRLAR) = None; TARANAN.store(0, Relaxed) }
     let v2 = ver.clone();
     let yonet = move || {

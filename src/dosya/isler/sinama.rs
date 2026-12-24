@@ -10,10 +10,10 @@ static SORULAR: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
 /// Çakışma sorularına sırayla bu yanıtları verir.
 pub fn yanitla(y: Vec<(CakismaYanit, bool)>) { kilit(&SORULAR).clear(); let y = Mutex::new(y.into_iter()); cakisma_soran(Arc::new(move |c, f| { kilit(&SORULAR).push((c.kaynak.ad, c.kalan)); let (a, h) = kilit(&y).next().expect("beklenmeyen soru"); f(a, h) })) }
 pub fn sorular() -> Vec<(String, usize)> { kilit(&SORULAR).clone() }
-/// Ağacın tamamı: göreli yol → içerik (klasörde None).
+/// Ağacın tamamı: göreli yol → içerik (klasörde None). `.tmp`: virüs tarayıcısının adı değişen dosyadan kısa süre tuttuğu kopya; bizim değil.
 pub fn agac(k: &str) -> BTreeMap<String, Option<Vec<u8>>> {
     let (mut t, mut y) = (BTreeMap::new(), vec![k.to_string()]);
-    while let Some(d) = y.pop() { listele(&d, &mut |x| { t.insert(x.oge.yol[k.len() + 1..].to_string(), if x.oge.klasor { if !x.baglanti { y.push(x.oge.yol) } None } else { Some(oku(&x.oge.yol)) }); true }).unwrap() }
+    while let Some(d) = y.pop() { listele(&d, &mut |x| { if x.oge.yol.ends_with(".tmp") { return true } t.insert(x.oge.yol[k.len() + 1..].to_string(), if x.oge.klasor { if !x.baglanti { y.push(x.oge.yol) } None } else { Some(oku(&x.oge.yol)) }); true }).unwrap() }
     t
 }
 /// Klasörde sonunda `n` öğe kalır. (Virüs tarayıcısı, silinen dosyayı kısa süre başka adla tutabiliyor.)
@@ -117,6 +117,10 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let mut ara = 0;
     let (s, l) = bekle_iken(|b| kopyala(y(&k, &["dev.bin"]), h.clone(), false, b), |d, i| { if d.oran > 0.0 { ara += 1; i.et() } });
     assert!(!s.tamam && s.ileti.starts_with("Durduruldu"), "{s:?} {l:?}"); assert!(ara > 0); adet_olur(&h, 0); assert!(geri_adi().is_none()); assert!(var(&birlestir(&k, "dev.bin")));
+    // oturum kapanıyor: ileti döngüsü dönmeden de iş durur ve yarım dosyasını siler
+    let kac = || std::fs::read_dir(uzun(&h)).unwrap().count();
+    let i = kopyala(y(&k, &["dev.bin"]), h.clone(), false, Arc::new(|_| {})); let b = Instant::now(); while kac() == 0 && b.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(2)) } assert_eq!(kac(), 1, "kopya başlamadı");
+    assert!(!bitsin_esz(Duration::from_millis(20)), "iş sürerken bitti denmez"); i.et(); assert!(bitsin_esz(Duration::from_secs(5))); assert_eq!(kac(), 0);
     std::fs::remove_file(uzun(&birlestir(&k, "dev.bin"))).unwrap();
 }
 #[test] fn silme_ve_kutu() {
@@ -144,7 +148,6 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     assert!(ad(&[("a.txt", "A.TXT")]).tamam); assert!(agac(&k).contains_key("A.TXT")); assert!(bekle(geri_al).0.tamam); assert!(agac(&k).contains_key("a.txt"), "yalnız harf değişimi de geri alınır");
     assert!(ad(&[("a.txt", "b.txt"), ("b.txt", "a.txt")]).tamam); assert_eq!(oku(&birlestir(&k, "a.txt")), b"b.txt"); assert_eq!(geri_adi().as_deref(), Some("yeniden adlandırma (2 öğe)")); assert!(bekle(geri_al).0.tamam); assert_eq!(oku(&birlestir(&k, "a.txt")), b"a.txt");
     assert_eq!(ad(&[("a.txt", "c.txt")]).ileti, "Bu adda bir öğe zaten var: c.txt"); assert!(ad(&[("a.txt", "x"), ("b.txt", "X")]).ileti.contains("aynı ad")); assert!(ad(&[("a.txt", r"..\x")]).ileti.contains("içeremez")); assert!(ad(&[("yok", "x")]).ileti.contains("bulunamadı")); assert_eq!(agac(&k).len(), 3);
-    assert_eq!((1..=3).map(|i| toplu_ad("Tatil #", i, 3, ["x.JPG", "y.png", "k"][i - 1], i == 3)).collect::<Vec<_>>(), ["Tatil 01.JPG", "Tatil 02.png", "Tatil 03"]); assert_eq!(toplu_ad("Ad", 1, 1, "a.txt", false), "Ad 01.txt"); assert_eq!(toplu_ad("#-#", 7, 1000, "a", false), "0007-0007");
     // yeni klasör: içi doluysa geri alma silmez
     let (s, _) = bekle(|b| klasor_yap(k.clone(), "Yeni klasör".into(), b)); assert!(s.tamam); assert_eq!(s.yeni, y(&k, &["Yeni klasör"])); assert_eq!(bekle(|b| klasor_yap(k.clone(), "yeni KLASÖR".into(), b)).0.ileti, "Bu adda bir öğe zaten var"); assert_eq!(geri_adi().as_deref(), Some("yeni klasör"));
     yaz(&format!(r"{k}\Yeni klasör\iş.txt"), "x"); assert!(!bekle(geri_al).0.tamam); assert!(var(&format!(r"{k}\Yeni klasör\iş.txt")));
@@ -201,7 +204,6 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let kilit_ = std::fs::OpenOptions::new().read(true).share_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(uzun(&format!(r"{k}\ağaç\kilitli"))).unwrap();
     assert!(listele(&format!(r"{k}\ağaç\kilitli"), &mut |_| true).is_err(), "sınamanın varsayımı: klasör okunamıyor");
     let z = iz(&birlestir(&k, "ağaç"), u64::MAX, &Iptal::default()).unwrap(); assert_eq!((z.adet, z.boyut), (5, 5030));
-    let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); toplam_boyut(vec![birlestir(&k, "ağaç"), kucuk.clone()], Iptal::default(), move |b| *kilit(&t2) = Some(b)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); assert_eq!(*kilit(&t), Some(5031));
     drop(kilit_); assert!(iz(&format!(r"{k}\yok"), u64::MAX, &Iptal::default()).is_err());
 }
 /// Sürücüler arası klasör taşıması yarıda kaldı (bir dosya kilitliydi): geri alma, gidenleri geri getirir; kaynakta kalan durur, hiçbir şey kaybolmaz.
@@ -240,8 +242,6 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let k = alan("sozlesme"); yaz(&birlestir(&k, "a.txt"), "a");
     let sor = |l: Vec<String>| { let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); silme_engeli(l, move |e| *kilit(&t2) = Some(e)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); kilit(&t).take().unwrap() };
     assert_eq!(sor(y(&k, &["a.txt"])), None); assert!(sor(vec!["ftp://s/a".into()]).unwrap().contains("Sunucuda")); assert!(sor(vec![r"\\yok-boyle-pc\pay\a".into()]).unwrap().contains("kutusu yok")); assert!(sor(vec![format!(r"{k}\nokta.")]).unwrap().contains("uygun değil")); assert_eq!(sor(vec!["C:\\".into()]), None, "silinemeyeni sil() kendisi söyler");
-    // ağ oturumu sınamada pencere açmaz: yanıt "olmadı" olarak döner, arayüz beklemez
-    let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); ag_oturumu(r"\\yok-boyle-pc\pay".into(), move |r| *kilit(&t2) = Some(r)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); assert_eq!(*kilit(&t), Some(false));
     // sunucu listesi: hatırla → bilgi → unut
     let _ = std::fs::remove_file(ayar::yol("ag.txt")); ag_hatirla(r"\\UĞUR-pc\ortak\alt".into()); assert!(dongu::bekle(10_000, || ayar::oku("ag.txt").is_some_and(|m| m.contains("UĞUR-pc")))); ag_hatirla(r"\\uğur-PC".into());
     let bilgi_ = |yol: &str| { let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); ag_bilgisi(yol.into(), move |r| *kilit(&t2) = Some(r)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); kilit(&t).take().unwrap() };

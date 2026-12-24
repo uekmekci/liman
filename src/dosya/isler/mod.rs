@@ -6,8 +6,8 @@ use std::sync::Arc;
 mod ortak; mod kopya; mod kutu; mod geri; mod ftp; mod deflate; mod zip_is; mod arama; mod pano; mod tls; mod ftp_is; mod ag;
 #[cfg(test)] mod sinama; #[cfg(test)] mod ftp_sinama;
 use ortak::*;
-#[allow(unused_imports)] // arayüz bağlanana kadar
-pub use {ag::{AG, PC, adres_coz, giris_hatasi, gorunen_ad, sunucu_mu, ust, zincir}, kopya::toplu_ad, ortak::{boyut_yaz, son_hatalar}};
+use super::{tara::giris_ister, yol::{self, AG}};
+pub use ortak::{bitsin_esz, son_hatalar};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum IsDurum { Suruyor(Ilerleme), Bitti(Sonuc) }
@@ -28,8 +28,6 @@ pub fn cakisma_soran(f: CakismaSor) { kopya::soran(f) }
 pub fn kopyala(kaynaklar: Vec<String>, hedef: String, tasi: bool, b: Bildir) -> Iptal { yurut(b, move |i| aktar_is(i, &kaynaklar, &hedef, tasi)) }
 /// Silmeden önce: seçim geri dönüşüm kutusuna gidemiyorsa nedeni (sunucu, ağ, USB, sığmıyor…); o zaman kullanıcıya sorulup `sil(…, true)` çağrılır.
 pub fn silme_engeli(yollar: Vec<String>, f: impl FnOnce(Option<String>) + Send + 'static) { let Some(ilk) = yollar.first().cloned() else { return }; is_yolda(std::path::Path::new(&ilk), move || { let e = kutu::engel(&Is::default(), &yollar).filter(|e| e.1).map(|e| e.0); ui(move || f(e)) }) }
-/// Klasörlerin ve dosyaların toplam boyu; iptal edilirse `f` çağrılmaz.
-pub fn toplam_boyut(yollar: Vec<String>, iptal: Iptal, f: impl FnOnce(u64) + Send + 'static) { let Some(ilk) = yollar.first().cloned() else { return }; is_yolda(std::path::Path::new(&ilk), move || { let t = yollar.iter().filter_map(|y| iz(y, u64::MAX, &iptal).ok()).map(|z| z.boyut).sum(); ui(move || if !iptal.edildi() { f(t) }) }) }
 /// Geri dönüşüm kutusuna; `kalici` ise tamamen (arayüz önceden sorar). Sunucudaki öğe yalnız `kalici` ile silinir.
 pub fn sil(yollar: Vec<String>, kalici: bool, b: Bildir) -> Iptal { yurut(b, move |i| if kalici && yollar.first().is_some_and(|y| ftp::ftp_mu(y)) { ftp_is::sil(i, &yollar) } else { kopya::sil_is(i, &yollar, kalici) }) }
 pub fn adlandir(yol: String, yeni_ad: String, b: Bildir) -> Iptal { toplu_adlandir(vec![(yol, yeni_ad)], b) }
@@ -71,8 +69,8 @@ pub fn ag_hatirla(yol: String) { is(move || ag::hatirla(&yol)) }
 pub fn ag_unut(yol: String, sonra: impl FnOnce() + Send + 'static) { is_sonra(move || ag::unut(&yol), move |_| sonra()) }
 /// (listede kayıtlı mı, ağ sürücüsüyse karşılığı `\\pc\pay`): sağ tık menüsü için.
 pub fn ag_bilgisi(yol: String, f: impl FnOnce((bool, Option<String>)) + Send + 'static) { is_sonra(move || (ag::hatirlaniyor(&yol), ag::unc(&yol)), f) }
-/// `\\pc\pay` "erişim yok" verdiğinde Windows'un oturum penceresini açar; `true` ise klasör yeniden denenir.
-pub fn ag_oturumu(yol: String, f: impl FnOnce(bool) + Send + 'static) { ag::oturum_ac(yol, f) }
+/// `\\pc\pay` "erişim yok" verdiğinde Windows'un kendi oturum penceresi (parolayı biz görmeyiz); `true` ise klasör yeniden denenir. Bekletir.
+pub fn windows_oturumu_esz(yol: &str, pencere: isize) -> bool { ag::oturum_esz(yol, pencere) == 0 }
 /// FTP oturumu ister: arayüz kullanıcı adı / parola sorar. (sunucu, önceki hata) → yanıt(None: vazgeç)
 pub struct FtpGiris { pub kullanici: String, pub parola: String, pub hatirla: bool }
 pub type GirisSor = Arc<dyn Fn(String, Option<String>, Box<dyn FnOnce(Option<FtpGiris>) + Send>) + Send + Sync>;

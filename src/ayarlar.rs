@@ -95,8 +95,10 @@ pub fn yukle() {
     if let Some((k, b)) = crate::masaustu::sakli_gok() { gok::kur(k, b) }
     uygula()
 }
-/// Başka bir sürecimiz ayarı değiştirdi: yeniden oku.
-pub fn yenile() { if let Some(m) = ayar::oku(DOSYA) { let y = Ayarlar::coz(&m); if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) } } }
+/// Başka bir sürecimiz ayarı değiştirdi: yeniden oku. Bu arada burada da değişen varsa (daha yazılmadı) dosyadaki eskidir.
+pub fn yenile() {
+    is_sonra(|| ayar::oku(DOSYA), |m| if let (Some(m), 0) = (m, KAYIT.get()) { let y = Ayarlar::coz(&m); if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) } })
+}
 fn duyur(a: &Ayarlar) { for f in DINLE.with(|d| d.borrow().clone()) { f(a) } }
 /// Ayarı değiştirir: hemen uygulanır, yarım saniye durulunca arka planda yazılır, öbür süreçlerimize duyurulur.
 pub fn degistir(f: impl FnOnce(&mut Ayarlar)) {
@@ -117,7 +119,9 @@ pub fn sirali_yaz(ad: &'static str, m: String) {
     drop(y);
     is(move || loop {
         let m = { let mut y = kilit(&YAZILAN); let Some(i) = y.iter().position(|x| x.0 == ad) else { return }; match y[i].1.take() { Some(m) => m, None => { y.remove(i); return } } };
+        let once = ayar::kayit_hatasi();
         if ayar::yaz(ad, &m) && ad == DOSYA { dongu::ayar_duyur() }
+        if ayar::kayit_hatasi() != once { ui(pencere::hepsini_yenile) } // ayar penceresi nedenini gösterir
     })
 }
 /// Çıkarken: yarım saniyelik bekleyişteki ayar değişikliği ve sıradaki yazmalar diske insin (en çok ~2 sn bekler).

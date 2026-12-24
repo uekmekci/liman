@@ -128,11 +128,11 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
 /// Aynı birimde yer değiştirme. Farklı birim: Err(17).
 pub fn yerinden_al(k: &str, h: &str, degistir: bool) -> std::result::Result<(), u32> {
     let dene = || unsafe { MoveFileExW(&w(k), &w(h), if degistir { MOVEFILE_REPLACE_EXISTING } else { Default::default() }) }.map_err(|e| kod(&e));
-    match dene() {
-        Err(5) if degistir => { salt_okunuru_kaldir(h); dene() }
-        Err(5 | 32) => { std::thread::sleep(Duration::from_millis(120)); dene() } // virüs tarayıcısı az önce açmış olabilir
-        r => r,
-    }
+    let mut r = dene();
+    if degistir && r == Err(5) { salt_okunuru_kaldir(h); r = dene() }
+    // virüs tarayıcısı ya da dizinleyici az önce açmış olabilir: bırakması için ~1 sn tanınır ("erişim yok" çoğu kez kalıcıdır, bir kez denenir)
+    for ms in [60, 120, 240, 480] { if !(r == Err(32) || r == Err(5) && ms == 60) { break } std::thread::sleep(Duration::from_millis(ms)); r = dene() }
+    r
 }
 /// İçinde açık dosya olan klasör taşınırken Windows yalnız "erişim yok" der: hakkımız varsa neden budur, "yönetici ol" denmez.
 fn tasima_hatasi(k: &str, h: &str, e: u32) -> String {
@@ -322,12 +322,6 @@ pub fn adlandir(ciftler: &[(String, String)]) -> std::result::Result<(), (Vec<(S
         biten.push((e.clone(), y.clone()));
     }
     Ok(())
-}
-/// Toplu ad deseni: `#` sıra numarası (en az iki basamak); yoksa sona eklenir. Dosya kendi uzantısını korur.
-pub fn toplu_ad(desen: &str, sira: usize, toplam: usize, eski: &str, klasor: bool) -> String {
-    let no = format!("{sira:0b$}", b = toplam.to_string().len().max(2));
-    let d = if desen.contains('#') { desen.to_string() } else { format!("{desen} #") };
-    d.replace('#', &no) + if klasor { "" } else { govde_uzanti(eski).1 }
 }
 fn yeni(yol: &str, klasor: bool) -> std::result::Result<(), String> {
     let r = if klasor { std::fs::create_dir(uzun(yol)) } else { std::fs::OpenOptions::new().write(true).create_new(true).open(uzun(yol)).map(|_| ()) };

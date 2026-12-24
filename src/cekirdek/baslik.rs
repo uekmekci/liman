@@ -40,7 +40,7 @@ impl Ciz<'_> {
 /// Açılıştan önce: küçük ekranda (1366×768, %125) pencere çalışma alanına sığsın.
 pub fn sigdir(p: &Pencere) {
     if super::sinamada() { return }
-    let ((x, y, w, h), (cx, cy, cw, ch)) = ({ let (a, b) = (p.yer(), p.boyut_px()); (a.0, a.1, b.0, b.1) }, p.calisma_px());
+    let ((x, y, w, h), (cx, cy, cw, ch)) = ({ let (a, b) = (p.yer(), p.boyut_px()); (a.0, a.1, b.0, b.1) }, super::pencere::barsiz(p.calisma_px()));
     let (gw, gh) = (w.min(cw - 16), h.min(ch - 16));
     if (gw, gh) != (w, h) || y < cy || y + h > cy + ch { p.yerlestir(if gw < w { cx + (cw - gw) / 2 } else { x }, cy + (ch - gh) / 2, gw, gh) }
 }

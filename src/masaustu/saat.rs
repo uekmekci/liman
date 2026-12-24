@@ -211,8 +211,8 @@ impl Gorunum for Tutamak {
                 let x = (c.p.yer().0 - p.saat.yer().0) as f32 / c.olcek + f.x;
                 let o = p.saat.ile::<Saat, _>(|v, _| { v.donuyor = false; v.oran(x) }).unwrap_or(g.yol);
                 let an = gok::unix();
-                gok::kaydir(gok::kayma() + gok::yoldaki_an(&g, an, o) - an);
-                birazdan(masa_kaydi);
+                let yeni = gok::kayma() + gok::yoldaki_an(&g, an, o) - an;
+                if (yeni - gok::kayma()).abs() >= 30 { gok::kaydir(yeni); birazdan(masa_kaydi) } // yarım pikselden azı: el durunca masa da durur
             }
         }
         if e.birakti || self.cekiyor && e.surukle.is_none() { self.birak() }

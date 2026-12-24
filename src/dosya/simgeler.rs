@@ -9,7 +9,7 @@ pub fn uzantisi(ad: &str, l: &[&str]) -> bool { let u = yol::uzanti(ad); l.iter(
 enum Kayit { Bekliyor, Var(Resim), Yok(f64) }
 struct Istek { anahtar: String, yol: String, px: u32, kucuk: bool, /** ağa dokunma: uzantının örnek dosyası */ ornek: bool }
 #[derive(Default)]
-pub struct Simgeler { l: HashMap<String, (Kayit, u64)>, istek: Vec<Istek>, ucan: usize, kare: u64, bayt: usize }
+pub struct Simgeler { l: HashMap<String, (Kayit, u64)>, istek: Vec<Istek>, ucan: usize, /** klasörden her çıkışta artar */ tur: u64, kare: u64, bayt: usize }
 const UCAN: usize = 6;
 const BELLEK: usize = 96 << 20;
 
@@ -62,8 +62,8 @@ impl Simgeler {
             if self.l.get(&i.anahtar).is_some_and(|k| matches!(k.0, Kayit::Bekliyor)) { continue }
             self.l.insert(i.anahtar.clone(), (Kayit::Bekliyor, self.kare));
             self.ucan += 1;
-            let (posta, a) = (p.posta::<Gezgin>(), i.anahtar);
-            let bitti = move |r: Option<Resim>| posta.gonder(move |g, _| g.simgeler.geldi(a, r));
+            let (posta, a, tur) = (p.posta::<Gezgin>(), i.anahtar, self.tur);
+            let bitti = move |r: Option<Resim>| posta.gonder(move |g, _| g.simgeler.geldi(a, tur, r));
             if i.ornek {
                 is(move || { let o = std::env::temp_dir().join(format!("WinBarDesktop-simge{}", yol::uzanti(&i.yol))); if !o.exists() { let _ = std::fs::write(&o, b""); } ui(move || konak::simge(&o.to_string_lossy(), i.px, bitti)) })
             } else if i.kucuk && uzantisi(&i.yol, &RESIMLER) {
@@ -85,8 +85,10 @@ impl Simgeler {
         let bayt = &mut self.bayt;
         self.l.retain(|a, (v, _)| !a.starts_with(&k) || match v { Kayit::Bekliyor => true, Kayit::Var(r) => { *bayt -= r.veri.len(); false } Kayit::Yok(_) => false });
     }
-    fn geldi(&mut self, a: String, r: Option<Resim>) {
-        self.ucan -= 1;
+    /// Klasörden çıkıldı: oranın başlamamış istekleri düşer, sürenler (ölü ağ yeri) yeni klasörün simgelerine sıra bekletmez.
+    pub fn birak(&mut self, klasor: &str) { konak::vazgec(klasor); self.tur += 1; self.ucan = 0 }
+    fn geldi(&mut self, a: String, tur: u64, r: Option<Resim>) {
+        if tur == self.tur { self.ucan -= 1 } else if r.is_none() { self.l.remove(&a); return } // bırakılan istek "simgesi yok" demek değil: klasöre dönülünce yeniden istenir
         self.bayt += r.as_ref().map_or(0, |r| r.veri.len());
         self.l.insert(a, (match r { Some(r) => Kayit::Var(r), None => Kayit::Yok(dongu::zaman()) }, self.kare));
     }
@@ -103,6 +105,10 @@ mod sinama {
         let mut s = Simgeler::default();
         for a in [r"c:\x\k.exe|32", r"c:\x\k.exe2|32", ".txt|32"] { s.l.insert(a.into(), (Kayit::Yok(0.0), 0)); }
         s.l.insert(r"c:\x\k.exe|64".into(), (Kayit::Bekliyor, 0));
+        // bırakılan klasörün geç yanıtı: yok sayılmaz, unutulur; gelen simge saklanır; yeni klasörün sayacına dokunmaz
+        s.ucan = 2; s.birak(r"C:\x"); assert_eq!(s.ucan, 0); s.ucan = 1;
+        s.l.insert("eski".into(), (Kayit::Bekliyor, 0)); s.geldi("eski".into(), 0, None); assert!(!s.l.contains_key("eski")); s.geldi("geç".into(), 0, Some(Resim::yeni(1, 1, vec![0; 4]))); assert!(matches!(s.l.remove("geç"), Some((Kayit::Var(_), _)))); assert_eq!(s.ucan, 1);
+        s.geldi("yeni".into(), 1, None); assert!(matches!(s.l.remove("yeni"), Some((Kayit::Yok(_), _)))); assert_eq!(s.ucan, 0);
         s.unut(r"C:\x\K.exe"); let mut a: Vec<_> = s.l.keys().cloned().collect(); a.sort(); assert_eq!(a, [".txt|32", r"c:\x\k.exe2|32", r"c:\x\k.exe|64"]);
     }
 }

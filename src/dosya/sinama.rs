@@ -323,6 +323,19 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     for (ad, f) in [("hepsini seç", (&|s: &Sahne2| s.tus(VK_A, true, false, false)) as &dyn Fn(&Sahne2)), ("sona git", &|s| s.t(VK_END)), ("süz", &|s| { s.ctrl(VK_F); s.yaz("ça"); }), ("çiz", &|s| s.p.ciz_kare())] { let t = std::time::Instant::now(); f(&s); println!("{ad}: {:?}", t.elapsed()); }
 }
 /// Gerçek işlerle uçtan uca (isler/ iskeletken atlanır). Silme yok: kullanıcının geri dönüşüm kutusuna dokunulmaz.
+/// Birden çok öğe olmadıysa hangileri olduğu ve nedeni pencerede söylenir.
+#[test] fn olmayan_ogeler() {
+    let h: Vec<String> = (1..=11).map(|i| format!("{i}.txt: açık")).collect(); let m = gezgin::hata_listesi(&h); assert_eq!((m.lines().count(), m.lines().last()), (9, Some("… ve 3 hata daha"))); assert_eq!(gezgin::hata_listesi(&h[..2]), "1.txt: açık\n2.txt: açık");
+    let (k, y) = uc_satir("olmayan");
+    let s = ac(&[y.clone()], 1200.0, 700.0);
+    let l = ["dosya 1.txt", "dosya 2.txt", "dosya 3.txt"].map(|a| yol::birlestir(&y, a)).to_vec();
+    let acik = ["dosya 1.txt", "dosya 2.txt"].map(|a| std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::File::options().read(true), 0).open(k.join(a)).unwrap());
+    let hedef = yol::birlestir(&y, "b klasör");
+    s.p.ile::<Gezgin, _>(|g, p| g.is_yap(p, true, move |b| isler::kopyala(l, hedef, false, b), |_, _, _| {}));
+    assert!(s.0.bekle(8000, || s.g(|g| !g.sorular.is_empty()))); drop(acik);
+    s.g(|g| match g.sorular.front() { Some(Soru::Bilgi { baslik, metin }) => { assert_eq!(metin.lines().count(), 2, "{metin}"); assert!(metin.contains("dosya 1.txt") && metin.contains("dosya 2.txt") && !baslik.contains("dosya 1.txt"), "{baslik} / {metin}") } _ => panic!("liste penceresi yok") });
+    s.foto("olmayanlar"); s.t(VK_RETURN); s.dur(20); assert!(s.g(|g| g.sorular.is_empty())); assert!(k.join("b klasör").join("dosya 3.txt").exists());
+}
 #[test] fn gercek_islerle() {
     let (k, y) = uc_satir("isler");
     let s = ac(&[y.clone()], 1200.0, 700.0);

@@ -99,6 +99,7 @@ impl Gezgin {
         if i >= self.sekmeler.len() { return }
         if self.sekmeler.len() == 1 { return self.kapanis(p) }
         let y = self.sekmeler.remove(i);
+        if !yol::sanal(&y.yol) { self.simgeler.birak(&y.yol) }
         if self.kapananlar.len() >= 20 { self.kapananlar.remove(0); }
         self.kapananlar.push(y.hedef().to_string());
         if i < self.aktif { self.aktif -= 1 } else if i == self.aktif { self.aktif = self.aktif.min(self.sekmeler.len() - 1); self.sekmeler[self.aktif].kay_kur = true; self.gorunenleri_ac(p); self.bolme_sec(self.sagda, p) }
@@ -148,6 +149,7 @@ impl Gezgin {
         let (gizli, posta) = (self.gizli, p.posta::<Gezgin>());
         let pencere = p.hwnd().0 as isize;
         let agda = self.ag_mi(&hedef, true);
+        if let Some(e) = self.bul(no).map(|y| y.yol.clone()).filter(|e| !yol::sanal(e) && !yol::ayni(e, &hedef)) { self.simgeler.birak(&e) }
         let Some(y) = self.bul(no) else { return };
         y.iptal.et();
         y.bilet += 1;
@@ -184,7 +186,7 @@ impl Gezgin {
             let (mut l, mut birikme) = (Liste::default(), Vec::new());
             let mut s = dene(&mut l, &mut birikme);
             canli.store(true, std::sync::atomic::Ordering::Relaxed); // yanıt geldi (hata da olsa): oturum penceresi açıkken süre dolmasın
-            if let Err(k) = s { if hedef.starts_with(r"\\") && giris_ister(k) && !iptal.edildi() && nasil != Nasil::Yenile && windows_girisi_esz(&hedef, pencere) { s = dene(&mut l, &mut birikme) } }
+            if let Err(k) = s { if hedef.starts_with(r"\\") && giris_ister(k) && !iptal.edildi() && nasil != Nasil::Yenile && isler::windows_oturumu_esz(&hedef, pencere) { s = dene(&mut l, &mut birikme) } }
             match s {
                 Ok(()) => { let l = match &eski { Some(e) => Arc::new(birlestir(Some(e), birikme, &sonraki)), None => l }; let g = duzenle(&l, sira, &suz); posta.gonder(move |x, p| x.geldi(no, bilet, l, g, sira, true, p)) }
                 Err(k) => { let _ = k; if !iptal.edildi() { posta.gonder(move |x, p| x.basarisiz(no, k, p)) } }
@@ -445,7 +447,10 @@ impl Gezgin {
             IsDurum::Bitti(s) => {
                 let mut x = self.isler.remove(i);
                 if !s.ileti.is_empty() {
+                    let h = isler::son_hatalar();
                     if !s.tamam && s.ileti.contains('\n') { let (b, m) = s.ileti.split_once('\n').unwrap_or_default(); self.sor(Soru::bilgi(b, m), p) }
+                    // birden çok öğe olmadı: hangileri ve neden, durum satırına sığmaz
+                    else if let (false, [ilk, _, ..], false) = (s.tamam, &h[..], s.ileti.starts_with("Durduruldu")) { self.sor(Soru::bilgi(s.ileti.split_once(&format!(". {ilk}")).map_or(&*s.ileti, |x| x.0), &hata_listesi(&h)), p) }
                     else { self.bildir(s.ileti.clone(), !s.tamam, p); if s.tamam && x.tazele && isler::geri_adi().is_some() { if let Some(b) = &mut self.bildirim { b.geri = true } } }
                 }
                 if x.tazele {
@@ -510,8 +515,8 @@ impl Gezgin {
         is_sonra(move || ayar::yaz("dosya.txt", &m), move |_| cik());
         sonra(1500, cik); // yazma takılırsa süreç asılı kalmasın
     }
-    /// Oturum kapanıyor: beklemeye izin yok.
-    pub fn hemen_yaz(&self, p: &Pencere) { if !sinamada() { ayar::yaz("dosya.txt", &self.kayit_yazisi(p)); } }
+    /// Oturum kapanıyor (Windows 5 sn tanır): süren işler durur ve yarım dosyalarını silene kadar beklenir; taşımada kaynak zaten yerindedir.
+    pub fn hemen_yaz(&self, p: &Pencere) { for i in &self.isler { i.iptal.et() } if !sinamada() { ayar::yaz("dosya.txt", &self.kayit_yazisi(p)); } isler::bitsin_esz(std::time::Duration::from_millis(3500)); }
     /// Pencereye dönüldü: izlenemeyen ağ klasörü eskimiş olabilir.
     pub fn one_geldi(&mut self, p: &Pencere) {
         let l: Vec<(u64, String)> = self.yerler_acik().filter(|y| y.hazir && y.yukleme.is_none() && y.arama.is_none() && y.adlanan.is_none() && y.hepsi.len() <= 10_000 && dongu::zaman() - y.son_okuma > 5.0 && !yol::sanal(&y.yol) && self.ag_mi(&y.yol, false)).map(|y| (y.no, y.yol.clone())).collect();
@@ -520,16 +525,8 @@ impl Gezgin {
 }
 pub const ARAMA_SINIRI: usize = 5000;
 
-/// Windows'un kendi oturum penceresiyle paylaşıma bağlanır (parolayı biz görmeyiz). Bağlandıysa true.
-fn windows_girisi_esz(y: &str, pencere: isize) -> bool {
-    use windows::{Win32::{Foundation::*, NetworkManagement::WNet::*}, core::*};
-    if sinamada() { return false }
-    let mut p = y.trim_start_matches('\\').split('\\');
-    let (Some(s), pay) = (p.next(), p.next()) else { return false };
-    let mut uzak: Vec<u16> = format!(r"\\{s}\{}", pay.unwrap_or("IPC$")).encode_utf16().chain([0]).collect();
-    let k = NETRESOURCEW { dwType: if pay.is_some() { RESOURCETYPE_DISK } else { RESOURCETYPE_ANY }, lpRemoteName: PWSTR(uzak.as_mut_ptr()), ..Default::default() };
-    unsafe { WNetAddConnection3W(Some(HWND(pencere as _)), &k, None, None, CONNECT_INTERACTIVE) == NO_ERROR }
-}
+/// Bir işin olmayan öğeleri, satır satır; uzunu kısalır.
+pub fn hata_listesi(h: &[String]) -> String { let mut s = h.iter().take(8).cloned().collect::<Vec<_>>().join("\n"); if h.len() > 8 { s += &format!("\n… ve {} hata daha", h.len() - 8) } s }
 /// "3 öğe", "1.204 öğe"
 pub fn oge(n: usize) -> String { format!("{} öğe", bicim::sayi(n as u64)) }
 /// "3 öğeyi"

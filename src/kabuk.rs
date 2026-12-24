@@ -33,7 +33,7 @@ pub fn sabitli(u: &Uyg) -> bool { SABIT.with(|s| crate::bar::model::sabitli(&s.b
 
 // ---------- kabuk süreci
 use crate::{
-    ayar_pencere, ayarlar, baslatici::{self, BaslaticiIcerik}, denetim::{self, DenetimIcerik}, dosya::isler::{birakma_kur, BirakOlay}, masaustu,
+    ayar_pencere, ayarlar::{self, Ayarlar}, baslatici::{self, BaslaticiIcerik}, denetim::{self, DenetimIcerik}, dosya::isler::{birakma_kur, BirakOlay}, masaustu,
     bar::{gorunum::{self, BarGorunum, Eylem, Gosterge, Oge, Yon}, klasor::{AdIcerik, KlasorIcerik}, model, onizleme::OnizlemeIcerik, panel::{self, BarYeri}, sekmeler, soru::SoruIcerik},
     sistem::{acilis, calistir as calis, cubuk, duvar, konak, medya, olcum, pencereler::{self, Masa, OnDurum, PencereBilgi}, prtsc, tek},
 };
@@ -53,7 +53,7 @@ struct Kabuk {
     /// Çekilmiş bar kenardan çağrıldı.
     cagrildi: bool,
     /// Windows görev çubuğu: şu an gerçekten gizli mi, en son ne istendi.
-    cubuk_gizli: bool, cubuk_istek: bool, acilis: bool,
+    cubuk_gizli: bool, cubuk_istek: bool, acilis: bool, gorulen: Option<Ayarlar>,
     /// Bellek / işlemci göstergesinin zamanlayıcısı çalışıyor.
     olcuyor: bool,
     /// Çağrılan barın geri çekilmesini bekleyen bakış zinciri çalışıyor (tek zincir).
@@ -235,7 +235,7 @@ impl Kabuk {
             Eylem::BildirimMerkezi => is(|| unsafe { windows::Win32::UI::Shell::ShellExecuteW(None, None, windows::core::w!("ms-actioncenter:"), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL); }),
             Eylem::Cik => self.komut(Komut::Cik),
             Eylem::Ac(i) => if let Some(o) = oge(self, i) { self.ac(&o) },
-            Eylem::YeniPencere(i) => if let Some(o) = oge(self, i).filter(|o| !o.u.yol.starts_with("pencere:")) { calis::yeni_pencere(&o.u.yol) },
+            Eylem::YeniPencere(i) => if let Some(o) = oge(self, i).filter(|o| !o.u.yol.starts_with("pencere:")) { baslat(&o.u) },
             Eylem::BildirimSimgeleri => cubuk::kullan(),
             Eylem::PencereyiKapat(h) => pencereler::kapat(h, self.pid(h)),
             Eylem::Medya(k) => medya::komut(k),
@@ -267,8 +267,15 @@ impl Kabuk {
             Some(h) if self.masa.on == *h => pencereler::kucult(*h, self.pid(*h)),
             Some(h) => pencereler::one_getir(*h, self.pid(*h)),
             None if o.u.yol.starts_with("pencere:") => {}
-            None => { let y = o.u.yol.clone(); calis::ac(&o.u.yol, move |tamam| if !tamam { ile(|k| k.bar(|v| for o in &mut v.ogeler { if o.u.yol == y { o.aciliyor = None } })); }) }
+            None => baslat(&o.u),
         }
+    }
+    /// Simge ölü görünmesin: neden açılmadığı söylenir, artık olmayan program buradan bardan çıkarılabilir.
+    fn acilamadi(&mut self, u: Uyg) {
+        self.bar(|v| for o in &mut v.ogeler { if o.u.yol == u.yol { o.aciliyor = None } });
+        if self.soru_bekliyor() || !sabitler().iter().any(|s| s.yol == u.yol) { return }
+        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor(&format!("“{}” açılamadı", u.ad), "Taşınmış ya da kaldırılmış olabilir.", "Bardan çıkar", "Kalsın", None, move |e| if e == Some(true) { ile(|k| k.sabit_degis(|l| l.retain(|s| s.yol != u.yol))); }));
+        self.soruyu_getir_sonra();
     }
     fn onizleme_denetle(&mut self) {
         if self.acik != Some(PanelTur::Onizleme) { return }
@@ -331,7 +338,10 @@ impl Kabuk {
         }
     }
     fn ayar_degisti(&mut self) {
-        let a = ayarlar::al();
+        // duvar rengi yürürken (400 ms, sekiz adım) yerleşim ve ölçüm değişmez: tema yeter
+        let a = Ayarlar { duvar: Renk::SIYAH, ..ayarlar::al() };
+        if self.gorulen.as_ref() == Some(&a) { return }
+        self.gorulen = Some(a.clone());
         self.bar(|v| { v.kip = a.bar; v.saydam = if aygit::hafif_kip() { 0.0 } else { a.saydam }; });
         if a.cubuk_gizle != self.cubuk_istek { self.cubuk(a.cubuk_gizle) } // ayar başka bir penceremizden değişti
         self.yerlestir();
@@ -357,6 +367,7 @@ fn gosterge_koy(eski: &mut Option<Gosterge>, mut yeni: Option<Gosterge>) -> bool
     *eski = yeni;
     d
 }
+fn baslat(u: &Uyg) { let u = u.clone(); calis::ac(&u.yol.clone(), move |tamam| if !tamam { ile(|k| k.acilamadi(u)); }) }
 fn pil_yazisi(yuzde: u8, fiste: bool, kalan_dk: Option<u32>) -> String { format!("Pil: %{yuzde}{}", if fiste { ", fişte".to_string() } else { kalan_dk.map_or(String::new(), |d| format!(", {} kaldı", olcum::sure_yazi(d))) }) }
 /// Listenin ilk ölçümü yarım saniye sürer: o arada ipucunda tek satır durur.
 fn olculuyor(ipucu: &mut String) { if !ipucu.contains('\n') { ipucu.push_str("\nÖlçülüyor…") } }
@@ -500,7 +511,7 @@ pub fn calistir(acilista: &[String]) -> ! {
         baslatici: None, denetim: None, klasor: bagla::<KlasorIcerik>(panel::pencere(KlasorIcerik::yeni(ac, cikar)), &bar), ad: bagla::<AdIcerik>(panel::pencere(AdIcerik::default()), &bar),
         onizleme: bagla::<OnizlemeIcerik>(panel::pencere(OnizlemeIcerik::yeni(|| { sonra(140, || { ile(Kabuk::onizleme_denetle); }); }, || birazdan(|| { ile(|k| k.panel_kapat(false)); }))), &bar),
         soru: bagla::<SoruIcerik>(panel::pencere(SoruIcerik::default()), &bar), bar,
-        acik: None, masa: Masa::default(), cozum: HashMap::new(), simge: HashMap::new(), istenen: HashMap::new(), cagrildi: false, cubuk_gizli: false, cubuk_istek: a.cubuk_gizle, acilis: false, olcuyor: false, cekil_bakiyor: false,
+        acik: None, masa: Masa::default(), cozum: HashMap::new(), simge: HashMap::new(), istenen: HashMap::new(), cagrildi: false, cubuk_gizli: false, cubuk_istek: a.cubuk_gizle, acilis: false, gorulen: None, olcuyor: false, cekil_bakiyor: false,
     };
     K.with(|x| *x.borrow_mut() = Some(k));
     ile(|k| { k.ogeleri_kur(); k.bar(|v| v.cubuk_gizli = false); k.yerlestir(); k.bar.goster(); });
@@ -535,7 +546,7 @@ pub fn calistir(acilista: &[String]) -> ! {
     dongu::kisayol(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0), || calis::arac(calis::Arac::Yakala));
     dongu::kisayol(VK_R, MOD_CONTROL | MOD_ALT, || if !altgr() { calis::tekrarla() });
     dongu::kisayol(VK_SPACE, MOD_CONTROL | MOD_ALT, || if !altgr() { ile(|k| { let u = k.baslatici_yeri(); k.panel_ac(PanelTur::Baslatici, u) }); });
-    birazdan(|| tek::dinle("kabuk", |k| match k.first().map(String::as_str) { Some("goster") if k.get(1).is_some_and(|s| yeni_mi(s, env!("CARGO_PKG_VERSION"))) => dongu::cik(), Some("cik") => dongu::cik(), Some("goster") => { ile(|x| if x.acik != Some(PanelTur::Baslatici) { let u = x.baslatici_yeri(); x.panel_ac(PanelTur::Baslatici, u) }); } _ => {} }));
+    birazdan(|| tek::dinle("kabuk", |k| match k.first().map(String::as_str) { Some("goster") if k.get(1).is_some_and(|s| yeni_mi(s, env!("CARGO_PKG_VERSION"))) => dongu::cik(), Some("cik") => dongu::cik(), Some("ayarlar") => ayar_pencere::ac(), Some("goster") => { ile(|x| if x.acik != Some(PanelTur::Baslatici) { let u = x.baslatici_yeri(); x.panel_ac(PanelTur::Baslatici, u) }); } _ => {} }));
     sonra(60, || masaustu::kur());
     sonra(600, || { ile(|k| { if k.baslatici.is_none() { k.baslatici = Some(bagla::<BaslaticiIcerik>(baslatici::kur(), &k.bar)) } }); sonra(300, || { ile(|k| if k.denetim.is_none() { k.denetim = Some(bagla::<DenetimIcerik>(denetim::kur(), &k.bar)) }); }); });
     sonra(15_000, || { acilis::onar(); is(eski_artik) });

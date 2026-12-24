@@ -145,6 +145,11 @@ impl Gezgin {
             posta.gonder(move |g, p| g.is_yap(p, true, move |b| if ac { isler::zip_ac(ilk, hedef, b) } else { isler::zip(l, hedef, b) }, |_, _, _| {}));
         });
     }
+    /// Seçili öğenin yanına kısayolunu koyar.
+    pub fn kisayol(&mut self, p: &Pencere) {
+        let Some(y) = self.yer().secili_yollar().into_iter().next() else { return };
+        self.is_yap(p, true, move |b| isler::kisayol_yap(y.clone(), yol::ust(&y), b), |_, _, _| {})
+    }
     pub fn boyut_hesapla(&mut self, p: &Pencere) {
         let y = self.yer();
         let (no, yer, posta, l) = (y.no, y.yol.clone(), p.posta::<Gezgin>(), y.secililer());
@@ -382,6 +387,7 @@ impl Gezgin {
                 let zipli = tek.as_ref().is_some_and(|s| !s.klasor && yol::uzanti(&s.ad).eq_ignore_ascii_case(".zip"));
                 m = m.oge("Sil", COP, "Del", |g, p| g.sil(false, p)).oge("Kalıcı olarak sil", menu::Isaret::Yok, "Shift+Del", |g, p| g.sil(true, p)).tehlikeli()
                     .ayrac().oge("Zip'e sıkıştır", ARSIV, "", |g, p| g.zip(false, p)).oge_ise(zipli, "Klasöre çıkar", PAKET, "", |g, p| g.zip(true, p))
+                    .oge_ise(n == 1 && y.yazilir(), "Kısayol oluştur", KLASOR_EKLE, "", |g, p| g.kisayol(p))
                     .oge_ise(l.iter().any(|s| s.klasor), "Klasör boyutunu hesapla", HESAP, "", |g, p| g.boyut_hesapla(p));
             }
             m = m.ayrac().oge(if n == 1 { "Yolu kopyala" } else { "Yolları kopyala" }, BAG, "Ctrl+Shift+C", |g, p| g.yol_kopyala(false, p)).oge(if n == 1 { "Adı kopyala" } else { "Adları kopyala" }, YAZI, "", |g, p| g.yol_kopyala(true, p));

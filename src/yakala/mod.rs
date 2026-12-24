@@ -91,11 +91,9 @@ fn ac(ekranlar: Vec<ekran::Ekran>, pencereler: Vec<Px>, tercih: Tercih, fare: (i
     D.with(|d| d.borrow_mut().acik = Some(Acik { o, p: l, mesgul: Cell::new(false), _c: Canli::yeni() }));
     goster();
     // katman gelmeden sürüklemeye başlanmışsa oradan sürdür
-    if !sinamada() && sol_basili() { if let Some(o) = D.with(|d| d.borrow().acik.as_ref().map(|a| a.o.clone())) { { let mut b = o.borrow_mut(); b.fare = imlec(); b.basti(false); } erken_izle(o, || (imlec(), sol_basili())) } }
+    if !sinamada() && pencere::sol_basili() { if let Some(o) = D.with(|d| d.borrow().acik.as_ref().map(|a| a.o.clone())) { { let mut b = o.borrow_mut(); b.fare = imlec(); b.basti(false); } erken_izle(o, || (imlec(), pencere::sol_basili())) } }
 }
 fn imlec() -> (i32, i32) { let mut f = POINT::default(); unsafe { let _ = GetCursorPos(&mut f); } (f.x, f.y) }
-/// Birincil düğme fiziksel olarak basılı mı (düğmeleri değiştirilmiş farede sağdaki).
-fn sol_basili() -> bool { unsafe { GetAsyncKeyState(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON }.0 as i32) < 0 } }
 /// Basış katmandan önceydi: fareyi o anki pencere tutar, hareket ve bırakma bize gelmez. Bırakılana kadar farenin kendisine bakılır.
 fn erken_izle(o: Rc<RefCell<Oturum>>, oku: impl Fn() -> ((i32, i32), bool) + 'static) {
     sonra(15, move || {

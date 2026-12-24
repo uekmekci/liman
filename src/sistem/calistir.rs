@@ -159,8 +159,6 @@ pub fn ac(yol: &str, f: impl FnOnce(bool) + Send + 'static) {
         oldu
     }, f)
 }
-/// Uygulamanın yeni bir penceresini açar (zaten açıksa da).
-pub fn yeni_pencere(yol: &str) { ac(yol, |_| {}) }
 /// Yönetici olarak. Kendi kısayollarımızda anlamı yoktur; son komut sayılmaz.
 pub fn yonetici(yol: &str) {
     if sinamada() || yol.starts_with("wbd:") || yinelendi(yol) { return }

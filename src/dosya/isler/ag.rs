@@ -6,50 +6,12 @@ use std::{collections::HashMap, net::{TcpStream, ToSocketAddrs}, sync::{Mutex, m
 use windows::{
     Win32::{
         Foundation::*, NetworkManagement::{NetManagement::NetApiBufferFree, WNet::*}, Storage::FileSystem::*,
-        System::{Com::*, Environment::ExpandEnvironmentStringsW}, UI::{Input::KeyboardAndMouse::GetActiveWindow, Shell::*},
+        System::{Com::*}, UI::{Input::KeyboardAndMouse::GetActiveWindow, Shell::*},
     },
     core::*,
 };
 
-/// Bu bilgisayar (sürücüler) ve Ağ.
-pub const PC: &str = "wbd:pc";
-pub const AG: &str = "wbd:ag";
 const DOSYA: &str = "ag.txt";
-
-// ---------- adresler
-/// `\\pc` (paylaşımsız sunucu) mu?
-pub fn sunucu_mu(y: &str) -> bool { y.starts_with(r"\\") && { let s = y.trim_matches('\\'); !s.is_empty() && !s.contains('\\') } }
-fn ozel(y: &str) -> bool { y == PC || y == AG || y.is_empty() }
-pub fn ust(y: &str) -> String {
-    if ozel(y) { return PC.into() }
-    if ftp::ftp_mu(y) { let (k, p) = ftp::bol(y); return if p.is_empty() { AG.into() } else { format!("{k}{}", &p[..p.rfind('/').unwrap_or(0)]) } }
-    let t = y.trim_end_matches('\\');
-    if t.starts_with(r"\\") { return if sunucu_mu(t) { AG.into() } else { t[..t.rfind('\\').unwrap_or(0)].into() } }
-    match ust_klasor(y) { "" => PC.into(), u => u.into() }
-}
-/// Yol parçaları: "Bu bilgisayar"dan klasörün kendisine.
-pub fn zincir(y: &str) -> Vec<String> { let mut l = vec![if y.is_empty() { PC.into() } else { y.to_string() }]; while l.last().unwrap() != PC && l.len() < 200 { l.push(ust(l.last().unwrap())) } l.reverse(); l }
-pub fn gorunen_ad(y: &str) -> String {
-    match y { PC | "" => return "Bu bilgisayar".into(), AG => return "Ağ".into(), _ => {} }
-    if ftp::ftp_mu(y) { let (k, p) = ftp::bol(y); return if p.is_empty() { k[k.find("://").unwrap_or(0) + 3..].into() } else { p.rsplit('/').next().unwrap_or("").into() } }
-    if ust_klasor(y).is_empty() && !y.starts_with(r"\\") { return y.into() }
-    y.trim_end_matches('\\').rsplit('\\').next().unwrap_or(y).into()
-}
-/// Adres kutusuna yazılan metinden yol.
-pub fn adres_coz(m: &str) -> String {
-    let m = m.trim().trim_matches('"').trim();
-    let mut t = vec![0u16; 4096];
-    let n = unsafe { ExpandEnvironmentStringsW(&HSTRING::from(m), Some(&mut t)) } as usize;
-    let m = if n > 1 && n <= t.len() { String::from_utf16_lossy(&t[..n - 1]) } else { m.to_string() };
-    let m = if m.get(..4).is_some_and(|b| b.eq_ignore_ascii_case("ftp.")) { format!("ftp://{m}") } else { m };
-    if ftp::ftp_mu(&m) { return ftp::duzelt(&m) }
-    if m.starts_with(r"\\") || m.starts_with("//") { let y = m.replace('/', "\\"); let y = y.trim_end_matches('\\'); return if y.len() <= 2 { AG.into() } else { y.into() } }
-    if m.is_empty() { return PC.into() }
-    if arama::katla(&m) == "ağ" { return AG.into() }
-    if m.len() == 2 && m.ends_with(':') { return format!("{m}\\") } // "C:" sürücünün kökü demek
-    if m.get(1..3).is_some_and(|k| k == ":\\" || k == ":/") { return std::path::absolute(&m).map_or(m, |y| y.to_string_lossy().into()) } // "..", "/" çözülsün
-    m
-}
 
 // ---------- bilinen sunucular
 fn bilinen() -> Vec<String> { ayar::oku(DOSYA).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect() }
@@ -81,7 +43,7 @@ fn ayri<T: Send + 'static>(ad: &str, f: impl FnOnce() -> T + Send + 'static) -> 
 fn konumlar() -> Vec<Yer> {
     let Some(k) = std::env::var_os("APPDATA").map(|a| format!(r"{}\Microsoft\Windows\Network Shortcuts", a.to_string_lossy())) else { return vec![] };
     let mut l = Vec::new();
-    let _ = listele(&k, &mut |x| { if x.oge.klasor && let Some(h) = kisayol_hedefi(&format!(r"{}\target.lnk", x.oge.yol)) { let y = adres_coz(&h); if ftp::ftp_mu(&y) || (y.starts_with(r"\\") && y.len() > 2) { l.push((x.oge.ad, y, "Ağ konumu".into())) } } true });
+    let _ = listele(&k, &mut |x| { if x.oge.klasor && let Some(h) = kisayol_hedefi(&format!(r"{}\target.lnk", x.oge.yol)) { let y = yol::coz(&h, yol::PC); if ftp::ftp_mu(&y) || (y.starts_with(r"\\") && y.len() > 2) { l.push((x.oge.ad, y, "Ağ konumu".into())) } } true });
     l
 }
 fn kisayol_hedefi(y: &str) -> Option<String> {
@@ -126,7 +88,7 @@ fn wnet() -> Vec<Yer> {
             if WNetEnumResourceW(h, &mut n, t.as_mut_ptr() as _, &mut b) != NO_ERROR { break }
             for r in std::slice::from_raw_parts(t.as_ptr() as *const NETRESOURCEW, n as usize) {
                 let (y, a) = (yazi(r.lpRemoteName), yazi(r.lpComment));
-                if r.dwDisplayType == 2 && sunucu_mu(&y) { l.push((y.trim_matches('\\').into(), y, if a.is_empty() { "Bilgisayar".into() } else { a })) }
+                if r.dwDisplayType == 2 && yol::sunucu(&y) { l.push((y.trim_matches('\\').into(), y, if a.is_empty() { "Bilgisayar".into() } else { a })) }
             }
         }
         let _ = WNetCloseEnum(h);
@@ -145,7 +107,7 @@ fn ag_klasoru() -> Vec<Yer> {
             if e.Next(&mut o, Some(&mut n)).is_err() || n == 0 { return Ok(l) }
             let Some(o) = o[0].take() else { return Ok(l) };
             let ad = |s| { let p: PWSTR = o.GetDisplayName(s).ok()?; let r = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); r };
-            if let Some(y) = ad(SIGDN_DESKTOPABSOLUTEPARSING) && sunucu_mu(&y) { l.push((ad(SIGDN_NORMALDISPLAY).unwrap_or_else(|| y.trim_matches('\\').into()), y, "Bilgisayar".into())) }
+            if let Some(y) = ad(SIGDN_DESKTOPABSOLUTEPARSING) && yol::sunucu(&y) { l.push((ad(SIGDN_NORMALDISPLAY).unwrap_or_else(|| y.trim_matches('\\').into()), y, "Bilgisayar".into())) }
         }
     } };
     t().unwrap_or_default()
@@ -205,19 +167,15 @@ fn paylasimlar_esz(sunucu: &str, iptal: &Iptal) -> std::result::Result<Vec<Oge>,
         if sessiz.is_some_and(|z| z.elapsed() > Duration::from_millis(1500)) || b.elapsed() > Duration::from_secs(25) { return Err(ERROR_BAD_NETPATH.0) }
     }
 }
-/// Bu hata oturum açınca düzelebilir.
-pub fn giris_hatasi(k: u32) -> bool { matches!(k, 5 | 86 | 1326 | 1327 | 1330 | 1331 | 1907 | 2202) }
 /// Windows'un kendi oturum penceresi (parolayı biz görmeyiz). Bekletir: kendi iş parçacığında.
-fn oturum_esz(yol: &str, pencere: isize) -> u32 {
+pub fn oturum_esz(yol: &str, pencere: isize) -> u32 {
     if sinamada() { return ERROR_CANCELLED.0 }
-    let (y, tur) = if sunucu_mu(yol) { (format!(r"{}\IPC$", yol.trim_end_matches('\\')), RESOURCETYPE_ANY) } else { (yol.split('\\').take(4).collect::<Vec<_>>().join("\\"), RESOURCETYPE_DISK) };
+    let (y, tur) = if yol::sunucu(yol) { (format!(r"{}\IPC$", yol.trim_end_matches('\\')), RESOURCETYPE_ANY) } else { (yol.split('\\').take(4).collect::<Vec<_>>().join("\\"), RESOURCETYPE_DISK) };
     let mut u: Vec<u16> = y.encode_utf16().chain([0]).collect();
     let r = NETRESOURCEW { dwType: tur, lpRemoteName: PWSTR(u.as_mut_ptr()), ..Default::default() };
     unsafe { WNetAddConnection3W(Some(HWND(pencere as _)), &r, None, None, CONNECT_INTERACTIVE).0 }
 }
 fn pencere() -> isize { unsafe { GetActiveWindow().0 as isize } }
-/// `\\pc\pay` için oturum açtırır; `f(true)`: yeniden denenebilir.
-pub fn oturum_ac(yol: String, f: impl FnOnce(bool) + Send + 'static) { let p = pencere(); is(move || { let _ = ayri("ağ oturumu", move || { let r = oturum_esz(&yol, p) == 0; ui(move || f(r)) }); }) }
 
 /// `ftp://…`, `wbd:ag`, `\\bilgisayar`.
 pub fn uzak_listele(yol: String, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sync>) {
@@ -233,9 +191,9 @@ pub fn uzak_listele(yol: String, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Syn
             if !k.is_empty() { ver(Parca::Ogeler(ogeler(&k))) }
             return ver(Parca::Bitti);
         }
-        let r = if ftp::ftp_mu(&yol) { ftp_is::listele(&yol, &iptal) } else if sunucu_mu(&yol) {
+        let r = if ftp::ftp_mu(&yol) { ftp_is::listele(&yol, &iptal) } else if yol::sunucu(&yol) {
             let mut r = paylasimlar_esz(&yol, &iptal);
-            if let Err(k) = r && giris_hatasi(k) && oturum_esz(&yol, p) == 0 { r = paylasimlar_esz(&yol, &iptal) }
+            if let Err(k) = r && giris_ister(k) && oturum_esz(&yol, p) == 0 { r = paylasimlar_esz(&yol, &iptal) }
             if r.is_ok() { hatirla(&yol) }
             r.map_err(|k| format!("{}: {}", yol.trim_matches('\\'), hata_metni(k)))
         } else { Err("Bu yer açılamıyor".into()) };
@@ -266,13 +224,6 @@ pub fn etkin_pencere() -> isize { pencere() }
 #[cfg(test)]
 mod sinama {
     use super::*;
-    #[test] fn yollar() {
-        for (y, u) in [(PC, PC), (AG, PC), ("ftp://s/a/b", "ftp://s/a"), ("ftp://s/a", "ftp://s"), ("ftp://s", AG), (r"\\pc", AG), (r"\\pc\ortak", r"\\pc"), (r"\\pc\ortak\x", r"\\pc\ortak"), (r"C:\a", r"C:\"), (r"C:\", PC), (r"Z:\", PC)] { assert_eq!(ust(y), u, "{y}") }
-        assert_eq!(zincir("ftp://s/a/b"), [PC, AG, "ftp://s", "ftp://s/a", "ftp://s/a/b"]); assert_eq!(zincir(r"\\pc\ortak\x"), [PC, AG, r"\\pc", r"\\pc\ortak", r"\\pc\ortak\x"]); assert_eq!(zincir(r"C:\a\b"), [PC, r"C:\", r"C:\a", r"C:\a\b"]); assert_eq!(zincir(""), [PC]);
-        for (y, a) in [(PC, "Bu bilgisayar"), (AG, "Ağ"), ("ftp://ali@s:2121", "ali@s:2121"), ("ftp://s/a/ç d", "ç d"), (r"\\pc", "pc"), (r"\\pc\ortak", "ortak"), (r"C:\a\b", "b"), (r"C:\", r"C:\")] { assert_eq!(gorunen_ad(y), a) }
-        for (m, y) in [(r"\\pc\", r"\\pc"), ("//pc/ortak/", r"\\pc\ortak"), ("ftp.ornek.org/pub/", "ftp://ftp.ornek.org/pub"), (r"\\", AG), ("AĞ", AG), (" \"C:\\a b\" ", r"C:\a b"), ("C:", r"C:\"), (r"C:\a\..\b/c", r"C:\b\c"), ("", PC), ("FTP://S/A/", "ftp://s/A")] { assert_eq!(adres_coz(m), y, "{m}") } assert!(adres_coz("%SystemRoot%\\x").to_lowercase().ends_with(r"windows\x"));
-        assert!(sunucu_mu(r"\\pc") && sunucu_mu(r"\\pc\") && !sunucu_mu(r"\\pc\ortak") && !sunucu_mu(r"C:\") && !sunucu_mu(r"\\"));
-    }
     #[test] fn bilinenler() {
         let _t = super::super::sinama::tek(); sinama_baslat(); let _ = std::fs::remove_file(ayar::yol(DOSYA)); hatirla(r"\\pc\pay\x"); hatirla(r"\\PC"); hatirla("ftp://ali@s:21/a"); hatirla(r"C:\x"); hatirla(r"\\?\C:\x");
         assert_eq!(ayar::oku(DOSYA).as_deref(), Some("\\\\pc\r\nftp://ali@s:21\r\n")); assert!(hatirlaniyor(r"\\PC") && hatirlaniyor("ftp://ali@s:21") && !hatirlaniyor(r"\\pc\pay"));
@@ -285,6 +236,6 @@ mod sinama {
         let b = Instant::now(); let r = paylasimlar_esz(r"\\192.0.2.1", &i); assert!(r.is_err()); assert!(b.elapsed() < Duration::from_secs(8), "ölü bilgisayar {:?}", b.elapsed()); // TEST-NET: hiçbir yerde yok
         let b = Instant::now(); let r = paylasimlar_esz(r"\\localhost", &i); eprintln!("localhost: {:?} paylaşım, {} ms", r.as_ref().map(|l| l.len()), b.elapsed().as_millis()); if let Ok(l) = r { let b = Instant::now(); assert_eq!(paylasimlar_esz(r"\\LOCALHOST", &i).unwrap().len(), l.len()); assert!(b.elapsed() < Duration::from_millis(50)); }
         let b = Instant::now(); let n = kesfet_esz(&i).len(); eprintln!("keşif: {n} bilgisayar, {} ms", b.elapsed().as_millis()); assert!(b.elapsed() < Duration::from_secs(12)); let b = Instant::now(); assert_eq!(kesfet_esz(&i).len(), n); assert!(b.elapsed() < Duration::from_millis(100));
-        assert!(giris_hatasi(1326) && !giris_hatasi(53)); assert!(surucu_kes_is(r"C:\a").ileti.contains("ağ sürücüsü değil"));
+        assert!(surucu_kes_is(r"C:\a").ileti.contains("ağ sürücüsü değil"));
     }
 }

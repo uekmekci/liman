@@ -6,7 +6,7 @@ use windows::{
     Win32::{
         Foundation::*, Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY,
         System::{Com::{StructuredStorage::StgCreateDocfile, *}, DataExchange::*, Memory::*, Ole::*, SystemServices::*, Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}},
-        UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON}, Shell::*},
+        UI::Shell::*,
     },
     core::*,
 };
@@ -209,7 +209,7 @@ fn icerik_yaz(i: &Is, d: &IDataObject, b: u16, j: i32, boy: usize, y: &str) -> s
 // ---------- dışarı sürükleme
 /// Kendi döngüsü vardır: `kipli` içinde çağrılır. Kaynak dosyalar hiçbir zaman burada silinmez; taşımayı hedef yapar.
 pub fn surukle(p: &Pencere, yollar: Vec<String>) {
-    if sinamada() || yollar.is_empty() || unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } >= 0 { return } // düğme bu arada bırakılmış
+    if sinamada() || yollar.is_empty() || !pencere::sol_basili() { return } // düğme bu arada bırakılmış
     let r = veri_nesnesi(&yollar).and_then(|d| unsafe { SHDoDragDrop(Some(p.hwnd()), &d, None, DROPEFFECT_COPY | DROPEFFECT_MOVE) });
     if let Err(e) = r { crate::cekirdek::ayar::kaydet_satir("hata.txt", &format!("sürükleme başlatılamadı: {:#x}", e.code().0)) }
 }

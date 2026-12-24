@@ -1,6 +1,6 @@
 //! Dosya işlerinin ortak parçaları: uzun yol, listeleme, ağaç yürüyüşü, Türkçe hata metni, iş yürütücü, sürücü sırası.
 use super::*;
-use std::{collections::HashMap, os::windows::ffi::OsStrExt, panic::{AssertUnwindSafe, catch_unwind}, path::PathBuf, sync::{Condvar, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::*}, mpsc::{RecvTimeoutError, channel}}, time::{Duration, Instant}};
+use std::{collections::HashMap, os::windows::ffi::OsStrExt, panic::{AssertUnwindSafe, catch_unwind}, path::PathBuf, sync::{Condvar, Mutex, atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*}, mpsc::{RecvTimeoutError, channel}}, time::{Duration, Instant}};
 use windows::{
     Win32::{
         Foundation::*, Globalization::{LCMAP_UPPERCASE, LCMapStringEx, LOCALE_NAME_INVARIANT}, Storage::FileSystem::*,
@@ -245,6 +245,9 @@ impl Is {
 pub fn oldu(ileti: impl Into<String>, yeni: Vec<String>) -> Sonuc { Sonuc { tamam: true, ileti: ileti.into(), yeni } }
 pub fn olmadi(ileti: impl Into<String>) -> Sonuc { Sonuc { tamam: false, ileti: ileti.into(), yeni: vec![] } }
 
+static SUREN: AtomicUsize = AtomicUsize::new(0);
+/// Süren işler bitene kadar bekler; en çok `sure`. Dönen: hepsi bitti mi.
+pub fn bitsin_esz(sure: Duration) -> bool { let b = Instant::now(); loop { if SUREN.load(SeqCst) == 0 { return true } if b.elapsed() > sure { return false } std::thread::sleep(Duration::from_millis(10)) } }
 /// İşi kendi iş parçacığında (tek iş parçacıklı COM) çalıştırır; ilerlemeyi 100 ms'de bir, sonucu bir kez bildirir.
 /// İptalden 2 sn sonra bekleyen çağrılar kesilir; sürücü 15 sn'de de bırakmazsa iş terk edilir, arayüz beklemez.
 pub fn yurut(b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send + 'static) -> Iptal { yurut_ile(Deneme::default(), b, f) }
@@ -264,7 +267,9 @@ pub fn yurut_ile(deneme: Deneme, b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send 
             dongu::arka_oncelik();
             if !sinamada() { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED); } // uzun kopyanın ortasında bilgisayar uyumasın; iş parçacığı bitince kendiliğinden kalkar
             j.kaydol();
+            SUREN.fetch_add(1, SeqCst);
             let s = catch_unwind(AssertUnwindSafe(|| f(&j))).unwrap_or_else(|_| olmadi("Beklenmeyen bir hata oldu; ayrıntısı hata.txt dosyasında"));
+            SUREN.fetch_sub(1, SeqCst);
             CoUninitialize();
             let _ = g.send(s);
         });

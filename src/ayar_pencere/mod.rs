@@ -403,6 +403,12 @@ impl Gorunum for AyarGorunum {
         }
         let mut a = a.ic2(kenar, 0.0);
         a.ust(8.0);
+        if let Some(h) = ayar::kayit_hatasi() {
+            let mut u = a.ust(38.0); a.ust(8.0);
+            c.dolgu(u, 8.0, t.uyari.alfa(0.16));
+            u.sol(12.0); c.simge(u.sol(17.0).ortala(17.0, 17.0), simge::UYARI, t.uyari); u.sol(10.0); u.w -= 12.0;
+            c.yazi(u, &format!("Değişiklikler kalıcı değil: {h}"), yz(13.0).renk(t.yazi));
+        }
         let masali = !aramada && matches!(self.bolum, Bolum::Gorunum | Bolum::Bar | Bolum::Saat | Bolum::Hava);
         let mh = (a.h * 0.36).min(a.w * 0.42).min(224.0);
         if masali && mh > 124.0 {

@@ -46,7 +46,7 @@ fn u16lar(s: &str) -> Vec<u8> { s.encode_utf16().chain([0]).flat_map(|x| x.to_le
 fn yazi_yaz(u: &[u8]) -> bool { ac() && { unsafe { let _ = EmptyClipboard(); } let t = koy(CF_UNICODETEXT.0 as u32, u); kapat(); t } }
 pub fn yazi_koy(s: &str) { yazi_koy_sonra(s, |_| {}) }
 /// Kopyalar ve sonucu bekler: yalnız arka plan işlerinden.
-pub fn yazi_koy_esz(s: &str) -> bool { let (u, (g, a)) = (u16lar(s), std::sync::mpsc::channel()); calistir(move || { let _ = g.send(yazi_yaz(&u)); }); a.recv().unwrap_or(false) }
+pub fn yazi_koy_esz(s: &str) -> bool { if super::sinamada() { SAHTE.with(|p| *p.borrow_mut() = Some(s.into())); return true } let (u, (g, a)) = (u16lar(s), std::sync::mpsc::channel()); calistir(move || { let _ = g.send(yazi_yaz(&u)); }); a.recv().unwrap_or(false) }
 /// Kopyalar; sonuç (kopyalandı mı) arayüz iş parçacığında.
 pub fn yazi_koy_sonra(s: &str, f: impl FnOnce(bool) + Send + 'static) {
     if super::sinamada() { SAHTE.with(|p| *p.borrow_mut() = Some(s.into())); return super::birazdan(move || f(true)) } // sınama kullanıcının panosuna dokunmaz

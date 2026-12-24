@@ -1,6 +1,6 @@
 //! Yan panel: yerler. Sürücülerin doluluğu, adın altındaki ince çizgidir.
 use super::{bicim, gezgin::*, ust::*, yol};
-use crate::cekirdek::*;
+use crate::{cekirdek::*, sistem::tek};
 
 pub const YAN: f32 = 224.0;
 const SIK: usize = 4;
@@ -78,6 +78,7 @@ impl Gezgin {
         c.yazi(b, "Ayarlar", yz(13.0).renk(t.soluk.karis(t.yazi, g)));
         c.ipucu(&e, "Win Bar Desktop ayarları");
         bilesen::halka(c, &e, 8.0);
-        if e.tik { crate::ayar_pencere::ac() }
+        // çalışan kabuk varsa pencere onundur: görev çubuğu, açılış gibi ayarları o yürütür
+        if e.tik { is_sonra(|| tek::gonder_esz("kabuk", &["ayarlar".into()]), |oldu| if !oldu { crate::ayar_pencere::ac() }) }
     }
 }

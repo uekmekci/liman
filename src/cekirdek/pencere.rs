@@ -132,6 +132,22 @@ fn ekrana_sigdir(yer: Option<(i32, i32)>, (w, h): (i32, i32), e: (i32, i32, i32,
     let (x, y) = yer.unwrap_or((e.0 + (e.2 - w) / 2, e.1 + (e.3 - h) / 2));
     (x.clamp(e.0 - 16, e.0 + e.2 - w + 16), y.clamp(e.1, e.1 + e.3 - h), w, h) // 16: kenardaki görünmez çerçeve payı
 }
+/// Barın şeridi düşülmüş alan: bar hep üstte durur, altında açılan pencerenin en alt satırına basılamazdı.
+pub fn barsiz(e: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let mut r = RECT::default();
+    let var = unsafe { FindWindowW(sinif(), w!("Win Bar Desktop")).is_ok_and(|h| IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok()) };
+    if var { seritsiz(e, (r.left, r.top, r.right, r.bottom)) } else { e }
+}
+/// Bar penceresi `s` (sol, üst, sağ, alt) `e` alanının hangi kenarındaysa oradan düşülür; başka ekrandaysa alan aynı kalır.
+/// Pencerenin iç yandaki üçte biri ışık payıdır: bar orada çizilmez, tıklama arkaya geçer.
+fn seritsiz(e: (i32, i32, i32, i32), s: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let (sag, alt) = (e.0 + e.2, e.1 + e.3);
+    let (sol, ust, sg, al) = (s.0.max(e.0), s.1.max(e.1), s.2.min(sag), s.3.min(alt));
+    if sol >= sg || ust >= al { return e }
+    let k = (al - ust).min(sg - sol) * 66 / 100;
+    if sg - sol >= al - ust { if ust - e.1 > alt - al { (e.0, e.1, e.2, al - k - e.1) } else { (e.0, ust + k, e.2, alt - ust - k) } }
+    else if sol - e.0 > sag - sg { (e.0, e.1, sg - k - e.0, e.3) } else { (sol + k, e.1, sag - sol - k, e.3) }
+}
 fn sinif() -> PCWSTR {
     static BIR: std::sync::Once = std::sync::Once::new();
     let ad = w!("WinBarDesktop.Pencere");
@@ -184,7 +200,7 @@ impl Pencere {
                     let mut r = RECT { left: 0, top: 0, right: w, bottom: hh };
                     let _ = AdjustWindowRectExForDpi(&mut r, WINDOW_STYLE(GetWindowLongW(hw, GWL_STYLE) as u32), false, WINDOW_EX_STYLE(0), GetDpiForWindow(hw));
                     let (gw, gh) = (r.right - r.left, hh + r.bottom - hh);
-                    let (x, y, gw, gh) = ekrana_sigdir(a.yer, (gw, gh), a.yer.map_or_else(|| p.calisma_px(), |(x, y)| calisma_nokta(x + gw / 2, y + 16)));
+                    let (x, y, gw, gh) = ekrana_sigdir(a.yer, (gw, gh), barsiz(a.yer.map_or_else(|| p.calisma_px(), |(x, y)| calisma_nokta(x + gw / 2, y + 16))));
                     let _ = SetWindowPos(hw, None, x, y, gw, gh, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
                 } else {
                     let (x, y) = a.yer.unwrap_or_else(|| { let m = p.ekran_px(); (m.0 + (m.2 - w) / 2, m.1 + (m.3 - hh) / 2) });
@@ -597,6 +613,8 @@ pub(super) fn yazi_olcegi_oku() -> (isize, bool) {
     let e = YAZI_OLCEGI.swap(v, Relaxed);
     (v, e != 0 && e != v)
 }
+/// Birincil fare düğmesi fiziksel olarak basılı mı (düğmeleri değiştirilmiş farede sağdaki).
+pub fn sol_basili() -> bool { unsafe { GetAsyncKeyState(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON }.0 as i32) < 0 } }
 /// Pencerenin (boş tutamaçta birincil) ekranı ve çalışma alanı: (x, y, en, boy).
 pub fn ekran(h: HWND) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
     if super::sinamada() { return ((0, 0, 1920, 1080), (0, 0, 1920, 1080)) }
@@ -790,7 +808,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 }
             }
             WM_SETFOCUS | WM_KILLFOCUS => at(Olay::Odak(m == WM_SETFOCUS)),
-            WM_CAPTURECHANGED => { if l.0 != id { if let Ok(mut g) = i.girdi.try_borrow_mut() { if g.basili != 0 && !tus(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON }) && birakma_yok() { g.birak_iptal() } } } }
+            WM_CAPTURECHANGED => { if l.0 != id { if let Ok(mut g) = i.girdi.try_borrow_mut() { if g.basili != 0 && !sol_basili() && birakma_yok() { g.birak_iptal() } } } }
             WM_ACTIVATE => { p.iz(if w.0 & 0xFFFF != 0 { "etkin" } else { "edilgen" }); at(Olay::Etkin(w.0 & 0xFFFF != 0)); return DefWindowProcW(h, m, w, l) }
             WM_MOUSEACTIVATE if matches!(i.tur, Tur::Katman | Tur::Masaustu) => return LRESULT(MA_NOACTIVATE as isize),
             WM_SETCURSOR => { if (l.0 & 0xFFFF) as u32 == HTCLIENT { imlec_kur(i.imlec.get()); return LRESULT(1) } return DefWindowProcW(h, m, w, l) }
@@ -874,5 +892,8 @@ mod sinama {
         assert_eq!(ekrana_sigdir(Some((-7, 0)), (700, 728), e), (-7, 0, 700, 728), "sola yaslı pencere yerinde kalır");
         assert_eq!(ekrana_sigdir(Some((3000, -900)), (700, 500), e), (682, 0, 700, 500), "artık bağlı olmayan ekrandaki yer");
         assert_eq!(ekrana_sigdir(Some((-1900, 50)), (700, 500), (-1920, 0, 1920, 1040)), (-1900, 50, 700, 500), "soldaki ikinci ekran");
+        // barın altında kalan yer sayılmaz: alt, üst, sol, sağ; bar başka ekrandaysa alan aynı
+        let e = (0, 0, 1366, 768);
+        for (s, y) in [((0, 668, 1366, 768), (0, 0, 1366, 702)), ((0, 0, 1366, 100), (0, 66, 1366, 702)), ((0, 0, 100, 768), (66, 0, 1300, 768)), ((1266, 0, 1366, 768), (0, 0, 1300, 768)), ((1366, 668, 2732, 768), e)] { assert_eq!(seritsiz(e, s), y, "{s:?}") }
     }
 }
