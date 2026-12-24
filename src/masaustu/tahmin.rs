@@ -19,7 +19,7 @@ pub fn degistir() {
     let o = p.kart.olcek();
     let ((kx, ky), (kw, kh), (ex, ey, ew, eh)) = (p.kart.yer(), p.kart.boyut_px(), pencere::ekran(p.kart.hwnd()).1);
     let px = |v: f32| (v * o).round() as i32;
-    let (w, h, b) = (px(EN).min(ew - px(20.0)), px(BOY), px(10.0));
+    let (w, h, b) = (px(EN).min(ew - px(20.0)), px(BOY).min(eh - px(20.0)), px(10.0));
     // kartın solunda; sığmazsa altında
     let (x, y) = if kx - b - w >= ex + b { (kx - b - w, ky) } else { (kx + kw - w, ky + kh + b) };
     p.tahmin.ile::<Tahmin, _>(|v, _| v.sec = 0);

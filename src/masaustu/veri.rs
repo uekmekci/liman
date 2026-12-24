@@ -86,7 +86,7 @@ impl Hava {
     pub fn gunler_den(&self, u: i64) -> &[Gun] { let t = (u + self.fark).div_euclid(86_400); &self.gunler[self.gunler.iter().position(|g| g.tarih >= t).unwrap_or(self.gunler.len())..] }
     pub fn gun(&self, u: i64) -> Option<&Gun> { let t = (u + self.fark).div_euclid(86_400); self.gunler.iter().find(|g| g.tarih == t) }
     /// Şimdiden başlayarak n saat: ("Şimdi" / "18", değer).
-    pub fn sirada(&self, u: i64, n: usize) -> Vec<(String, Saatlik)> { (0..n as i64).filter_map(|i| Some((if i == 0 && gok::kayma() == 0 { "Şimdi".into() } else { format!("{:02}", self.yerel_saat(u + i * 3600)) }, self.saat(u + i * 3600)?))).collect() }
+    pub fn sirada(&self, u: i64, n: usize) -> Vec<(String, Saatlik)> { (0..n as i64).filter_map(|i| Some((if i == 0 && gok::kayma() == 0 { "Şimdi".into() } else { format!("{:02}", self.yerel_saat(u + i * 3600)) }, if i == 0 { self.anlik(u)? } else { self.saat(u + i * 3600)? }))).collect() }
     /// Önündeki 12 saatin yağışı, tek cümle.
     pub fn yagis_sozu(&self, u: i64) -> String {
         let l: Vec<(i64, Saatlik)> = (0..12).filter_map(|i| Some((self.yerel_saat(u + i * 3600), if i == 0 { self.anlik(u)? } else { self.saat(u + i * 3600)? }))).collect();
@@ -261,7 +261,7 @@ pub mod sinama {
         let h = Hava::coz(ORNEK).unwrap();
         let u = h.an;
         assert_eq!((h.simdi.sicaklik, h.gunler[0].en_cok, h.gunler[0].en_az, h.gunler[0].yagis), (12.4, 14.2, 8.1, 80));
-        let l = h.sirada(u, 5); assert_eq!(l.iter().map(|x| (x.0.as_str(), x.1.sicaklik)).collect::<Vec<_>>(), [("Şimdi", 12.0), ("16", 11.0), ("17", 10.0)]);
+        let l = h.sirada(u, 5); assert_eq!(l.iter().map(|x| (x.0.as_str(), x.1.sicaklik)).collect::<Vec<_>>(), [("Şimdi", 12.4), ("16", 11.0), ("17", 10.0)]);
         let g = &h.gunler[1]; assert_eq!((h.gunler.len(), gunden(g.tarih), g.kod, g.en_az, g.en_cok, g.yagis), (2, (2026, 12, 20), 3, 4.5, 10.0, 0));
         assert_eq!((durum_adi(61), durum_adi(0)), ("Yağmurlu", "Açık"));
     }
@@ -310,6 +310,11 @@ pub mod sinama {
         // bozuk önbellek: konumu sayı olmayan (NaN gökte bitmeyen yenilemeye yol açardı), alanı eksik, ikili çöp
         for b in ["NaN;28;0;5;;x", "41;inf;0;5;;x", "91;28;0;5;;x", "41;28;0", "41;28;0;5;;x;fazla", ";;;;;", "\0\0\0"] { assert!(sakla_oku(&format!("{b}\n{ORNEK}")).is_none(), "{b}") }
         assert!(sakla_oku(&format!("41;28;1;5;;x\n{}", &ORNEK[..ORNEK.len() / 2])).is_none(), "yarım yazılmış dosya");
+    }
+    #[test] fn simdi_tek_deger() {
+        // büyük sıcaklık ölçümdür; yanındaki "Şimdi" sütunu saatlik tahmini gösterip onunla çelişmesin (6° / Şimdi 7°)
+        let mut h = Hava::coz(ORNEK).unwrap(); h.simdi.sicaklik += 0.9;
+        assert_eq!(h.sirada(h.an, 6).first().map(|x| x.1.sicaklik), h.anlik(h.an).map(|s| s.sicaklik)); assert_ne!(h.saat(h.an).map(|s| s.sicaklik), Some(h.simdi.sicaklik));
     }
     #[test] fn gece_yarisi() {
         // veri 19 Aralık 15:15'te alındı; gece yarısından sonra ilk gün 20 Aralık'tır, günler tükenince liste boşalır

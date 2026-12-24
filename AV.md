@@ -1,11 +1,7 @@
 # Av notları: masaüstü dilimi (av-masaustu)
-## Düzeltildi
-- veri.rs: önbellek yerel klasöre; açılışta okunan veri kartın ilk karesinde; ekran kapalıyken atlanan deneme; işçi çökmesi; düşman veri sınırları; gece yarısı "Bugün"
-- json.rs: sonsuz sayı, BOM; düşman girdi tablosu
-## Sırada
-- medya.rs: iş parçacığı arayüzde açılıyor; Durum/Yok sırası (iki atlama); RequestAsync 5 sn; checked_mul
-- duvar.rs: iş parçacığı arayüzde; öncelik; kabuga_sor havuzda; renk 8 bite yuvarlansın; renk geçişi sakin; WAIT_FAILED dönüp durma
-- mod.rs: tahmin gölgesinin sırası (sahiplik); ay / güneş rakamın önünde siluet → okunmuyor
-- ayar_pencere: prtsc::windowsun çizimde kayıt defteri; sehir.rs captive portal; çökme koruması
-- durulma sınamaları (her pencere, her durum); resimlere bak
+## Düzeltildi (ayrıntı: rust..HEAD iletileri)
+- veri.rs, json.rs, medya.rs, duvar.rs, saat.rs, sira.rs, sehir.rs; durulma sınamaları; "Şimdi" sütunu ölçümle aynı; tahmin alçak ekranda taşmaz
+## Bakılacak
+- duvar yerel() harf ortası dilim; ayarlar: varsayılana dön, görev çubuğu gerçek durum; konum yokken dürüst yazı; ikinci "göster"; parca zamanlayıcı birikmesi
+- resimler, özellik listesi, ölü kod
 - baskasinda: dosya/yan.rs ayar_pencere::ac kendi sürecinde; gok::bulutlu ton sıçraması (ölç)
