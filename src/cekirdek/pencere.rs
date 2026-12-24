@@ -381,7 +381,7 @@ impl Pencere {
         let bas = std::time::Instant::now();
         match self.ciz_dene() {
             Ok(()) => {}
-            Err(h) if h.code() == DXGI_ERROR_WAS_STILL_DRAWING => { i.kirli.set(true); kare_iste(); return }
+            Err(h) if h.code() == DXGI_ERROR_WAS_STILL_DRAWING => { i.kirli.set(true); i.son_sunum.set(dongu::zaman()); kare_iste(); return } // hemen değil, sıradaki karede
             Err(h) if kayip(h.code()) => return aygit_kaybi(h.code()),
             Err(h) => {
                 // bozuk bir görünüm aygıt kaybı değildir: bir kez yaz, aygıtı tut
