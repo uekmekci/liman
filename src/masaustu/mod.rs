@@ -32,7 +32,7 @@ pub fn kur() {
         saat: Pencere::ac(masa("Saat", true), Saat::default())?, tutamak: Pencere::ac(masa("Güneş", false), Tutamak::default())?, golge: Pencere::ac(masa("Gölge", true), Golge::default())?,
         kart: Pencere::ac(masa("Hava", false), Kart::default())?, tahmin: Pencere::ac(ac(Ayar::yeni(Tur::Panel, "14 günlük tahmin", 100.0, 100.0)), Tahmin::default())?, tahmin_golge: Pencere::ac(Ayar { gecirgen: true, ..ac(Ayar::yeni(Tur::Katman, "Gölge", 100.0, 100.0)) }, Golge { dx: 0.0, dy: 6.0, alfa: 0.36 })?, parca: Pencere::ac(ac(Ayar::yeni(Tur::Katman, "Çalan parça", 100.0, 100.0)), Parca::default())?,
     }) };
-    match p() { Ok(p) => { for x in [&p.saat, &p.tutamak, &p.golge, &p.kart] { sira::bagla(x) } P.with(|x| *x.borrow_mut() = Some(p)) } Err(h) => return ayar::kaydet_satir("hata.txt", &format!("masaüstü araçları açılamadı: {h}")) }
+    match p() { Ok(p) => { for x in [&p.saat, &p.tutamak, &p.golge, &p.kart] { sira::bagla(x) } sira::sahiplen(&p.tahmin, &p.tahmin_golge); P.with(|x| *x.borrow_mut() = Some(p)) } Err(h) => return ayar::kaydet_satir("hata.txt", &format!("masaüstü araçları açılamadı: {h}")) }
     yerlestir();
     ayarlar::dinle(|_| birazdan(yerlestir));
     duvar::izle(|d| { DUVAR.with(|x| *x.borrow_mut() = Some(d)); murekkep() });
@@ -193,6 +193,37 @@ pub mod sinama {
 
     #[test] fn gorunumler() {
         for (ad, saat, w, h) in [("sabah", 8.85, KOYU, ornek(2, 40, 7.4)), ("ogle", 13.0, AYDINLIK, ornek(1, 25, 12.6)), ("aksam", 17.2, KOYU, ornek(3, 80, 9.8)), ("gece", 22.0, GECE, ornek(0, 5, 6.1))] { resimle(kur_(saat, Some(h), w, |_| {}), ad) }
+    }
+    /// Günün her saati, dar ve geniş rakamlarla: güneş ve ay rakamların arkasından geçerken hiçbir rakam okunmaz olmamalı (gözle bakılır).
+    #[test] fn saat_gun_boyu() {
+        let (w, h) = (640, 290);
+        for (ad, stil) in [("ufuk", 0u8), ("kalin", 1), ("saniyeli", 3)] {
+            let mut m = sahne::Masa::yeni(4 * w, 6 * h, [Renk::h(0x2A2E5E), Renk::h(0x7A5573), Renk::h(0x7A5573)], Renk::h(0x7A5573));
+            for i in 0..24u32 {
+                // 11:11 dar, 20:00 geniş; ay ve güneş yolun her yerinde
+                let dk = [11.0, 0.0, 47.0, 28.0][i as usize % 4];
+                kur_(i as f64 + dk / 60.0 + 0.002, None, KOYU, |a| { a.saat_stil = stil; a.saat_boyut = 0; a.hava = false });
+                kosede(&pencereler().unwrap().saat, &mut m, (i % 4) as i32 * w as i32 + 2, (i / 4) as i32 * h as i32 + 4);
+            }
+            m.kaydet(Path::new(&format!("target/masaustu/gun-{ad}.png")));
+        }
+    }
+    /// Işık rakamın arkasındayken rakam mürekkebini yitirmez: aynı an, güneşi / ayı başka yerde olan bir konumla aynı sayıda mürekkep pikseli verir
+    /// (eskiden diskin önündeki parça koyu siluet oluyor, 22:00'de ikinci "2" kırık görünüyordu).
+    #[test] fn isik_rakami_bozmaz() {
+        for (saat, stil) in [(22.0, 0u8), (22.0, 1), (3.47, 0), (10.78, 0), (15.47, 3), (17.0, 3)] {
+            let murekkep = |boylam: f64| {
+                let _m = kur_(saat, None, KOYU, |a| { a.saat_stil = stil; a.saat_boyut = 0; a.hava = false });
+                gok::kur((41.0, boylam), 0.0); ayarlar::uygula();
+                let p = pencereler().unwrap(); for _ in 0..3 { p.saat.ciz_kare() }
+                let r = p.saat.goruntu().unwrap();
+                r.veri.chunks_exact(4).take((r.en * (r.boy * 2 / 3)) as usize).filter(|p| p.iter().all(|k| *k >= 250)).count()
+            };
+            let (burada, l) = (murekkep(29.0), [60.0, 90.0, 120.0, -30.0, -90.0].map(murekkep));
+            let en = *l.iter().max().unwrap();
+            assert!(en > 2000 && burada * 1000 >= en * 995, "saat {saat} biçim {stil}: {burada} / {en}");
+        }
+        gok::kur(gok::VARSAYILAN, 0.0);
     }
     #[test] fn sahneler() {
         // kartın bütün gökleri tek resimde: açık, parçalı, bulutlu, sis, çiseleme, yağmur, kar, fırtına x öğle, akşam, gece
