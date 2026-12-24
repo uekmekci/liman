@@ -90,6 +90,8 @@ pub struct BarGorunum {
     pub yon: Yon,
     /// 0 cam, 1 tam şeffaf, 2 buzlu cam (duvar kâğıdının bulanığı `buzlu`dan).
     pub kip: u8, pub saydam: f32, pub buzlu: Option<Resim>,
+    /// Barın arkasındaki duvar kâğıdının parlaklığı (0-1): açık kâğıtta gövde, yazı okunacak kadar koyulaşır.
+    pub zemin: f32,
     pub wifi: Simge, pub ses: Simge,
     /// Masaüstü saati örtülüyken barda saat gösterilir.
     pub saat: bool,
@@ -113,7 +115,7 @@ struct Yerlesim { o: f32, uzun: f32, /** içeriğin kendi uzunluğu */ ic: f32, 
 
 impl BarGorunum {
     pub fn yeni(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
-        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, dalga: 0.0, soruldu: -9.0, seviye: 0.0 }
+        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, zemin: 0.0, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, dalga: 0.0, soruldu: -9.0, seviye: 0.0 }
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
@@ -282,6 +284,11 @@ pub fn oge_ciz(c: &Ciz, k: Kutu, u: &Uyg, opak: f32) {
     else { c.dolgu(k, k.w * 0.27, t().secili.alfa(opak)); c.yazi(k, &match u.ad.chars().next().unwrap_or('?') { 'i' => "İ".to_string(), h => h.to_uppercase().to_string() }, yz(k.h * 0.5).kalin(600).orta().renk(t().yazi.alfa(opak))); }
 }
 
+/// Beyaz yazının (4,5:1) bu parlaklıktaki duvar kâğıdında okunması için gövdenin en az opaklığı; koyu kâğıtta 0.
+fn govde_tabani(zemin: f32, panel: Renk) -> f32 { let z = Renk { r: zemin, g: zemin, b: zemin, a: 1.0 }; (0..20).map(|i| i as f32 * 0.05).find(|a| Renk::BEYAZ.karsitlik(z.karis(panel, *a)) >= 4.5).unwrap_or(1.0) }
+/// Üstündeki beyaz sayı okunacak kadar koyu su: barın gövdesi ne kadar saydam olursa olsun.
+fn sivi(mut r: Renk) -> Renk { while Renk::BEYAZ.karsitlik(r) < 5.0 { r = r.karis(Renk::SIYAH, 0.05) } r.alfa(0.92) }
+
 /// Cam küre içinde su seviyesi: pil, bellek, işlemci.
 fn kure(c: &mut Ciz, m: Vector2, r: f32, g: &Gosterge, id: u64, son: &mut f32) {
     let h = g.yuzde as f32 / 100.0;
@@ -289,14 +296,15 @@ fn kure(c: &mut Ciz, m: Vector2, r: f32, g: &Gosterge, id: u64, son: &mut f32) {
     if fark > 0.0 && fark < 0.1 { c.gi.yay_kur(id, h) } // işlemci iki saniyede bir değişir: küçük oynama için canlandırma yok
     let v = c.yaylan(id, h, 200.0).clamp(0.0, 1.0);
     c.daire(m, r, Renk::BEYAZ.alfa(0.08));
+    let su_renk = sivi(g.renk);
     let ic = r - 1.5;
     if v > 0.02 {
         let y = ic * (1.0 - 2.0 * v);
         let x = (ic * ic - y * y).max(0.0).sqrt();
-        if v >= 0.985 { c.daire(m, ic, g.renk.alfa(0.70)) } else {
+        if v >= 0.985 { c.daire(m, ic, su_renk) } else {
             let a = (x * 0.14).min(1.6);
             let su = Yol::kur(|p| { p.git(m.x - x, m.y + y); p.egri(m.x - x * 0.45, m.y + y - a * 2.2, m.x + x * 0.35, m.y + y + a * 2.2, m.x + x, m.y + y); p.yay(ic, ic, 0.0, v > 0.5, true, m.x - x, m.y + y); p.kapat() });
-            c.yol_doldur(&su, g.renk.alfa(0.70));
+            c.yol_doldur(&su, su_renk);
         }
     }
     c.yazi(kutu(m.x - r, m.y - r, 2.0 * r, 2.0 * r), &g.yuzde.to_string(), yz(r * 0.80).baslik().kalin(600).orta());
@@ -376,10 +384,11 @@ impl Gorunum for BarGorunum {
         let tm = t();
         let acilma = acik.map_or(0.0, |a| a.2.min(1.0));
         let altinda = acik.is_some_and(|a| gunes_u > a.0 && gunes_u < a.1); // ışık panelin altında kaldıysa panelin üst kenarındadır
-        if self.kip != 1 && cek < 0.999 {
+        let taban = govde_tabani(self.zemin, tm.panel);
+        if (self.kip != 1 || taban > 0.0) && cek < 0.999 {
             c.golge(kut(0.0, 0.0, uz, tk), dr, 8.0, Renk::SIYAH.alfa(0.34));
             if let (2, Some(r)) = (self.kip, &self.buzlu) { c.resim_kapla(kut(0.0, 0.0, uz, tk), dr, r, 1.0) }
-            c.yol_doldur(&bicim, tm.panel.alfa(1.0 - self.saydam * (1.0 - acilma)));
+            c.yol_doldur(&bicim, tm.panel.alfa((if self.kip == 1 { 0.0 } else { 1.0 - self.saydam * (1.0 - acilma) }).max(taban)));
             if !altinda { c.yol_isik(&bicim, gn, if yon.dikey() { b(70.0) } else { b(210.0) }, if yon.dikey() { b(210.0) } else { b(70.0) }, &[(0.0, g.isik.alfa(0.12)), (0.4, g.isik.alfa(0.04)), (1.0, g.isik.alfa(0.0))]) }
         }
         if cek < 0.999 || self.cizgi {
@@ -645,6 +654,12 @@ pub mod sinama {
             sh.p.kapat(); sh.durul();
         }
         gok::ani_sabitle(None);
+    }
+    #[test] fn beyaz_okunur() {
+        // açık duvar kâğıdında şeffaf bar: yazılar ve simgeler kaybolmasın; koyu kâğıtta şeffaf bar gövdesiz kalsın
+        let p = gok::govde_rengi(Renk::BEYAZ);
+        for z in [0.0f32, 0.3, 0.46, 0.6, 0.8, 1.0] { let a = govde_tabani(z, p); let k = Renk::BEYAZ.karsitlik(Renk { r: z, g: z, b: z, a: 1.0 }.karis(p, a)); assert!(k >= 4.5 && a < 0.8, "{z} {a} {k}"); assert!(z > 0.46 || a == 0.0, "{z} {a}") }
+        for r in [0x5EE07A, 0x6FB6FF, 0xFFB454, 0xF2777A] { let s = sivi(Renk::h(r)); for z in [Renk::SIYAH, p] { let k = Renk::BEYAZ.karsitlik(s.ustune(z)); assert!(k >= 4.5, "{r:06X} {k}") } }
     }
     #[test] fn durulur() {
         // fare girip çıkınca bar kısa sürede durulur: durmadan çizilen bar zayıf bilgisayarı yorar, sıcak tutar

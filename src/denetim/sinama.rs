@@ -92,7 +92,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     let c = s.bul("Parlaklık, yüzde").unwrap(); s.tikla_yer(c.x + 2.0, c.my()); assert_eq!(istekler(), [Istek::Parlaklik(0.05)]);
     // parça: her adımda atlamaz, bırakınca bir kez
     s.tikla("Duraklat"); s.tikla("Sonraki parça"); s.tikla("Önceki parça"); assert_eq!(istekler(), [Istek::Medya(0), Istek::Medya(1), Istek::Medya(-1)]); assert!(s.var("Oynat"));
-    let c = s.bul("Parçanın neresi").unwrap();
+    let c = s.bul("Parçanın yeri").unwrap();
     s.surukle((c.x + 60.0, c.my()), (c.x + c.w * 0.5, c.my())); assert!(matches!(istekler()[..], [Istek::MedyaGit(v)] if (v - 120.0).abs() < 6.0));
     degistir(|d| d.medya.as_mut().unwrap().konum = 83.0); assert!((durum().medya.as_ref().unwrap().konum - 120.0).abs() < 6.0, "oynatıcının geç gelen eski yeri geri sıçratmaz");
     // güç modu menüsü
@@ -222,8 +222,11 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     s.tikla("Duvar kâğıdından"); assert_eq!(ayarlar::al().renk, None);
     let c = s.bul("Barın saydamlığı").unwrap(); s.tikla_yer(c.x + c.w * 0.5, c.my()); assert!(yakin(ayarlar::al().saydam, 0.45));
     s.tikla("Bar: Buzlu"); s.tikla("Gösterge: Bellek"); s.tikla("Saat: Kalın"); s.tikla("Saat boyu: Büyük"); let a = ayarlar::al(); assert_eq!((a.bar, a.gosterge, a.saat_stil, a.saat_boyut), (2, 1, 1, 2)); assert!(k.komutlar.take().is_empty());
+    // Ayarlar'da seçilen öbür saat biçimi burada adıyla ve seçili durur; oradan çıkınca kalkar
+    assert!(!s.adlar().iter().any(|a| a.contains("Halka"))); ayarlar::degistir(|a| a.saat_stil = 6); k.png("gorunum-halka"); assert!(s.var("Saat: Halka, seçili")); s.tikla("Saat: Ufuk"); assert_eq!(ayarlar::al().saat_stil, 0);
     s.tikla("Konum: Üst"); assert_eq!((ayarlar::al().konum, k.komutlar.take()), (1, vec![Komut::PanelKapat]));
 }
+#[test] fn sayfa_cizgisi_kosede_kisalir() { assert_eq!([kose_payi(0.0), kose_payi(panel::KOSE), kose_payi(300.0)], [panel::KOSE, 0.0, 0.0]); assert!((kose_payi(6.0) - 8.13).abs() < 0.05) }
 #[test] fn haller() {
     // masaüstü PC: Wi-Fi, Bluetooth, parlaklık, pil yok
     let az = Durum { ses: Ses { var: Some(true), duzey: 0.3, cikislar: vec![Cikis { id: "h".into(), ad: "Hoparlör".into(), aygit: "Realtek".into(), tur: CikisTuru::Hoparlor, secili: true }], ..Default::default() }, ag: Ag { radyo: Radyo::Yok, kablo: Kablo::Internet, ..Default::default() }, mavi: Mavi { radyo: Radyo::Yok, ..Default::default() }, ..Default::default() };

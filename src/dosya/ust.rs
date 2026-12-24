@@ -291,14 +291,15 @@ impl Gezgin {
         let mut a = k;
         a.w -= 10.0;
         let lid = liste_id(self.sagda);
-        // fareyle tıklanınca klavye listede kalır
-        let mut d = |c: &mut Ciz, s, ad: &str, secili| { let k = a.sag(34.0).ortala(32.0, 28.0); let e = c.simge_dugme_ayrinti(kimlik(("sd", ad)), k, s, ad, secili, true); if e.tik && !e.halka { c.gi.odakla(lid) } (e.tik, k) };
-        if d(c, simge::PANEL_SAG, "Önizleme bölmesi (Alt+P)", self.oniz_acik).0 { self.oniz_degis(&p) }
-        if d(c, simge::IKI_BOLME, "Çift bölme (F6)", self.cift).0 { self.cift_degis(&p) }
-        if d(c, simge::IZGARA, "Karo görünümü: küçük resimler (Ctrl+Shift+2)", self.karo).0 { self.karo_degis(&p) }
+        // sekme tuşu soldan sağa gezsin diye soldan çizilir; fareyle tıklanınca klavye listede kalır
+        let mut g = a.sag(5.0 * 34.0);
+        let mut d = |c: &mut Ciz, s, ad: &str, secili| { let k = g.sol(34.0).ortala(32.0, 28.0); let e = c.simge_dugme_ayrinti(kimlik(("sd", ad)), k, s, ad, secili, true); if e.tik && !e.halka { c.gi.odakla(lid) } (e.tik, k) };
+        if d(c, if self.gizli { simge::GOZ } else { simge::GOZ_KAPALI }, "Gizli dosyaları göster (Ctrl+H)", self.gizli).0 { self.gizli_degis(&p) }
         let (s, sk) = d(c, simge::SIRALA, "Sırala", false);
         if s { self.sirala_menusu().ac_altinda(&p, sk) }
-        if d(c, if self.gizli { simge::GOZ } else { simge::GOZ_KAPALI }, "Gizli dosyaları göster (Ctrl+H)", self.gizli).0 { self.gizli_degis(&p) }
+        if d(c, simge::IZGARA, "Karo görünümü: küçük resimler (Ctrl+Shift+2)", self.karo).0 { self.karo_degis(&p) }
+        if d(c, simge::IKI_BOLME, "Çift bölme (F6)", self.cift).0 { self.cift_degis(&p) }
+        if d(c, simge::PANEL_SAG, "Önizleme bölmesi (Alt+P)", self.oniz_acik).0 { self.oniz_degis(&p) }
         a.sag(12.0); a.sol(2.0);
         let yazi = yz(12.0).esit().renk(t.soluk);
         // süren iş

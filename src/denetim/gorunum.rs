@@ -159,7 +159,7 @@ impl DenetimIcerik {
         }
         let y = k.y + 66.0;
         if m.sure > 0.0 {
-            let s = self.cizgili(c, Ayarlanan::Medya, kutu(k.x, y - 12.0, k.w, 24.0), y, "Parçanın neresi", t.vurgu);
+            let s = self.cizgili(c, Ayarlanan::Medya, kutu(k.x, y - 12.0, k.w, 24.0), y, "Parçanın yeri", t.vurgu);
             let kn = durum().medya.as_ref().map_or(0.0, |m| m.simdi(c.zaman));
             let r = if s.tutuluyor { t.yazi } else { t.soluk };
             c.yazi(kutu(k.x, y + 5.0, 80.0, 16.0), &sure(kn), yz(12.0).esit().renk(r));
@@ -253,7 +253,7 @@ impl DenetimIcerik {
             let h = kutu(m - 22.0, k.y, 44.0, 44.0);
             let gece = *yol == "wbd:gece";
             let acik = gece && d.gece == Some(true);
-            let not = match *yol { "wbd:ekran" => "Ekran görüntüsü (PrtSc)", "wbd:tekrar" => "Son komutu tekrarla (Ctrl+Alt+R)", "wbd:ayar" => "Windows ayarları", _ => ad };
+            let not = match *yol { "wbd:ekran" => "Ekran görüntüsü (PrtScn)", "wbd:tekrar" => "Son komutu tekrarla (Ctrl+Alt+R)", "wbd:ayar" => "Windows ayarları", _ => ad };
             let e = c.bolge_ayrinti(kimlik(("kisayol", *yol)), h, Imlec::El, true, not, if gece { Rol::Anahtar } else { Rol::Dugme });
             if gece { c.isaretli(acik) }
             let q = c.gec(kimlik(("kisayol-g", *yol)), e.uzerinde);
@@ -388,6 +388,9 @@ pub fn yazi_dugme(c: &mut Ciz, k: Kutu, ad: &str, s: Option<Simge>, sonda: bool)
     e
 }
 
+/// Kenara `d` uzaklıktaki yatay çizgi, köşe yayının içinde kalmak için iki uçtan ne kadar kısalır.
+pub fn kose_payi(d: f32) -> f32 { let r = panel::KOSE; let q = (r - d).clamp(0.0, r); r - (r * r - q * q).sqrt() }
+
 impl Icerik for DenetimIcerik {
     const AD: &'static str = "Denetim merkezi";
     fn boyut(&self) -> (f32, f32) { (EN, self.boy) }
@@ -402,7 +405,9 @@ impl Icerik for DenetimIcerik {
         let (ana, alt) = if ustten { (kutu(k.x, y, k.w, k.alt_y() - y), kutu(k.x, k.y, k.w, y - k.y)) } else { (kutu(k.x, k.y, k.w, y - k.y), kutu(k.x, y, k.w, k.alt_y() - y)) };
         if s < 1.0 { c.icinde(ana, |c| self.ana(c, k)) }
         if s > 0.0 { let a = self.alt; c.icinde(alt, |c| sayfa::ciz(self, a, c, k)) }
-        if s > 0.0 && s < 1.0 { isikli_cizgi(c, &Yol::kur(|p| { p.git(k.x, y); p.cizgi(k.sag_x(), y) }), n(k.x + k.w * gok::simdi().yol, y), &gok::simdi()) }
+        // çizgi panelin yuvarlak köşesinden dışarı taşmasın
+        let ice = kose_payi((y - k.y).min(k.alt_y() - y));
+        if s > 0.0 && s < 1.0 { isikli_cizgi(c, &Yol::kur(|p| { p.git(k.x + ice, y); p.cizgi(k.sag_x() - ice, y) }), n(k.x + k.w * gok::simdi().yol, y), &gok::simdi()) }
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         match o {

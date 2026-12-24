@@ -103,7 +103,7 @@ impl Gorunum for Sayac {
         c.yazi(a.sol(olc(&self.sn.to_string(), rakam).0 + 16.0), &(kalan.ceil() as u32).to_string(), rakam);
         let kp = a.sag(28.0);
         c.yazi(kutu(a.x, k.y + 11.0, a.w, 22.0), "Ekran görüntüsüne hazırlan", yz(14.0).kalin(600).renk(t().yazi));
-        c.yazi(kutu(a.x, k.y + 33.0, a.w, 18.0), "PrtSc: hemen çek, Esc: vazgeç", yz(12.5).renk(t().soluk));
+        c.yazi(kutu(a.x, k.y + 33.0, a.w, 18.0), "PrtScn: hemen çek, Esc: vazgeç", yz(12.5).renk(t().soluk));
         if c.simge_dugme(kp.ortala(28.0, 28.0), simge::KAPAT, "Vazgeç").tik { let p = c.p.clone(); return self.bitir(&p, false) }
         // saniyede bir kare yeter
         c.sonra(((kalan - (kalan.ceil() - 1.0)) * 1000.0) as u32 + 5);

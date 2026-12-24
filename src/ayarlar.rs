@@ -40,6 +40,7 @@ impl Default for Ayarlar {
 }
 /// Hazır renkler (Ayarlar penceresinde); ilki "duvar kâğıdından" seçeneğidir ve listede yoktur.
 pub const RENKLER: [u32; 8] = [0x17181D, 0x2B2A33, 0x1B2B4A, 0x4A2F1A, 0x35214F, 0x1B3F2F, 0x4F2036, 0x3A3A3F];
+pub const RENK_ADI: [&str; 8] = ["Kömür", "Arduvaz", "Gece mavisi", "Kestane", "Mürdüm", "Çam", "Vişne", "Duman"];
 
 const DOSYA: &str = "ayarlar.txt";
 impl Ayarlar {
@@ -130,7 +131,7 @@ pub fn bosalt_esz() {
     for _ in 0..200 { if kilit(&YAZILAN).is_empty() { return } std::thread::sleep(std::time::Duration::from_millis(10)) }
 }
 /// Gövde rengi: kullanıcının seçtiği ya da duvar kâğıdından.
-pub fn govde(a: &Ayarlar) -> Renk { a.renk.unwrap_or_else(|| gok::govde_rengi(a.duvar)) }
+pub fn govde(a: &Ayarlar) -> Renk { a.renk.map(gok::okunur).unwrap_or_else(|| gok::govde_rengi(a.duvar)) }
 /// Temayı ayarlardan ve gökten kurar. Gök değiştikçe (gün ilerledikçe) yeniden çağrılır.
 pub fn uygula() { let a = al(); pencere::canli_kur(a.canli); tema::kur(gok::simdi().tema(govde(&a))) }
 
