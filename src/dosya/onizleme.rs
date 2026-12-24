@@ -10,7 +10,7 @@ const KENAR: u32 = 1400;
 #[derive(Default)]
 pub enum Icerik { #[default] Bos, Bekliyor, Simge(Option<Resim>), Resim(Resim), Metin(MetinGor), Medya(Oynatici) }
 #[derive(Default)]
-pub struct Onizleme { anahtar: Option<(String, i64, u64)>, bilet: u64, iptal: Iptal, pub icerik: Icerik, pub ad: String, pub satirlar: Vec<(&'static str, String)>, ek: Option<(&'static str, String)>, bas: f64, birakilan: Option<Arc<AtomicBool>>, /** süren işlerin dokunduğu yollar (boş: her yer) */ tutulan: Vec<String> }
+pub struct Onizleme { anahtar: Option<(String, i64, u64)>, bilet: u64, iptal: Iptal, pub icerik: Icerik, pub ad: String, pub satirlar: Vec<(&'static str, String)>, pub ek: Option<(&'static str, String)>, bas: f64, birakilan: Option<Arc<AtomicBool>>, /** süren işlerin dokunduğu yollar (boş: her yer) */ tutulan: Vec<String> }
 
 impl Onizleme {
     fn birak_medya(&mut self) { if let Icerik::Medya(m) = &self.icerik { self.birakilan = Some(m.kapandi.clone()); self.icerik = Icerik::Bos; self.anahtar = None } }
@@ -98,7 +98,7 @@ impl Gezgin {
         let (b, posta) = (self.oniz.bilet, p.posta::<Gezgin>());
         is_yolda(Path::new(&tam.clone()), move || {
             isci_hazirla();
-            let r = if resimli { resim::coz(Path::new(&tam), KENAR).ok().map(|(r, w, h)| (Icerik::Resim(r), Some(("Boyutlar", format!("{w} × {h} piksel"))))) } else { MetinGor::esz(Path::new(&tam)).map(|m| (Icerik::Metin(m), None)) };
+            let r = if resimli { resim::coz(Path::new(&tam), KENAR).ok().map(|(r, w, h)| (Icerik::Resim(r), Some(("Boyutlar", format!("{w} × {h} piksel"))))) } else { MetinGor::esz(Path::new(&tam)).filter(|_| s.boyut > 0).map(|m| (Icerik::Metin(m), None)) };
             posta.gonder(move |g, _| {
                 if g.oniz.bilet != b { return }
                 match r { Some((i, e)) => (g.oniz.icerik, g.oniz.ek) = (i, e), None => {

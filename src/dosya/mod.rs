@@ -73,7 +73,7 @@ impl Gezgin {
         match o {
             Uzerinde(x, y) => {
                 let b = if self.sorular.is_empty() { bul(self, x, y) } else { None };
-                let yol_ = b.as_ref().and_then(|(h, _)| match h { Hedef::Klasor(y) if y == yol::PC || y == yol::AG || yol::sunucu(y) => None, Hedef::Klasor(y) => Some(y.clone()), Hedef::Sekme(i) => Some(self.sekmeler[*i].hedef().to_string()).filter(|y| !yol::liste(y)), Hedef::Sik => Some("wbd:sik".into()) });
+                let yol_ = b.as_ref().and_then(|(h, _)| match h { Hedef::Klasor(y) if y == yol::PC || y == yol::AG || yol::sunucu(y) => None, Hedef::Klasor(y) => Some(y.clone()), Hedef::Sekme(i) => self.sekmeler.get(*i).map(|y| y.hedef().to_string()).filter(|y| !yol::liste(y)), Hedef::Sik => Some("wbd:sik".into()) });
                 // listenin kenarında beklerken kayar
                 if let Some(s) = [false, true].into_iter().find(|s| self.hedefler.iter().any(|(k, _, i)| *i == liste_id(*s) && k.icinde(x, y))) {
                     let k = self.hedefler.iter().find(|h| h.2 == liste_id(s)).unwrap().0;
@@ -82,7 +82,7 @@ impl Gezgin {
                 }
                 let id = b.as_ref().filter(|_| yol_.is_some() || matches!(b, Some((Hedef::Sekme(_), _)))).map(|b| b.1);
                 if self.ustunde.map(|u| u.0) != id { self.ustunde = id.map(|i| (i, dongu::zaman())); p.yenile() }
-                if let Some((Hedef::Sekme(i), id)) = b { if i != self.aktif {
+                if let Some((Hedef::Sekme(i), id)) = b { if i != self.aktif && i < self.sekmeler.len() {
                     let (posta, no) = (p.posta::<Gezgin>(), self.sekmeler[i].no);
                     sonra(700, move || posta.gonder(move |g, p| if g.ustunde.is_some_and(|u| u.0 == id && dongu::zaman() - u.1 > 0.65) { if let Some(i) = g.sekmeler.iter().position(|y| y.no == no) { g.sekme_sec(i, p) } }));
                 } }
@@ -94,7 +94,7 @@ impl Gezgin {
                 p.yenile();
                 match bul(self, x, y)?.0 {
                     Hedef::Sik => { let posta = p.posta::<Gezgin>(); is(move || for y in l { if yol::ftp(&y) || std::path::Path::new(&y).is_dir() { posta.gonder(move |g, p| g.sik_degis(y, true, p)) } }) }
-                    h => { let h = match h { Hedef::Sekme(i) => self.sekmeler[i].hedef().to_string(), Hedef::Klasor(y) => y, Hedef::Sik => unreachable!() }; if !yol::liste(&h) && !l.iter().any(|y| yol::icinde(&h, y) || yol::ayni(&yol::ust(y), &h)) { self.aktar(l, h, tasi, p) } }
+                    h => { let h = match h { Hedef::Sekme(i) => self.sekmeler.get(i)?.hedef().to_string(), Hedef::Klasor(y) => y, Hedef::Sik => unreachable!() }; if !yol::liste(&h) && !l.iter().any(|y| yol::icinde(&h, y) || yol::ayni(&yol::ust(y), &h)) { self.aktar(l, h, tasi, p) } }
                 }
                 None
             }

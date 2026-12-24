@@ -60,6 +60,8 @@ fn kayitlar(b: &[u8]) -> Option<Vec<(u32, String)>> {
         i += sonraki;
     }
 }
+/// Windows öğeyi 8.3 adıyla (`UZUNAD~1.TXT`) bildirmiş olabilir: artık yoksa hangi satır olduğu bilinemez.
+fn kisa(ad: &str) -> bool { ad.len() <= 12 && ad.find('~').is_some_and(|i| i > 0 && ad[i + 1..].starts_with(|c: char| c.is_ascii_digit())) && !ad.contains(|c: char| c.is_lowercase() || c == ' ') }
 /// Kayıtlar → (eski ad, ad): ardışık "eski ad" + "yeni ad" tek değişikliktir; aynı ad bir kez.
 fn topla(l: Vec<(u32, String)>) -> Vec<(Option<String>, String)> {
     let (mut s, mut gorulen, mut eski): (Vec<(Option<String>, String)>, HashSet<String>, Option<String>) = Default::default();
@@ -131,8 +133,9 @@ unsafe fn dongu(klasor: &str, gizli: bool, dur: HANDLE, hazir: HANDLE) {
             }
             if (kacti || !bekleyen.is_empty()) && Instant::now() >= ver_vakti {
                 let l = std::mem::take(&mut bekleyen);
+                kacti |= l.iter().any(|(e, a)| matches!(e, 2 | 4) && kisa(a));
                 if std::mem::take(&mut kacti) { ver(Haber::BastanOku) }
-                else { ver(Haber::Degisti(topla(l).into_iter().map(|(eski, ad)| Degisim { satir: tek_esz(klasor, &ad).filter(|s| gizli || s.oz & GIZLI == 0), eski, ad }).collect())) }
+                else { ver(Haber::Degisti(topla(l).into_iter().map(|(eski, ad)| { let s = tek_esz(klasor, &ad); Degisim { ad: s.as_ref().map_or(ad, |s| s.ad.clone()), satir: s.filter(|s| gizli || s.oz & GIZLI == 0), eski } }).collect())) }
             }
         }
         kapat();
@@ -157,6 +160,7 @@ mod sinama {
         assert_eq!(kayitlar(&b[..20]), None); assert_eq!(kayitlar(&[]), None); assert_eq!(kayitlar(&[9; 64]), None);
         assert_eq!(topla(vec![k(1, "a"), k(3, "a"), k(4, "a"), k(5, "b"), k(3, "a"), k(4, "c")]), [(None, "a".into()), (Some("a".into()), "b".into()), (None, "c".into())]);
     }
+    #[test] fn kisa_adlar() { assert_eq!(["UZUNAD~1.TXT", "~$RAPOR.DOC", "a~1.txt", "UZUN AD~1.T", "A.TXT"].map(kisa), [true, false, false, false, false]); }
     #[test] fn canli_izleme() {
         let d = klasor("izle");
         let l = Arc::new(Mutex::new(Vec::new()));

@@ -64,6 +64,7 @@ impl Gezgin {
         let kay = (bas(self.aktif) + enler[self.aktif] - a.w).max(0.0);
         let yer = |i: usize| kutu(a.x + bas(i) - kay, TEPE, enler[i], CIZGI - TEPE);
         // etkin sekmenin yeri: çizgi oraya kayar
+        if !c.gi.surukleniyor() { self.sekme_surukle = None } // sürüklenen sekme kapandıysa ya da fare elden alındıysa bırakma haberi gelmez
         let suruklenen = self.sekme_surukle;
         let hedef = yer(self.aktif);
         let dx = suruklenen.filter(|s| s.0 == self.aktif).map(|s| s.1);

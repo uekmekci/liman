@@ -36,7 +36,7 @@ pub struct Gezgin {
     /// Silinmekte olan yollar: ikinci Del aynı öğeleri yeniden silmeye kalkmasın.
     pub silinen: std::collections::HashSet<String>,
     /// "Durdur ve kapat" dendi: işler bitince kapanır.
-    pub kapaniyor: bool,
+    pub kapaniyor: bool, /** kapanma ya da vazgeçme sırası: eskiyen zamanlayıcı süreci bitirmesin */ pub cikis: u32,
     pub odak_istek: Vec<OdakIstek>,
     sayac: u64, olcu: (f32, f32), kayit: usize, sakla: Option<Durum>,
 }
@@ -44,7 +44,7 @@ pub struct Gezgin {
 impl Gezgin {
     /// `acilan`: dışarıdan verilen klasör; yoksa son oturum.
     pub fn olustur(d: Durum, sik: Vec<String>, acilan: Option<String>) -> Gezgin {
-        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, baslik: String::new(), silinen: Default::default(), kapaniyor: false, odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
+        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, baslik: String::new(), silinen: Default::default(), kapaniyor: false, cikis: 0, odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
         match acilan {
             Some(y) => { g.sekme_ekle(y); g.sakla = Some(d) }
             None => {
@@ -123,6 +123,9 @@ impl Gezgin {
     /// Dışarıdan (başka süreç, komut satırı) gelen yol.
     pub fn disaridan(&mut self, y: Option<String>, p: &Pencere) {
         if let Some(y) = y { self.sakla = None; self.sekme_ac(yol::coz(&y, &yerler::ev()), p) }
+        // kapanmak üzere gizlenmiş pencere geri gelir: komutu biz aldık, başka süreç açılmayacak
+        self.kapaniyor = false; self.cikis += 1;
+        if !sinamada() && !p.gorunur() { p.goster() }
         p.one_getir();
     }
 
@@ -476,20 +479,26 @@ impl Gezgin {
             const DUR: &str = "Durdur ve kapat";
             if self.kapaniyor || self.sorular.iter().any(|s| matches!(s, Soru::Onay { dugme, .. } if dugme == DUR)) { return }
             // işler durup yarım dosyalarını silene kadar süreç yaşar (en çok 5 sn): pencere hemen gizlenir
-            return self.sor(Soru::onay("İşlem sürüyor", &format!("{} Pencereyi kapatırsan yarıda kalır.", if suren == 1 { "Bir dosya işlemi henüz bitmedi.".into() } else { format!("{suren} dosya işlemi henüz bitmedi.") }), DUR, true, |g, p| {
+            let s = Soru::onay("İşlem sürüyor", &format!("{} Pencereyi kapatırsan yarıda kalır.", if suren == 1 { "Bir dosya işlemi henüz bitmedi.".into() } else { format!("{suren} dosya işlemi henüz bitmedi.") }), DUR, true, |g, p| {
                 for i in &g.isler { i.iptal.et() }
                 g.kapaniyor = true;
+                g.sorular.clear(); // yanıt bekleyen iş "vazgeç" sayar
+                g.cikis += 1; let n = g.cikis;
                 if !sinamada() { p.gizle() }
                 let posta = p.posta::<Gezgin>();
-                sonra(5000, move || posta.gonder(|g, p| { g.isler.clear(); g.kapanis(p) }));
-            }), p);
+                sonra(5000, move || posta.gonder(move |g, p| if g.cikis == n { g.isler.clear(); g.kapanis(p) }));
+            });
+            self.sorular.push_front(s); self.soru_odakla(p); return p.yenile() // açık bir sorunun arkasında görünmez kalmasın
         }
         self.oniz.birak("");
         if sinamada() { return p.kapat() }
         let m = self.kayit_yazisi(p);
         p.gizle();
-        is_sonra(move || ayar::yaz("dosya.txt", &m), |_| dongu::cik());
-        sonra(1500, dongu::cik); // yazma takılırsa süreç asılı kalmasın
+        self.cikis += 1;
+        let (n, posta) = (self.cikis, p.posta::<Gezgin>());
+        let cik = move || posta.gonder(move |g, _| if g.cikis == n { dongu::cik() });
+        is_sonra(move || ayar::yaz("dosya.txt", &m), move |_| cik());
+        sonra(1500, cik); // yazma takılırsa süreç asılı kalmasın
     }
     /// Oturum kapanıyor: beklemeye izin yok.
     pub fn hemen_yaz(&self, p: &Pencere) { if !sinamada() { ayar::yaz("dosya.txt", &self.kayit_yazisi(p)); } }

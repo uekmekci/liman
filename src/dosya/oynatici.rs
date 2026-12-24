@@ -35,7 +35,9 @@ impl Oynatici {
         let (g, a) = mpsc::channel();
         let o = Oynatici { k: g.clone(), durum: Default::default(), kapandi: Default::default() };
         let (d, y, bitti) = (o.durum.clone(), yol.to_string(), o.kapandi.clone());
-        let _ = std::thread::Builder::new().name("medya".into()).spawn(move || unsafe {
+        let (d2, bitti2) = (d.clone(), bitti.clone());
+        // iş parçacığı açmak yüklü bilgisayarda onlarca ms sürebiliyor: arayüzde değil, işçide açılır
+        is(move || if std::thread::Builder::new().name("medya".into()).spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let m = mf();
             let haber = || posta.gonder(|_, _| {});
@@ -43,7 +45,7 @@ impl Oynatici {
             if let Some(m) = m { let _ = (m.kapat)(); }
             bitti.store(true, Relaxed);
             CoUninitialize();
-        });
+        }).is_err() { kilit(&d2).hata = true; bitti2.store(true, Relaxed); posta.gonder(|_, _| {}) });
         o
     }
     pub fn oynat(&self, v: bool) { let _ = self.k.send(Komut::Oynat(v)); }
@@ -79,7 +81,7 @@ unsafe fn oynat(yol: &str, en_cok: u32, m: &Mf, g: mpsc::Sender<Komut>, a: mpsc:
         };
         let mut oynuyor = false;
         loop {
-            let k = if oynuyor { match a.recv_timeout(Duration::from_millis(33)) { Ok(k) => Some(k), Err(mpsc::RecvTimeoutError::Timeout) => None, Err(_) => return Ok(()) } } else { match a.recv() { Ok(k) => Some(k), Err(_) => return Ok(()) } };
+            let k = if oynuyor { match a.recv_timeout(Duration::from_millis(if tuval.is_some() { 33 } else { 250 })) { Ok(k) => Some(k), Err(mpsc::RecvTimeoutError::Timeout) => None, Err(_) => return Ok(()) } } else { match a.recv() { Ok(k) => Some(k), Err(_) => return Ok(()) } };
             match k {
                 Some(Komut::Kapat) => return Ok(()),
                 Some(Komut::Oynat(v)) => { if v { e.Play()? } else { e.Pause()? } oynuyor = v; }

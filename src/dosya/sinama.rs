@@ -438,6 +438,29 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     s.0.bekle(4000, || s.g(|g| g.isler.is_empty()));
 }
 /// "Durdur ve kapat": iş durup yarım dosyasını silene kadar süreç yaşar; hiç durmazsa 5 saniyede kapanır.
+/// Kapanırken gelen klasör isteği pencereyi geri getirir; kapanma sorusu, açık sorunun arkasında kalmaz.
+#[test] fn kapanirken_yeni_klasor() {
+    let (k, y) = uc_satir("kapanis3");
+    let s = ac(&[y], 1200.0, 700.0);
+    let b = Arc::new(std::sync::Mutex::new(None::<isler::Bildir>)); let b2 = b.clone();
+    s.p.ile::<Gezgin, _>(|g, p| { g.is_yap(p, true, move |h| { *kilit(&b2) = Some(h); depo::Iptal::default() }, |_, _, _| {}); g.sor(Soru::bilgi("Önceki", "soru"), p); g.kapanis(p) }); s.durul();
+    s.tikla("Durdur ve kapat"); s.dur(20); assert!(s.g(|g| g.kapaniyor && g.sorular.is_empty()));
+    s.p.ile::<Gezgin, _>(|g, p| g.disaridan(Some(yazi(&k.join("a klasör"))), p)); s.bekle();
+    let h = kilit(&b).take().unwrap(); h(isler::IsDurum::Bitti(depo::Sonuc::default())); s.dur(20); s.0.zaman_ileri(5100.0); s.dur(20);
+    assert!(s.p.acik(), "istenen klasör kapanan pencereye gitmez"); assert_eq!(s.g(|g| g.sekmeler.len()), 2);
+}
+#[test] fn bos_metin() {
+    let (k, y) = uc_satir("bosmetin"); std::fs::write(k.join("0.txt"), "").unwrap();
+    let s = ac(&[y], 1200.0, 700.0); s.tikla("0.txt");
+    assert!(s.0.bekle(5000, || s.g(|g| matches!(g.oniz.icerik, Icerik::Simge(_)) && g.oniz.ek.as_ref().is_some_and(|e| e.1 == "Dosya boş"))));
+}
+/// Sekme kapandıktan sonra, yeni kare çizilmeden gelen sürükleme eski yerlere göre çalışmaz.
+#[test] fn birakma_eski_kare() {
+    let (k, y) = uc_satir("birakeski");
+    let s = ac(&[y, yazi(&k.join("a klasör"))], 1200.0, 700.0);
+    let r = s.bul("Sekme: a klasör").unwrap();
+    for o in [isler::BirakOlay::Uzerinde(r.mx(), r.my()), isler::BirakOlay::Birakildi(vec![r"C:\x".into()], false, r.mx(), r.my())] { s.p.ile::<Gezgin, _>(|g, p| { while g.sekmeler.len() > 1 { g.sekmeler.pop(); g.aktif = 0 } assert!(g.birakma(o, p).is_none()) }).unwrap() }
+}
 #[test] fn kapanirken_is_beklenir() {
     for bitecek in [true, false] {
         let (_k, y) = uc_satir(if bitecek { "kapanis" } else { "kapanis2" });
