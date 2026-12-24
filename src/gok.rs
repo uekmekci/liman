@@ -127,6 +127,10 @@ pub fn yerel(u: i64) -> (u16, u16, u16, u16, u16, u16, u16) {
     (b.wYear, b.wMonth, b.wDay, b.wDayOfWeek, b.wHour, b.wMinute, b.wSecond)
 }
 pub fn saat_yaz(u: i64) -> String { let t = yerel(u); format!("{:02}:{:02}", t.4, t.5) }
+pub const GUNLER: [&str; 7] = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+pub const AYLAR: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+/// "Perşembe, 24 Aralık"
+pub fn tarih_yaz(u: i64) -> String { let t = yerel(u); format!("{}, {} {}", GUNLER[t.3 as usize % 7], t.2, AYLAR[(t.1 as usize).clamp(1, 12) - 1]) }
 /// "1 sa 12 dk", "8 dk"
 pub fn kalan(sn: i64) -> String { let d = (sn.max(0) + 30) / 60; if d >= 60 { format!("{} sa {} dk", d / 60, d % 60) } else { format!("{d} dk") } }
 /// "Gün batımına 2 sa 14 dk (17:39)"

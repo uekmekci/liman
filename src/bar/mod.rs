@@ -5,3 +5,4 @@ pub mod model;
 pub mod onizleme;
 pub mod panel;
 pub mod sekmeler;
+pub mod soru;

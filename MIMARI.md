@@ -12,6 +12,7 @@ Rust, yalnız Microsoft'un `windows` paketi. Hedef: zayıf PC'de bile (2 çekird
 | `--medya` | çalan parça | Windows.Media.MediaControl.dll bazı sürümlerde süreci düşürüyor |
 | `--bekci <pid>` | bekçi | kabuk düşerse görev çubuğunu geri getirir, yeniden başlatır |
 | `--geri` | tek seferlik | görev çubuğunu geri getirir |
+| `--tani` | tek seferlik | bu bilgisayarda akıcılığı ölçer, `tani.txt` yazar |
 
 ## 2. Değişmez kurallar
 
@@ -25,6 +26,12 @@ Rust, yalnız Microsoft'un `windows` paketi. Hedef: zayıf PC'de bile (2 çekird
 8. Kaynaklar sahibiyle ölür (RAII): kanca, tutamaç, abonelik.
 9. Parola, yol, pencere başlığı, ağ adı gibi kişisel bilgi kayda ve ağa yazılmaz.
 10. Yeni bağımlılık eklenmez.
+11. Tercihler exe'nin yanında (`ayar::oku / yaz`); makineye özel durum, önbellek ve kayıt `ayar::yerel_*` ile kullanıcının yerel klasöründe. Okunamayan dosya "yok" sayılmaz, üzerine yazılmaz (`ayar::Okuma`).
+12. DLL yalnız System32'den yüklenir (konak hariç). Gecikmeli kitaplık kullanmadan önce `kitaplik_var("mf.dll")`; 1809'dan yeni her işlev `GetProcAddress` ile alınır: doğrudan çağrı programı eski Windows'ta hiç açtırmaz.
+13. Pano yalnız `pano::calistir` içinde açılır. Resim yalnız `resim::coz` ile (Microsoft'un kendi çözücüleri, 64 MP sınırı); başka biçimler konaktan küçük resim olarak gelir. Çizim aygıtı WinRT'ye ya da Media Foundation'a verilmez.
+14. Kimlik karşılaştırması (yol, dosya adı, uzantı) `CompareStringOrdinal`; arama katlaması (ı/i, ş/s) yalnız aramada.
+15. Başka programın penceresinden bir tıkla bir istek: kapat bir kez, öne getir bir kez; yanıt gelmezse kullanıcı yeniden tıklar.
+16. Kötü durumda güvenli olan: görev çubuğu görünür kalır, dosya silinmez, bilgi kaybolmaz.
 
 ## 3. Çekirdek (`src/cekirdek`) – anlık kipli küçük araç takımı
 
@@ -77,6 +84,7 @@ is(move || { let n = yavas_is(); posta.gonder(move |v, _p| v.n = n) });   // ark
 ## 5. Sınama
 
 - `cargo test --profile hizli <modül>`. Arayüz sınamaları **ekrana pencere açmaz**: `sinama_baslat(); let s = Sahne::yeni(görünüm, en, boy); s.tikla("Ad"); s.yaz("…"); s.t(VK_RETURN); s.kaydet(Path::new("target/x.png"), None)`. Menü: `sahne_bul::<menu::MenuGorunum>()`. Panel içeriği: `bar::panel::sinama` örneğine bak; `sahne::Masa` birden çok pencereyi sahte masaüstünde birleştirir.
+- `WinBarDesktop.exe --tani` gerçek pencere döngüsünü ekrana bir şey açmadan zorlar: fare fırtınası, yük altında tıklama, birlikte oynayan pencereler, aygıt kaybı, boşta çizim. Zayıf PC taklidi: süreci iki çekirdeğe sabitle.
 - Her modülün görüntüsü üretilir ve **gözle incelenir** (gündüz / akşam / gece, dar / geniş, boş / dolu / hata durumu).
 - Sınama sistemin durumunu değiştirmez: ses, parlaklık, ağ, kayıt defteri, görev, görev çubuğu, pano, kullanıcının dosyaları ve programları. Dosya sınaması `target/sinama/…` içinde. Kişisel bilgi yazdırılmaz (yalnız sayı).
 

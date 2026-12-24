@@ -36,7 +36,7 @@ pub enum Eylem {
     Sabitler(String),
     /// İmleç açık bir uygulamada durdu / ayrıldı.
     Onizle(usize, f32), OnizleBirak,
-    GorevCubugu, Acilis, KlasorAdi(String),
+    GorevCubugu, Acilis, KlasorAdi(String), MasaustuGoster, BildirimMerkezi,
     /// Gizliyken kenara dokunuldu / bar üstünden çıkıldı.
     Belir, Cekil,
     /// İmleç göstergede: en çok tüketenler sorulsun.
@@ -187,7 +187,8 @@ impl BarGorunum {
         m
     }
     fn bar_menusu(&self) -> Menu<BarGorunum> {
-        Menu::yeni().oge("Ayarlar…", simge::AYAR, "", |v: &mut BarGorunum, p| v.yap(Eylem::Ayarlar, p)).ayrac()
+        Menu::yeni().oge("Masaüstünü göster", simge::MASAUSTU, "Win+D", |v: &mut BarGorunum, p| v.yap(Eylem::MasaustuGoster, p)).oge("Bildirim merkezi", simge::ZIL, "", |v, p| v.yap(Eylem::BildirimMerkezi, p)).ayrac()
+            .oge("Ayarlar…", simge::AYAR, "", |v, p| v.yap(Eylem::Ayarlar, p))
             .oge(if self.cubuk_gizli { "Windows görev çubuğunu göster" } else { "Windows görev çubuğunu gizle" }, simge::PENCERE, "", |v, p| v.yap(Eylem::GorevCubugu, p))
             .oge("Windows ile başlat", self.acilis, "", |v, p| v.yap(Eylem::Acilis, p)).ayrac()
             .oge("Çıkış", simge::CIKIS, "", |v, p| v.yap(Eylem::Cik, p))
@@ -481,6 +482,8 @@ impl Gorunum for BarGorunum {
         }
         if self.saat {
             let k = kut(y.saat, 0.0, y.denetim - y.saat, tk);
+            let e = c.bolge_ayrinti(kimlik("saat"), k, Imlec::Ok, false, "Saat", Rol::Bilgi);
+            c.ipucu(&e, &gok::tarih_yaz(gok::unix()));
             c.yazi(k, &gok::saat_yaz(gok::unix()), yz(b(if yon.dikey() { 13.0 } else { 16.0 })).baslik().kalin(500).esit().orta());
             c.sonra(1000 * (60 - gok::unix().rem_euclid(60)) as u32 + 50);
         }
