@@ -96,7 +96,8 @@ fn one_getir(o: &mut impl Os, h: isize) {
 fn kucult(o: &mut impl Os, h: isize) {
     if !o.kucultulur(h) || !o.etkin(h) || o.kucuk(h) { return }
     if !o.takili(h) { o.kucult_iste(h) }
-    if !o.kucuk(h) { o.kucult_beklemeden(h) } // kendi çerçevesini çizen bazı pencereler komutu duymaz
+    // kendi çerçevesini çizen bazı pencereler komutu duymaz; bildirim alanına inen ise kendini gizlemiştir, geri çıkarılmaz
+    if o.gecerli(h, 0) && !o.kucuk(h) { o.kucult_beklemeden(h) }
 }
 fn kapat(o: &mut impl Os, h: isize) {
     // "Kaydedilsin mi?" açıkken ikinci kez kapatma isteme: soruyu öne getir
@@ -223,7 +224,7 @@ mod sinama {
     use std::cell::RefCell;
     /// Sahte pencere: `acilma` ms sonra geri açılır, `one_ms` sonra öne gelir.
     #[derive(Default)]
-    struct Sahte { mesgul: bool, aciliyor: bool, kucuk: bool, kapli: bool, pasif: bool, takili: bool, yetki_yok: bool, acilma: Option<u32>, an: u32, acilis: Option<u32>, onde: bool, one_direnir: bool, kutu: bool, yeni_an: Option<u32>, baslat: bool, dis: bool, kapanmaz: bool, kapandi: bool, girdi: u32, l: RefCell<Vec<&'static str>> }
+    struct Sahte { mesgul: bool, aciliyor: bool, kucuk: bool, kapli: bool, pasif: bool, takili: bool, yetki_yok: bool, acilma: Option<u32>, an: u32, acilis: Option<u32>, onde: bool, one_direnir: bool, kutu: bool, yeni_an: Option<u32>, baslat: bool, dis: bool, kapanmaz: bool, kapandi: bool, tepsiye: bool, girdi: u32, l: RefCell<Vec<&'static str>> }
     impl Sahte { fn y(&self, s: &'static str) { self.l.borrow_mut().push(s) } fn acacak(&mut self) { self.acilis = self.acilma.map(|m| self.an + m) } fn log(&self) -> Vec<&'static str> { self.l.borrow().clone() } }
     impl Os for Sahte {
         fn gecerli(&self, h: isize, pid: u32) -> bool { !self.kapandi && h == 1 && (pid == 0 || pid == 7) }
@@ -243,7 +244,7 @@ mod sinama {
         fn disarida(&self, _: isize) -> bool { self.dis }
         fn iceri_al(&mut self, _: isize) { self.y("iceri") }
         fn kucultulur(&self, _: isize) -> bool { !self.yetki_yok }
-        fn kucult_iste(&mut self, _: isize) { self.y("kucult"); self.kucuk = !self.one_direnir }
+        fn kucult_iste(&mut self, _: isize) { self.y("kucult"); self.kucuk = !self.one_direnir; self.kapandi = self.tepsiye }
         fn kucult_beklemeden(&mut self, _: isize) { self.y("kucult?") }
         fn kapat_iste(&mut self, _: isize) { self.y("kapat"); self.kapandi = !self.kapanmaz }
         fn kapat_kesin(&mut self, _: isize) { self.y("kapat!") }
@@ -283,6 +284,7 @@ mod sinama {
     #[test] fn kucultme_kapatma() {
         assert_eq!(dene(Ne::Kucult, Sahte::default()).0, ["kucult"]);
         assert_eq!(dene(Ne::Kucult, Sahte { one_direnir: true, ..Default::default() }).0, ["kucult", "kucult?"]);
+        assert_eq!(dene(Ne::Kucult, Sahte { one_direnir: true, tepsiye: true, ..Default::default() }).0, ["kucult"], "bildirim alanına inen pencere geri çıkarılmaz");
         assert_eq!(dene(Ne::Kucult, Sahte { takili: true, ..Default::default() }).0, ["kucult?"]);
         for s in [Sahte { pasif: true, ..Default::default() }, Sahte { yetki_yok: true, ..Default::default() }, Sahte { kucuk: true, ..Default::default() }] { assert!(dene(Ne::Kucult, s).0.is_empty()) }
         assert_eq!(dene(Ne::Kapat, Sahte::default()).0, ["kapat"]);
