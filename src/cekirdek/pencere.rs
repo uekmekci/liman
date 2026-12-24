@@ -540,10 +540,10 @@ impl Pencere {
                 if self.gorunum_olay(&o) { self.yenile(); return }
                 let v = VIRTUAL_KEY(*tus);
                 if v == VK_TAB && !*ctrl && !*alt { if let Ok(mut g) = i.girdi.try_borrow_mut() { g.odak_ilerle(*shift) } super::erisim::odak_degisti(self); self.yenile() }
-                else if (v == VK_RETURN || v == VK_SPACE) && !*tekrar && !*ctrl && !*alt && i.girdi.try_borrow_mut().is_ok_and(|mut g| g.klavyeyle && g.odak_tikla()) { self.ciz_kare(); self.yenile() }
+                else if (v == VK_RETURN || v == VK_SPACE) && !*tekrar && !*ctrl && !*alt && i.girdi.try_borrow_mut().is_ok_and(|mut g| g.klavyeyle && g.odak_tikla()) { self.ciz_kare(); super::erisim::deger_degisti(self); self.yenile() }
                 // Menü tuşu / Shift+F10: odaktaki öğenin sağ tık menüsü, öğenin yanında
                 else if (v == VK_APPS || v == VK_F10 && *shift) && !*tekrar && !*ctrl && !*alt { if let Some(k) = i.girdi.try_borrow_mut().ok().and_then(|mut g| g.odak_sag()) { super::menu::KLAVYE.set(Some((i.h, k))); self.ciz_kare(); super::menu::KLAVYE.set(None); self.yenile() } }
-                else if !*ctrl && !*alt { if let Some(a) = match v { VK_LEFT | VK_DOWN => Some(-0.05), VK_RIGHT | VK_UP => Some(0.05), VK_HOME => Some(-1.0), VK_END => Some(1.0), _ => None } { if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.odak_adim(a)) { self.ciz_kare(); self.yenile() } } }
+                else if !*ctrl && !*alt { if let Some(a) = match v { VK_LEFT | VK_DOWN => Some(-0.05), VK_RIGHT | VK_UP => Some(0.05), VK_HOME => Some(-1.0), VK_END => Some(1.0), _ => None } { if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.odak_adim(a)) { self.ciz_kare(); super::erisim::deger_degisti(self); self.yenile() } } }
             }
             Olay::Yazi(k) => {
                 if i.girdi.try_borrow_mut().is_ok_and(|mut g| g.metne_yazi(*k)) { self.ciz_kare(); self.yenile(); return }

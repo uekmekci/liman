@@ -11,7 +11,7 @@ pub enum Imlec { Ok, El, Yazi, YatayBoyut, DikeyBoyut, /** ↖↘ */ CaprazBoyut
 pub enum Rol { Dugme, Anahtar, Kaydirici, Metin, Liste, Sekme, Menu, Bilgi }
 
 #[derive(Clone, Debug)]
-pub struct Bolge { pub kimlik: u64, pub kutu: Kutu, pub imlec: Imlec, pub odaklanir: bool, pub ad: String, pub rol: Rol }
+pub struct Bolge { pub kimlik: u64, pub kutu: Kutu, pub imlec: Imlec, pub odaklanir: bool, pub ad: String, pub rol: Rol, /** ekran okuyucu için değer (0-100): anahtar açık mı, kaydırıcı nerede, sekme seçili mi */ pub durum: Option<u8> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dugme { Sol, Sag, Orta, Geri, Ileri }
@@ -116,6 +116,9 @@ impl Girdi {
             yer: bas,
         }
     }
+
+    /// Az önce kaydedilen bölgenin ekran okuyucuya söylenecek değeri (0-1).
+    pub(super) fn durum(&mut self, v: f32) { if let Some(b) = self.bolgeler.last_mut() { b.durum = Some((v * 100.0).round() as u8) } }
 
     // ---------- olaylar (pencere çağırır); true: yeniden çizim gerek
     pub(super) fn fare_geldi(&mut self, x: f32, y: f32) -> bool {
@@ -228,7 +231,7 @@ impl Girdi {
 #[cfg(test)]
 mod sinama {
     use super::*;
-    fn b(k: u64, x: f32) -> Bolge { Bolge { kimlik: k, kutu: kutu(x, 0.0, 10.0, 10.0), imlec: Imlec::El, odaklanir: true, ad: String::new(), rol: Rol::Dugme } }
+    fn b(k: u64, x: f32) -> Bolge { Bolge { kimlik: k, kutu: kutu(x, 0.0, 10.0, 10.0), imlec: Imlec::El, odaklanir: true, ad: String::new(), rol: Rol::Dugme, durum: None } }
     #[test] fn tiklama_ve_surukleme() {
         let mut g = Girdi::default();
         g.basla();

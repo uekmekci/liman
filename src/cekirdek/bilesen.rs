@@ -47,6 +47,7 @@ impl Ciz<'_> {
         let id = kimlik(("a", ad));
         let e = self.bolge_ayrinti(id, k, Imlec::El, true, ad, Rol::Anahtar);
         if e.tik { *acik = !*acik }
+        self.gi.durum(*acik as u8 as f32);
         let g = self.gec(kimlik((id, "g")), *acik);
         let y = k.ortala(40.0, 22.0);
         self.dolgu(y, 11.0, t.secili.karis(t.vurgu, g));
@@ -65,6 +66,7 @@ impl Ciz<'_> {
         if e.basti || e.basili || e.surukle.is_some() { if let Some(f) = self.fare() { *deger = ((f.x - k.x - 8.0) / (k.w - 16.0).max(1.0)).clamp(0.0, 1.0) } }
         let adim = self.gi.adim_al(id);
         if adim != 0.0 { *deger = (*deger + adim).clamp(0.0, 1.0) }
+        self.gi.durum(*deger);
         let g = self.gec(kimlik((id, "g")), e.uzerinde || e.surukle.is_some());
         let v = self.yaylan(kimlik((id, "v")), *deger, 900.0).clamp(0.0, 1.0);
         let ray = kutu(k.x, k.my() - 3.0, k.w, 6.0);
@@ -88,6 +90,7 @@ impl Ciz<'_> {
             let s = ic.sutun(i, l.len(), 2.0);
             let e = self.bolge_ayrinti(kimlik(("s", ad, i)), s, Imlec::El, true, m, Rol::Sekme);
             if e.tik && *secili != i { *secili = i; d = true }
+            self.gi.durum((*secili == i) as u8 as f32);
             self.yazi(s, m, yz(12.5).kalin(if *secili == i { 600 } else { 400 }).orta().renk(if *secili == i || e.uzerinde { t.yazi } else { t.soluk }));
             halka(self, &e, 7.5);
         }

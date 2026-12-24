@@ -9,7 +9,7 @@ use windows::{
 struct Oge { kimlik: u64, kutu: Kutu, ad: String, rol: Rol, odaklanir: bool }
 fn ogeler(h: isize) -> Vec<Oge> {
     let Some(p) = bul(h) else { return vec![] };
-    p.girdi(|g| { let mut l: Vec<Oge> = Vec::new(); for b in &g.bolgeler { if !b.ad.is_empty() && !b.kutu.bos() && !l.iter().any(|o| o.kimlik == b.kimlik) { l.push(Oge { kimlik: b.kimlik, kutu: b.kutu, ad: b.ad.clone(), rol: b.rol, odaklanir: b.odaklanir }) } } l }).unwrap_or_default()
+    p.girdi(|g| { let (mut l, mut var): (Vec<Oge>, _) = (Vec::new(), std::collections::HashSet::new()); for b in &g.bolgeler { if !b.ad.is_empty() && !b.kutu.bos() && var.insert(b.kimlik) { l.push(Oge { kimlik: b.kimlik, kutu: b.kutu, ad: match (b.durum, b.rol) { (None, _) | (Some(0), Rol::Sekme) => b.ad.clone(), (Some(_), Rol::Sekme) => format!("{}, seçili", b.ad), (Some(v), Rol::Kaydirici) => format!("{}, %{v}", b.ad), (Some(v), _) => format!("{}, {}", b.ad, if v > 0 { "açık" } else { "kapalı" }) }, rol: b.rol, odaklanir: b.odaklanir }) } } l }).unwrap_or_default()
 }
 fn yok<T>() -> Result<T> { Err(Error::empty()) } // boş işaretçi, S_OK
 fn gitti<T>() -> Result<T> { Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into()) }
@@ -82,25 +82,32 @@ impl IInvokeProvider_Impl for Dugum_Impl { fn Invoke(&self) -> Result<()> { let 
 pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) } }
 /// Klavye odağı değişti: ekran okuyucu yeni öğeyi okusun.
 pub(super) fn odak_degisti(p: &Pencere) { if !super::sinamada() && unsafe { UiaClientsAreListening() }.as_bool() { if let Some(k) = p.girdi(|g| g.odak()).filter(|k| *k != 0) { unsafe { let _ = UiaRaiseAutomationEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), UIA_AutomationFocusChangedEventId); } } } }
+/// Odaktaki öğe klavyeyle değişti (anahtar, kaydırıcı, seçenek): yeni değeri adında, ekran okuyucu yeniden okusun.
+pub(super) fn deger_degisti(p: &Pencere) {
+    if super::sinamada() || !unsafe { UiaClientsAreListening() }.as_bool() { return }
+    let k = p.girdi(|g| g.odak()).unwrap_or(0);
+    if let Some(o) = ogeler(p.no()).into_iter().find(|o| o.kimlik == k) { unsafe { let _ = UiaRaiseAutomationPropertyChangedEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), UIA_NamePropertyId, &VARIANT::default(), &VARIANT::from(o.ad.as_str())); } }
+}
 /// Pencere yok edilmeden: UIA'nın tuttuğu başvurular bırakılır.
 pub(super) fn birak(h: HWND) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
 
 #[cfg(test)]
 mod sinama {
     use super::*;
-    use crate::cekirdek::{Ciz, Gorunum, sahne::Sahne, sinama_baslat};
+    use crate::cekirdek::{Ciz, Gorunum, yz, sahne::Sahne, sinama_baslat};
     struct S(u32);
-    impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let mut a = c.alan.ic(8.0); if c.dugme(a.ust(30.0), None, "Kaydet", true).tik { self.0 += 1 } let mut b = true; c.anahtar(a.ust(30.0), "Wi-Fi", &mut b); } }
+    impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let mut a = c.alan.ic(8.0); if c.dugme(a.ust(30.0), None, "Kaydet", true).tik { self.0 += 1 } let mut b = true; c.anahtar(a.ust(30.0), "Wi-Fi", &mut b); c.kaydirici(a.ust(20.0), "Ses", &mut 0.4); c.secim(a.ust(20.0), "Yer", &["Alt", "Üst"], &mut 1); c.metin_kutusu_ayrinti(9, a.ust(20.0), &mut "gizli şifre".to_string(), "Parola", yz(13.0), true); } }
     #[test] fn agac() {
         sinama_baslat();
-        let s = Sahne::yeni(S(0), 200.0, 100.0);
+        let s = Sahne::yeni(S(0), 200.0, 160.0);
         let k = IRawElementProviderFragment::from(Kok { h: s.p.no() });
         unsafe {
             let a = k.Navigate(NavigateDirection_FirstChild).unwrap();
             let ad = |x: &IRawElementProviderFragment| x.cast::<IRawElementProviderSimple>().unwrap().GetPropertyValue(UIA_NamePropertyId).unwrap().to_string();
             assert_eq!(ad(&a), "Kaydet");
-            let b = a.Navigate(NavigateDirection_NextSibling).unwrap(); assert_eq!(ad(&b), "Wi-Fi");
-            assert!(b.Navigate(NavigateDirection_NextSibling).is_err());
+            let b = a.Navigate(NavigateDirection_NextSibling).unwrap(); assert_eq!(ad(&b), "Wi-Fi, açık");
+            let (mut l, mut x) = (vec![], b); while let Ok(y) = x.Navigate(NavigateDirection_NextSibling) { l.push(ad(&y)); x = y }
+            assert_eq!(l, ["Ses, %40", "Alt", "Üst, seçili", "Parola"], "durum okunur, parola okunmaz");
             a.cast::<IRawElementProviderSimple>().unwrap().GetPatternProvider(UIA_InvokePatternId).unwrap().cast::<IInvokeProvider>().unwrap().Invoke().unwrap();
         }
         s.durul();

@@ -365,7 +365,7 @@ impl<'a> Ciz<'a> {
     pub fn bolge_ayrinti(&mut self, id: u64, k: Kutu, imlec: Imlec, odaklanir: bool, ad: &str, rol: Rol) -> Etki {
         let g = self.disari(k).kesisim(self.kirpma.last().unwrap_or(&self.alan));
         let d = self.donusum;
-        self.gi.kaydet(Bolge { kimlik: id, kutu: g, imlec, odaklanir, ad: ad.to_string(), rol }, |x, y| ((x - d.m31) / d.m11, (y - d.m32) / d.m22))
+        self.gi.kaydet(Bolge { kimlik: id, kutu: g, imlec, odaklanir, ad: ad.to_string(), rol, durum: None }, |x, y| ((x - d.m31) / d.m11, (y - d.m32) / d.m22))
     }
     /// Fare konumu (yerel koordinat); pencere dışındaysa yok.
     pub fn fare(&self) -> Option<Vector2> { let d = &self.donusum; self.gi.fare.map(|(x, y)| n((x - d.m31) / d.m11, (y - d.m32) / d.m22)) }
