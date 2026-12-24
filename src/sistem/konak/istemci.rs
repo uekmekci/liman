@@ -20,7 +20,7 @@ pub(super) enum Ileti {
     Coz(String, Geri<Cozum>), Izle(Dinleyen), Tazele,
     Menu(Vec<String>, bool, bool, Geri<(u64, Vec<MenuOge>)>), Calistir(u64, u32),
     Hazir(u32), Yanit(u32, u32, Yanit), Koptu(u32),
-    #[cfg(test)] Kapat(Sender<()>), #[cfg(test)] BellekSuresi(Duration),
+    #[cfg(test)] Kapat(Sender<()>), #[cfg(test)] BellekSuresi(Duration), #[cfg(test)] Bosta,
 }
 pub(super) static BELLEK: LazyLock<Mutex<Bellek<Anahtar>>> = LazyLock::new(|| Mutex::new(Bellek::yeni(32 << 20)));
 pub(super) static PAKET: LazyLock<Paket> = LazyLock::new(|| Paket::yeni(klasor().join("simge.pak")));
@@ -211,11 +211,11 @@ impl Bekci {
             }
         }
         if self.simge.as_ref().is_some_and(|s| !s.hazir && s.dogum + SELAM_SURESI <= t) { self.surec_bitti(self.simge.as_ref().map_or(0, |s| s.no), true) }
-        // boşta: belleği geri ver, izlenecek bir şey yoksa kapan; çok iş görmüş yardımcı (eklentiler sızdırır) yenilenir
+        // boşta: izlenecek bir şey yoksa kapan; iş görmüş yardımcı (yüklenen eklentiler onlarca MB tutar, sızdırır) tazelenir, taze olan belleğini geri verir
         let bos = self.yolda.values().all(|y| matches!(y.ne, Ne::Menu(..)));
         if bos && let Some(s) = &self.simge && s.hazir && self.bosta_siniri(s) <= t {
-            let (izle, eski, dinlendi) = (!self.dinleyen.is_empty(), s.adet > 3000, s.dinlendi);
-            if eski || dinlendi && !izle { self.simge = None; if izle { self.simge_ac() } }
+            let (izle, eski, dinlendi) = (!self.dinleyen.is_empty(), s.adet > 0, s.dinlendi);
+            if eski && izle || dinlendi && !izle { self.simge = None; if izle { self.simge_ac() } }
             else if !dinlendi && let Some(s) = &mut self.simge { let _ = s.yaz.send(cerceve(0, &Istek::Dinlen())); s.dinlendi = true }
         }
         let mesgul: Vec<u32> = self.yolda.values().map(|y| y.surec).collect();
@@ -246,8 +246,8 @@ impl Bekci {
                 let l = kurulular();
                 if !l.is_empty() { duyur(std::slice::from_ref(&f), &l) }
                 self.dinleyen.push(f);
-                // eldeki liste gösterildi: açılışın kalabalığı geçince tazele
-                if self.dinleyen.len() == 1 { self.tara = Some(Instant::now() + if l.is_empty() { Duration::ZERO } else { 3 * SN }); if let Some(s) = &mut self.simge { s.gonder(0, &Istek::Izle()) } }
+                // eldeki liste gösterildi: açılışın kalabalığı geçince tazele (başlatıcı daha önce açılırsa o tazeler)
+                if self.dinleyen.len() == 1 { self.tara = Some(Instant::now() + if l.is_empty() { Duration::ZERO } else { 20 * SN }); if let Some(s) = &mut self.simge { s.gonder(0, &Istek::Izle()) } }
             }
             Ileti::Tazele => if !self.dinleyen.is_empty() && self.tarandi.is_none_or(|t| t.elapsed() > 120 * SN) { self.tara = Some(Instant::now()) },
             Ileti::Menu(y, zemin, genis, f) => self.menu(y, zemin, genis, f, true),
@@ -268,6 +268,7 @@ impl Bekci {
             Ileti::Koptu(n) => self.surec_bitti(n, true),
             #[cfg(test)] Ileti::Kapat(f) => { *self = Bekci::yeni(self.g.clone()); *kilit(&KURULU) = None; let _ = f.send(()); }
             #[cfg(test)] Ileti::BellekSuresi(s) => self.bellek_bosta = s,
+            #[cfg(test)] Ileti::Bosta => if let Some(s) = &mut self.simge { s.son_is -= 181 * SN },
         }
     }
     fn surec(&mut self, n: u32) -> Option<&mut Surec> { self.simge.iter_mut().chain(&mut self.menuler).find(|s| s.no == n) }
@@ -387,8 +388,8 @@ impl Bekci {
             }
             self.simge_ac();
         }
-        let Some((surec, dogum)) = self.simge.as_ref().filter(|s| s.hazir).map(|s| (s.no, s.dogum)) else { return };
-        let pay = if dogum.elapsed() < 10 * SN { 4 * SN } else { Duration::ZERO }; // ilk işler kitaplıkları soğuk diskten yükler
+        let Some((surec, acemi)) = self.simge.as_ref().filter(|s| s.hazir).map(|s| (s.no, s.adet < 4 || s.dogum.elapsed() < 10 * SN)) else { return };
+        let pay = if acemi { 4 * SN } else { Duration::ZERO }; // ilk işler kitaplıkları soğuk diskten yükler
         if !self.genel.is_empty() && !self.yolda.values().any(|y| matches!(y.ne, Ne::Coz(..) | Ne::Uygulamalar)) && let Some(ne) = self.genel.pop_front() {
             let (i, sure) = match &ne { Ne::Coz(y, _) => (Istek::Coz(y.clone()), 5), _ => (Istek::Uygulamalar(), 45) };
             self.yolla(surec, ne, i, sure * SN + pay);

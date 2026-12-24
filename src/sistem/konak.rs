@@ -3,7 +3,7 @@
 mod isci; mod istemci; mod kabuk_is; mod onbellek; mod protokol;
 use crate::cekirdek::*;
 use istemci::{Anahtar, BELLEK, Ileti, gonder};
-use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}};
+use std::{path::PathBuf, sync::{Arc, Mutex}};
 use windows::{Win32::UI::{Shell::*, WindowsAndMessaging::AllowSetForegroundWindow}, core::*};
 
 /// "Tüm uygulamalar" klasöründeki öğelerin yol başı.
@@ -22,7 +22,7 @@ pub fn simge(yol: &str, piksel: u32, f: impl FnOnce(Option<Resim>) + Send + 'sta
 pub fn simge_hazir(yol: &str, piksel: u32) -> Option<Resim> { kilit(&BELLEK).al(&anahtar(yol, piksel, false)) }
 /// Dosyanın küçük resmi (resim, video, PDF…); yoksa None.
 pub fn kucuk_resim(yol: &str, piksel: u32, f: impl FnOnce(Option<Resim>) + Send + 'static) { iste(anahtar(yol, piksel, true), f) }
-pub fn kucuk_resim_hazir(yol: &str, piksel: u32) -> Option<Resim> { kilit(&BELLEK).al(&anahtar(yol, piksel, true)) }
+#[cfg(test)] fn kucuk_resim_hazir(yol: &str, piksel: u32) -> Option<Resim> { kilit(&BELLEK).al(&anahtar(yol, piksel, true)) }
 /// Dosya değişti: simgesi ve küçük resmi yeniden çıkarılsın.
 pub fn simge_unut(yol: &str) { let y = duz(yol); kilit(&BELLEK).at(|a| a.yol == y); gonder(Ileti::Unut(y)) }
 /// Klasörden çıkıldı: o klasörün öğeleri için henüz yardımcıya gitmemiş istekler bırakılır; sonuç işlevleri hemen None ile çağrılır.
@@ -34,8 +34,6 @@ fn uzanti(yol: &str) -> Option<String> { let ad = yol.rsplit(['\\', '/']).next()
 fn kendi_simgeli(yol: &str) -> bool { yol.starts_with("shell:") || matches!(uzanti(yol).as_deref(), Some("exe" | "lnk" | "ico" | "url" | "cur" | "ani" | "scr" | "msc" | "cpl" | "appref-ms" | "library-ms" | "website")) }
 /// Dosya türünün (ya da sıradan klasörün) genel simgesinin adı: `*.pdf`, `*`, `*\`. Asıl simge gelene kadar gösterilir, bütün türe bir kez çıkarılır.
 pub fn tur_simgesi(ad: &str, klasor: bool) -> String { if klasor { "*\\".into() } else { uzanti(ad).map_or("*".into(), |u| format!("*.{u}")) } }
-/// Diske bakmadan bilinen en ucuz istek: `ozel`: klasörün salt okunur ya da sistem özniteliği var (kendi simgesi olabilir).
-pub fn simge_yolu(yol: &str, klasor: bool, ozel: bool) -> String { if klasor && ozel || !klasor && kendi_simgeli(yol) { yol.into() } else { tur_simgesi(yol, klasor) } }
 /// Sıradan belgenin genel simge adı; kendi simgesi olabilecek ya da türü belirsiz yolda None.
 pub(super) fn tur_yolu(yol: &str) -> Option<String> { if yol.starts_with('*') || kendi_simgeli(yol) { None } else { uzanti(yol).map(|u| format!("*.{u}")) } }
 
@@ -45,17 +43,6 @@ pub(super) fn iliskili(tur: &str, ne: ASSOCSTR) -> String {
     let t = match tur.trim_start_matches('*') { "\\" => "Directory", "" => ".", u => u };
     let (mut b, mut n) = ([0u16; 1024], 1024);
     if unsafe { AssocQueryStringW(ASSOCF_NOTRUNCATE, ne, &HSTRING::from(t), None, Some(PWSTR(b.as_mut_ptr())), &mut n) } == windows::Win32::Foundation::S_OK { super::simge_cikar::metin(&b) } else { String::new() }
-}
-static TUR_ADI: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-/// Dosya türünün adı ("Metin Belgesi", "Dosya klasörü"); daha önce sorulduysa hemen.
-pub fn tur_adi_hazir(ad: &str, klasor: bool) -> Option<String> { kilit(&TUR_ADI).as_ref()?.get(&tur_simgesi(ad, klasor)).cloned() }
-pub fn tur_adi(ad: &str, klasor: bool, f: impl FnOnce(String) + Send + 'static) {
-    let t = tur_simgesi(ad, klasor);
-    is_sonra(move || {
-        let s = Some(iliskili(&t, ASSOCSTR_FRIENDLYDOCNAME)).filter(|s| !s.is_empty()).unwrap_or_else(|| if klasor { "Dosya klasörü".into() } else { t.strip_prefix("*.").map_or("Dosya".into(), |u| format!("{} dosyası", u.to_uppercase())) });
-        kilit(&TUR_ADI).get_or_insert_default().insert(t, s.clone());
-        s
-    }, f)
 }
 
 // ---------- uygulamalar
@@ -73,35 +60,11 @@ pub struct Cozum { pub exe: String, /** AppUserModelID */ pub kimlik: String, /*
 /// .lnk, `shell:AppsFolder\…` ya da exe yolunu çözer. Program diskte yoksa `exe` boştur.
 pub fn coz(yol: &str, f: impl FnOnce(Cozum) + Send + 'static) { gonder(Ileti::Coz(duz(yol), Box::new(f))) }
 
-/// Son açılan belge. `yol` kısayolun kendisidir: açmak için `calistir::ac`, simgesi için `simge` (belge türünün simgesi gelir).
-#[derive(Clone, Debug, PartialEq)]
-pub struct SonDosya { pub ad: String, pub yol: String, /** son açılış, unix saniyesi */ pub zaman: i64 }
-/// Windows'un "son kullanılanlar" klasöründeki en yeni `adet` belge.
-pub fn son_dosyalar(adet: usize, f: impl FnOnce(Vec<SonDosya>) + Send + 'static) {
-    is_sonra(move || {
-        let k = unsafe { SHGetKnownFolderPath(&FOLDERID_Recent, KF_FLAG_DEFAULT, None).ok().and_then(|p| { let s = p.to_string().ok(); windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _)); s }) };
-        k.map(|k| son_belgeler(&PathBuf::from(k), adet)).unwrap_or_default()
-    }, f)
-}
-fn son_belgeler(k: &std::path::Path, adet: usize) -> Vec<SonDosya> {
-    let mut l: Vec<SonDosya> = std::fs::read_dir(k).into_iter().flatten().flatten().filter_map(|d| {
-        let dosya = d.file_name().into_string().ok()?;
-        let ad = dosya.get(..dosya.len().checked_sub(4)?).filter(|_| dosya.to_ascii_lowercase().ends_with(".lnk"))?;
-        uzanti(ad)?; // uzantısız ad: klasör kısayolu
-        let zaman = d.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
-        Some(SonDosya { ad: ad.into(), yol: d.path().to_string_lossy().into_owned(), zaman })
-    }).collect();
-    l.sort_by(|a, b| b.zaman.cmp(&a.zaman).then_with(|| a.ad.cmp(&b.ad)));
-    l.truncate(adet);
-    l
-}
-
 // ---------- sağ tık menüsü
 /// Kabuk sağ tık menüsünün bir öğesi.
 #[derive(Clone, Debug, Default)]
 pub struct MenuOge { pub ad: String, pub simge: Option<Resim>, pub komut: u32, pub etkin: bool, pub isaretli: bool, pub ayrac: bool, pub alt: Vec<MenuOge> }
 /// Dosyaların kabuk menüsünü (WinRAR, antivirüs, Gönder…) yükler. Dönen numara `menu_calistir` ister. Zaman aşımında (10 sn) boş liste.
-pub fn kabuk_menusu(yollar: Vec<PathBuf>, f: impl FnOnce(u64, Vec<MenuOge>) + Send + 'static) { kabuk_menusu_genis(yollar, false, false, f) }
 /// `zemin`: `yollar[0]` klasörünün boş alanının menüsü ("Yeni", "Git Bash Here"…). `genis`: sağ tıkta Shift basılıydı, ek komutlar da gelsin.
 pub fn kabuk_menusu_genis(yollar: Vec<PathBuf>, zemin: bool, genis: bool, f: impl FnOnce(u64, Vec<MenuOge>) + Send + 'static) {
     gonder(Ileti::Menu(yollar.iter().map(|y| duz(&y.to_string_lossy())).collect(), zemin, genis, Box::new(move |(n, l)| f(n, l))))
@@ -145,15 +108,7 @@ mod sinama {
 
     #[test] fn adlar() {
         assert_eq!(tur_simgesi(r"C:\a.b\Rapor.PDF", false), "*.pdf"); assert_eq!(tur_simgesi(r"C:\a.b\oku", false), "*"); assert_eq!(tur_simgesi("x.", false), "*"); assert_eq!(tur_simgesi("a.b", true), "*\\");
-        assert_eq!(simge_yolu(r"C:\p.EXE", false, false), r"C:\p.EXE"); assert_eq!(simge_yolu(r"C:\p.txt", false, false), "*.txt"); assert_eq!(simge_yolu(r"C:\p", true, false), "*\\"); assert_eq!(simge_yolu(r"C:\p", true, true), r"C:\p");
         assert_eq!(tur_yolu(r"\\s\p\a.docx").unwrap(), "*.docx"); assert!(tur_yolu(r"C:\klasor").is_none() && tur_yolu(r"C:\a.lnk").is_none());
-        for (a, k) in [("a.txt", false), ("klasör", true), ("a.bilinmeyentur", false), ("uzantısız", false)] { sinama_baslat(); let s = al(3000, |f| tur_adi(a, k, f)).unwrap(); assert!(!s.is_empty() && !s.contains('@'), "{a}: {s}"); assert_eq!(tur_adi_hazir(a, k), Some(s)); }
-    }
-    #[test] fn son_belge_listesi() {
-        let k = klasor("son");
-        for (i, a) in ["a.txt.lnk", "Klasör.lnk", "b.pdf.LNK", "c.docx.lnk", "desktop.ini"].iter().enumerate() { let d = std::fs::File::create(k.join(a)).unwrap(); d.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1000 + i as u64)).unwrap(); }
-        assert_eq!(son_belgeler(&k, 2).iter().map(|s| (s.ad.as_str(), s.zaman)).collect::<Vec<_>>(), [("c.docx", 1003), ("b.pdf", 1002)]);
-        assert_eq!(son_belgeler(&k, 9).len(), 3); assert!(son_belgeler(&k.join("yok"), 4).is_empty());
     }
     #[test] fn simgeler_ve_onbellek() {
         sinama_baslat(); yeniden();
@@ -230,6 +185,20 @@ mod sinama {
         assert!(sim(EXE, 64).is_some());
         yeniden();
     }
+    /// İşini bitiren yardımcı boşta kalınca yerini tazesine bırakır (yüklenen eklentilerin belleği geri gelir); taze olan boşuna yenilenmez.
+    #[test] fn bosta_yardimci_tazelenir() {
+        use windows::Win32::{Foundation::*, System::{ProcessStatus::*, Threading::*}};
+        let ozel = |pid: u32| unsafe { let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).unwrap(); let mut b = PROCESS_MEMORY_COUNTERS_EX { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32, ..Default::default() }; let _ = K32GetProcessMemoryInfo(h, &mut b as *mut _ as _, b.cb); let _ = CloseHandle(h); b.PrivateUsage >> 20 };
+        sinama_baslat(); yeniden();
+        let n: Arc<Mutex<Vec<String>>> = Default::default(); let n2 = n.clone(); uygulamalari_izle(move |l| *kilit(&n2) = l.iter().map(|u| u.yol.clone()).take(60).collect()); uygulamalari_tazele(); assert!(bekle(25000, || !kilit(&n).is_empty()));
+        for y in &*kilit(&n) { sim(y, 80); } bekle(500, || false); // 80: başka sınama istemez, paketten gelmez
+        let (ilk, mb) = (sayi(), ozel(sayi().2));
+        gonder(Ileti::Bosta); assert!(bekle(10000, || sayi().0 == ilk.0 + 1), "yenilenmedi"); assert!(bekle(5000, || !yasiyor(ilk.2)));
+        bekle(1500, || false); println!("yardımcı: {mb} MB, tazelenince {} MB", ozel(sayi().2));
+        gonder(Ileti::Bosta); bekle(1500, || false); gonder(Ileti::Bosta); bekle(1500, || false); assert_eq!(sayi().0, ilk.0 + 1, "taze yardımcı yenilendi");
+        assert!(al(15000, |f| coz(EXE, f)).unwrap().exe == EXE);
+        yeniden(); oldu();
+    }
     /// Vazgeçilen klasörün başlamamış istekleri yardımcıya gitmez ama yanıtsız da kalmaz; alt klasördekiler ve başka klasörler etkilenmez.
     #[test] fn vazgecilen_yanitlanir() {
         sinama_baslat(); yeniden();
@@ -256,7 +225,7 @@ mod sinama {
         assert!(u.len() > 20 && u.iter().all(|u| !u.ad.is_empty() && u.yol.starts_with(UYGULAMALAR)));
         std::thread::sleep(Duration::from_millis(300)); yeniden(); kilit(&l).clear();
         let b = Instant::now(); izle(&l); assert!(bekle(3000, || !kilit(&l).is_empty())); eprintln!("uygulama listesi, önbellekten: {:.1} ms", b.elapsed().as_secs_f64() * 1e3);
-        assert!(*kilit(&l)[0] == *u); bekle(4500, || false); assert_eq!(kilit(&l).len(), 1, "değişmeyen liste yeniden duyuruldu");
+        assert!(*kilit(&l)[0] == *u); let t = sayi().0; uygulamalari_tazele(); assert!(bekle(20000, || sayi().0 > t), "taranmadı"); bekle(4500, || false); assert_eq!(kilit(&l).len(), 1, "değişmeyen liste yeniden duyuruldu");
         // simgeler: soğuk, sonra yeni açılış
         yeniden(); let _ = std::fs::remove_file(ayar::klasor().join("onbellek/simge.pak"));
         for ad in ["soğuk", "ikinci açılış"] {
@@ -299,7 +268,7 @@ mod sinama {
         yeniden(); assert!(bekle(15000, || !yasiyor(pid)), "menü yardımcısı kapanmadı");
         // takılan eklenti: o menü süresi dolunca boş döner, bu arada istenen başka menü beklemez
         std::fs::write(k.join("TAKIL.txt"), "x").unwrap();
-        let (s, b) = (Arc::new(Mutex::new(None)), Instant::now()); let s2 = s.clone(); kabuk_menusu(vec![k.join("TAKIL.txt")], move |n, l| *kilit(&s2) = Some((n, l.len())));
+        let (s, b) = (Arc::new(Mutex::new(None)), Instant::now()); let s2 = s.clone(); kabuk_menusu_genis(vec![k.join("TAKIL.txt")], false, false, move |n, l| *kilit(&s2) = Some((n, l.len())));
         assert!(m(vec![k.join("belge.txt")], false, false).0 != 0); assert!(kilit(&s).is_none());
         assert!(bekle(27000, || kilit(&s).is_some())); assert_eq!(*kilit(&s), Some((0, 0))); assert!((9..20).contains(&b.elapsed().as_secs()), "{:?}", b.elapsed());
         yeniden(); oldu();

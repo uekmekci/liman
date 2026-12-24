@@ -35,14 +35,14 @@ fn dongu(no: u64) {
             let mut d = kilit(&D);
             d.mesgul = None;
             loop {
-                if d.yuruyen != no { return } // yerimize yenisi geçmiş
+                if d.yuruyen != no { drop(d); drop(oturum); unsafe { CoUninitialize() } return } // yerimize yenisi geçmiş
                 if d.istek.is_some() {
                     // yazma durulsun: 80 ms içinde yenisi gelirse ona geç
                     let eski = d.istek.take();
                     let (g, _) = ZIL.wait_timeout(d, Duration::from_millis(80)).unwrap_or_else(|z| z.into_inner());
                     d = g;
                     if d.istek.is_some() { continue }
-                    if let Some(i) = eski { if d.yuruyen != no { return } d.mesgul = Some(Instant::now()); break i }
+                    if let Some(i) = eski { if d.yuruyen != no { d.istek = Some(i); ZIL.notify_all(); continue } d.mesgul = Some(Instant::now()); break i }
                 }
                 let (g, s) = ZIL.wait_timeout(d, Duration::from_secs(30)).unwrap_or_else(|z| z.into_inner());
                 d = g;
