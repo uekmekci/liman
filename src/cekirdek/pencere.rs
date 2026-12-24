@@ -96,7 +96,7 @@ thread_local! {
     static OLAYLAR: RefCell<VecDeque<(isize, Olay)>> = Default::default();
     static CIZILIYOR: Cell<bool> = const { Cell::new(false) };
 }
-/// Son kaydedilen karenin istediği uyanma (ms): sınama, boşta duran pencerenin hiç uyanmadığını buradan görür.
+// Son kaydedilen karenin istediği uyanma (ms): sınama, boşta duran pencerenin hiç uyanmadığını buradan görür.
 #[cfg(test)]
 thread_local! { pub(super) static SONRAKI: Cell<Option<u32>> = const { Cell::new(None) }; }
 /// Sınama kâğıtlarının numarası: çizici bütün sınama iş parçacıklarına ortaktır, numaralar çakışmasın.
@@ -741,6 +741,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let at = |o: Olay| kuyruga(id, o);
     let normal = i.tur == Tur::Normal;
     let birakma_yok = || !OLAYLAR.with(|q| q.borrow().iter().any(|(k, o)| *k == id && matches!(o, Olay::Birak { .. })));
+    if matches!(m, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_KEYDOWN) { dongu::kullanici_burada() }
     if i.dinlenen.borrow().contains(&m) { at(Olay::Ileti { m, w: w.0, l: l.0 }) }
     unsafe {
         match m {
