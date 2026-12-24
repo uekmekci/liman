@@ -37,7 +37,7 @@ pub struct BaslaticiIcerik {
     dis: Rc<dyn Dis>, p: Option<Pencere>,
     katalog: Katalog, geldi: bool, /** ilk okuma başarısız oldu (konak yeniden dener) */ okunamadi: bool, kuruldu: f64, /** kaçıncı açılış */ acilis: u64, /** dosya adları bu açılışta tazelendi */ adlar: u64,
     simgeler: HashMap<String, Resim>, istenen: HashSet<String>,
-    sabit: Vec<Uyg>, gruplar: Vec<Grup>, /** gruplar.txt yok: liste gelince hazır gruplar kurulur */ grupsuz: bool,
+    sabit: Vec<Uyg>, gruplar: Vec<Grup>, /** gruplar ve kullanım diskten geldi: ondan önce yazılmaz */ okundu: bool, /** gruplar.txt yok: liste gelince hazır gruplar kurulur */ grupsuz: bool,
     kullanim: Kullanim, son: Vec<Dosya>,
     sorgu: String, dosya: Vec<Dosya>, ara_no: u64, araniyor: Option<f64>, dizin_yok: bool,
     sayfa: Sayfa, adlama: Option<(AdNe, String)>, secili: Option<usize>, duyur: bool, tasinan: Option<Tasinan>,
@@ -65,7 +65,7 @@ fn web_adresi(s: &str) -> Option<String> {
 impl BaslaticiIcerik {
     fn yeni(dis: Rc<dyn Dis>) -> BaslaticiIcerik {
         BaslaticiIcerik {
-            dis, p: None, katalog: Katalog::kur(&[]), geldi: false, okunamadi: false, kuruldu: zaman(), acilis: 0, adlar: 0, simgeler: HashMap::new(), istenen: HashSet::new(), sabit: vec![], gruplar: vec![], grupsuz: false, kullanim: Kullanim::default(), son: vec![],
+            dis, p: None, katalog: Katalog::kur(&[]), geldi: false, okunamadi: false, kuruldu: zaman(), acilis: 0, adlar: 0, simgeler: HashMap::new(), istenen: HashSet::new(), sabit: vec![], gruplar: vec![], okundu: false, grupsuz: false, kullanim: Kullanim::default(), son: vec![],
             sorgu: String::new(), dosya: vec![], ara_no: 0, araniyor: None, dizin_yok: false, sayfa: Sayfa::Ev, adlama: None, secili: None, duyur: false, tasinan: None,
             yer: vec![], baslik: vec![], harf: vec![], boy: 0.0, kirli: true, yer_en: 0.0, liste: (Kutu::default(), 0.0), harf_istek: None, ileti: None, bekleyen: None, #[cfg(test)] sinir: None,
         }
@@ -79,7 +79,15 @@ impl BaslaticiIcerik {
             let (g, k) = (ayar::oku(gruplar::DOSYA), ayar::oku(kullanim::DOSYA));
             // var olup okunamayan dosyanın üstüne hazır gruplar yazılmaz
             let yok = g.is_none() && !ayar::yol(gruplar::DOSYA).exists();
-            s.gonder(move |v, _| { let v = &mut v.i; v.gruplar = g.as_deref().map(gruplar::oku).unwrap_or_default(); v.grupsuz = yok; if let Some(k) = k { v.kullanim = Kullanim::oku(&k) } v.hazir_gruplar(); v.kirli = true })
+            s.gonder(move |v, _| { let v = &mut v.i; 
+                // okunana dek yapılanlar dosyadakilerin üstüne yazılmaz, onlara eklenir
+                let (yeni, once) = (std::mem::take(&mut v.gruplar), std::mem::take(&mut v.kullanim));
+                (v.gruplar, v.grupsuz, v.okundu) = (g.as_deref().map(gruplar::oku).unwrap_or_default(), yok && yeni.is_empty(), true);
+                if let Some(k) = k { v.kullanim = Kullanim::oku(&k) }
+                if !yeni.is_empty() { v.gruplar.extend(yeni); v.gruplari_yaz() }
+                for y in once.yollar() { v.say(y) }
+                v.hazir_gruplar(); v.kirli = true
+            })
         });
         let s = p.posta::<P>();
         self.dis.uygulamalar(Box::new(move |l| s.gonder(move |v, _| v.i.liste_geldi(&l))));
@@ -105,7 +113,7 @@ impl BaslaticiIcerik {
         self.gruplar = gruplar::varsayilan(self.katalog.harfler.iter().flat_map(|h| &h.1).map(|i| { let k = &self.katalog.l[*i]; (k.ad.as_str(), k.yol.as_str()) }));
         self.gruplari_yaz();
     }
-    fn gruplari_yaz(&mut self) { self.kirli = true; dis::kaydet(gruplar::DOSYA, gruplar::yaz(&self.gruplar)) }
+    fn gruplari_yaz(&mut self) { self.kirli = true; if self.okundu { dis::kaydet(gruplar::DOSYA, gruplar::yaz(&self.gruplar)) } }
 
     // ---------- simgeler
     /// Panel açılınca ilk karede görünenler: sabitlenenler, grupların ilk dördü, listenin başı.
@@ -206,7 +214,7 @@ impl BaslaticiIcerik {
         let p = self.p.as_ref().map(|p| p.posta::<P>());
         pano::yazi_koy_sonra(s, move |t| if let Some(p) = p { p.gonder(move |v, _| v.i.bildir(if t { oldu } else { "Kopyalanamadı: pano şu an başka bir programda. Yeniden dene.".into() }, !t)) });
     }
-    fn say(&mut self, yol: &str) { self.kullanim.say(yol, crate::gok::unix()); dis::kaydet(kullanim::DOSYA, self.kullanim.yaz()) }
+    fn say(&mut self, yol: &str) { self.kullanim.say(yol, crate::gok::unix()); if self.okundu { dis::kaydet(kullanim::DOSYA, self.kullanim.yaz()) } }
     /// Panel, program açılınca kapanır; açılamadıysa açık kalıp söyler. Yavaş programda 150 ms sonra yine de kapanır.
     fn ac(&mut self, yol: String, ad: String, ogren: bool) {
         let Some(p) = self.p.clone() else { return };

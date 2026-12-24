@@ -243,6 +243,17 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
     let kalan = say(); assert!(kalan <= ilk && kalan >= 8, "{kalan} {ilk}"); assert!(b.v(|v| v.simgeler.contains_key(PAINT) && v.istenen.len() == kalan));
     ac_yine(); assert!(b.s.var("Paint")); gez(); assert_eq!(say(), hepsi);
 }
+/// Yavaş diskte ayarlar okunmadan yapılan değişiklik, dosyadaki kullanımı ve grupları ezmez.
+#[test] fn okunmadan_yazilmaz() {
+    sinama_baslat(); dosyalar_dursun();
+    ayar::yaz(gruplar::DOSYA, GRUP); ayar::yaz(kullanim::DOSYA, "wbd:hesap\t9\t1000\r\n");
+    let p = kur_dis(Rc::new(Sahte { l: Rc::default(), dolu: true, dizin_yok: false, bekle: false, simge: Default::default() }));
+    p.ile::<P, _>(|v, _| { assert!(!v.i.okundu); v.i.say("wbd:dosya"); v.i.gruplar.push(Grup { ad: "Yeni".into(), yollar: vec!["wbd:ekran".into()] }); v.i.gruplari_yaz(); });
+    assert!(dongu::bekle(5000, || p.ile::<P, _>(|v, _| v.i.okundu).unwrap())); dosyalar_dursun();
+    let (k, g) = (ayar::oku(kullanim::DOSYA).unwrap(), ayar::oku(gruplar::DOSYA).unwrap());
+    assert!(k.contains("wbd:hesap\t9") && k.contains("wbd:dosya\t1"), "{k}"); assert!(g.starts_with("Araçlar=") && g.contains("Yeni=wbd:ekran"), "{g}");
+    p.kapat(); dongu::pompala(2);
+}
 /// Dosya adları her açılışta değil, o açılışın ilk harfinde bir kez taranır: açıp geçmek diski yormaz.
 #[test] fn ad_taramasi_ilk_harfte() {
     let b = ac(Kur::default());

@@ -3,7 +3,7 @@
 mod isci; mod istemci; mod kabuk_is; mod onbellek; mod protokol;
 use crate::cekirdek::*;
 use istemci::{Anahtar, BELLEK, Ileti, gonder};
-use std::{path::PathBuf, sync::{Arc, Mutex}};
+use std::{path::PathBuf, sync::Arc};
 use windows::{Win32::UI::{Shell::*, WindowsAndMessaging::AllowSetForegroundWindow}, core::*};
 
 /// "Tüm uygulamalar" klasöründeki öğelerin yol başı.
@@ -84,7 +84,7 @@ mod sinama {
     use super::*;
     use crate::cekirdek::{dongu::bekle, resim::png_yaz, sinama_baslat};
     use istemci::{PAKET, SAYILAR};
-    use std::{path::Path, time::{Duration, Instant}};
+    use std::{path::Path, sync::Mutex, time::{Duration, Instant}};
 
     /// Yardımcı süreç olarak çalıştırılır (istemci.rs); kendi başına sınama değildir.
     #[test] #[ignore] fn konak_sureci() { if unsafe { windows::Win32::System::Console::GetStdHandle(windows::Win32::System::Console::STD_INPUT_HANDLE) }.is_ok_and(|h| unsafe { windows::Win32::Storage::FileSystem::GetFileType(h) } == windows::Win32::Storage::FileSystem::FILE_TYPE_PIPE) { calistir() } }

@@ -8,6 +8,7 @@ pub struct Kullanim { m: HashMap<String, (u32, i64)> }
 impl Kullanim {
     /// Satır: `yol<TAB>kaç kez<TAB>son (unix)`. Bozuk satır atlanır.
     pub fn oku(m: &str) -> Kullanim { Kullanim { m: m.lines().filter_map(|s| { let mut p = s.rsplitn(3, '\t'); let (t, n, y) = (p.next()?.trim().parse().ok()?, p.next()?.parse().ok()?, p.next()?); (!y.is_empty()).then(|| (y.to_string(), (n, t))) }).collect() } }
+    pub fn yollar(&self) -> impl Iterator<Item = &str> { self.m.keys().map(String::as_str) }
     pub fn yaz(&self) -> String { let mut l: Vec<_> = self.m.iter().collect(); l.sort(); l.iter().map(|(y, (n, t))| format!("{y}\t{n}\t{t}\r\n")).collect() }
     pub fn say(&mut self, yol: &str, simdi: i64) {
         let e = self.m.entry(yol.into()).or_default();

@@ -50,7 +50,8 @@ pub fn uygulamalar() -> Option<Vec<Kurulu>> {
 /// Kullanıcının dilinde alfabetik sıra (ç, ğ, ı, ö, ş, ü yerinde).
 fn sirala(a: &str, b: &str) -> std::cmp::Ordering {
     let u = |s: &str| s.encode_utf16().collect::<Vec<_>>();
-    unsafe { CompareStringEx(PCWSTR::null(), LINGUISTIC_IGNORECASE | NORM_LINGUISTIC_CASING, &u(a), &u(b), None, None, None) }.0.cmp(&2)
+    // eşit ya da karşılaştırılamadı (0): sıra yine tutarlı olsun, tutarsız sıralamada `sort` paniğe girer
+    match unsafe { CompareStringEx(PCWSTR::null(), LINGUISTIC_IGNORECASE | NORM_LINGUISTIC_CASING, &u(a), &u(b), None, None, None) } { CSTR_LESS_THAN => std::cmp::Ordering::Less, CSTR_GREATER_THAN => std::cmp::Ordering::Greater, _ => a.cmp(b) }
 }
 
 /// Kısayol, uygulama kimliği ya da program yolu → program, kimlik, görünen ad.
@@ -211,6 +212,7 @@ mod sinama {
     #[test] fn alfabe() {
         let mut l = ["Zil", "çizim", "Şef", "ırmak", "İncir", "Cam", "Dal", "ığdır", "Izgara", "sel"].to_vec(); l.sort_by(|a, b| sirala(a, b));
         let y = |a: &str| l.iter().position(|x| *x == a).unwrap();
+        assert!(sirala("Izgara", "ızgara").is_ne() && sirala("a", "a").is_eq()); // büyük-küçük farkı bile kararlı sıra verir
         assert!(y("Cam") < y("çizim") && y("çizim") < y("Dal") && y("sel") < y("Şef") && y("Şef") < y("Zil"));
     }
 }

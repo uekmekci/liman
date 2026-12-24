@@ -234,7 +234,7 @@ impl BaslaticiIcerik {
             for (y, ad) in baslik.iter().filter(|b| gorunur(b.0, 30.0)) { c.yazi(kutu(k.x, k.y + y - o, k.w, 26.0), ad, baslik_yz()); }
             for (h, y) in harf.iter().filter(|h| gorunur(h.1, 40.0)) { c.yazi(kutu(k.x, k.y + y - o, OYUK - 8.0, 40.0), &h.to_string(), yz(20.0).baslik().kalin(500).renk(if simdiki == Some(*h) { t().vurgu } else { t().soluk.alfa(0.86) })); }
             for (i, y) in yer.iter().enumerate().filter(|(_, y)| gorunur(y.k.y, y.k.h)) { self.oge(c, i, y, y.k.kay(k.x, k.y - o)) }
-            if ek > 0.0 { c.yazi(kutu(k.x, k.y + self.boy - o, k.w, 26.0), if self.dizin_yok { "Windows araması kapalı; Masaüstü, Belgeler ve İndirilenler’e bakıldı." } else { "Dosyalar aranıyor…" }, yz(12.0).renk(t().soluk)); }
+            if ek > 0.0 { c.yazi(kutu(k.x, k.y + self.boy - o, k.w, 26.0), if self.dizin_yok { "Windows araması kapalı; yalnız kişisel klasörlerine bakıldı." } else { "Dosyalar aranıyor…" }, yz(12.0).renk(t().soluk)); }
             o
         });
         (self.yer, self.baslik, self.harf) = (yer, baslik, harf);
