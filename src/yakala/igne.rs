@@ -93,11 +93,13 @@ impl Gorunum for Igne {
             Olay::Odak(false) => { self.tut = None; false }
             Olay::Teker { x, y, dikey, ctrl, .. } => { if *ctrl { self.opak = (self.opak + 0.1 * dikey.signum()).clamp(0.2, 1.0) } else { self.olcekle(self.zum * 1.1f32.powf(*dikey), ekranda(*x, *y), p) } true }
             // AltGr (Ctrl+Alt) kısayol değildir
-            Olay::Tus { tus, ctrl, shift, alt: false, .. } => {
+            Olay::Tus { tus, ctrl, shift, alt: false, tekrar } => {
                 let k = if *shift { 10 } else { 1 };
                 let git = |dx: i32, dy: i32| { let ((x, y), (w, h)) = (p.yer(), p.boyut_px()); p.yerlestir(x + dx, y + dy, w, h) };
                 match VIRTUAL_KEY(*tus) {
                     VK_ESCAPE => p.kapat(),
+                    // basılı tutulan tuş tek iş yapar
+                    VK_C | VK_S if *ctrl && *tekrar => {}
                     VK_C if *ctrl => super::kopyala(self.k.clone()), VK_S if *ctrl => super::kaydet(self.k.clone()),
                     VK_ADD | VK_OEM_PLUS => self.olcekle(self.zum * 1.1, Igne::orta(p), p), VK_SUBTRACT | VK_OEM_MINUS => self.olcekle(self.zum / 1.1, Igne::orta(p), p), VK_0 | VK_NUMPAD0 => self.olcekle(1.0, Igne::orta(p), p),
                     VK_LEFT => git(-k, 0), VK_RIGHT => git(k, 0), VK_UP => git(0, -k), VK_DOWN => git(0, k),

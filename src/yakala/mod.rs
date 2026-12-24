@@ -307,6 +307,19 @@ mod sinama {
         sure_doldu(b); assert!(!suruyor(b)); bildirim_bekle("sure", "Ekran görüntüsü alınamadı"); bildirim::kapat(); dongu::pompala(10);
         gok::ani_sabitle(None);
     }
+    /// Sabitlenen görüntüde basılı tutulan Ctrl+S her tekrarda yeni dosya yazmamalı.
+    #[test] fn ignede_basili_tus_tek_dosya() {
+        sinama_baslat(); saatte(17.0, 0x3A4A6B); sinama_kur(1.5);
+        let k = ayar::klasor().join("Ekran Görüntüleri"); let _ = std::fs::remove_dir_all(&k);
+        let n0 = CANLI.load(SeqCst);
+        assert!(igne::ac(Arc::new(Kirpik { r: Resim::yeni(200, 120, vec![200; 200 * 120 * 4]), olcek: 1.5 }), px(100, 100, 200, 120)));
+        let s = sahne_bul::<igne::Igne>().unwrap();
+        for i in 0..6 { s.p.ile::<igne::Igne, _>(|v, p| v.olay(&Olay::Tus { tus: VK_S.0, ctrl: true, shift: false, alt: false, tekrar: i > 0 }, p)); }
+        bildirim_bekle("igne", "Kaydedildi ve kopyalandı");
+        assert!(dongu::bekle(20_000, || CANLI.load(SeqCst) <= n0 + 2), "işler bitmedi");
+        assert_eq!(std::fs::read_dir(&k).unwrap().count(), 1);
+        s.p.kapat(); bildirim::kapat(); let _ = std::fs::remove_dir_all(&k); gok::ani_sabitle(None);
+    }
     /// Ekran kapalıyken (kilit, uyku, düşen çizim aygıtı) kare çizilmez: bildirim ve geri sayım yine kendiliğinden biter, süreç açık kalmaz.
     #[test] fn cizilmeyen_bildirim_kapanir() {
         sinama_baslat(); saatte(22.0, 0x5B3A6E);
