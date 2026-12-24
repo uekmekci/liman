@@ -1,6 +1,7 @@
 # Tek dosya: C çalışma kitaplığı exe'nin içinde (VC++ paketi gerekmez).
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-Ctarget-feature=+crt-static"]
+# /PDBALTPATH: exe'ye .pdb'nin tam yolu (derleyenin klasörleri) değil yalnız adı yazılsın.
+rustflags = ["-Ctarget-feature=+crt-static", "-Clink-arg=/PDBALTPATH:%_PDB%"]
 
 # Arayüz sınamaları tek arayüz iş parçacığı ister.
 [env]

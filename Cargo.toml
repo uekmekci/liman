@@ -40,7 +40,10 @@ opt-level = 1
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-strip = true
+# Simgeler exe'ye girmez, yanındaki .pdb'ye yazılır (yayımlanmaz, yayin/semboller/<sürüm>/ altında saklanır):
+# kullanıcının takilma.txt / hata.txt yığınları arac/yigin_coz.py ile işlev adına çevrilir.
+debug = "line-tables-only"
+strip = "none"
 
 # Ajanların / hızlı denemenin derlemesi: yayın hızına yakın, bağlaması çabuk.
 [profile.hizli]

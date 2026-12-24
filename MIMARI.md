@@ -33,6 +33,12 @@ Rust, yalnız Microsoft'un `windows` paketi. Hedef: zayıf PC'de bile (2 çekird
 14. Kimlik karşılaştırması (yol, dosya adı, uzantı) `CompareStringOrdinal`; arama katlaması (ı/i, ş/s) yalnız aramada.
 15. Başka programın penceresinden bir tıkla bir istek: kapat bir kez, öne getir bir kez; yanıt gelmezse kullanıcı yeniden tıklar.
 16. Kötü durumda güvenli olan: görev çubuğu görünür kalır, dosya silinmez, bilgi kaybolmaz.
+17. **Çizim çizici iş parçacığındadır** (`cekirdek/cizici.rs`): Direct3D, Direct2D, DirectComposition'a yalnız o dokunur. Arayüz karenin komutlarını kaydeder (`ciz::Kayit`), çiziciye yollar, bitmesini **beklemez**. Bunun sonuçları:
+    - `goster()` hemen döner; pencere ilk karesi ekrana verilince görünür (boş pencere parlaması olmaz). Ekrandaki pencerenin boyut değişimi de yeni kareyle birlikte uygulanır. "Gösterdim, şimdi ekranda" diye varsayma: odak, öne getirme gibi işler `Pencere` içinde kendiliğinden ertelenir.
+    - Bir pencerenin aynı anda en çok bir karesi çizicidedir; o bitmeden gelen çizim isteklerinin yalnız sonuncusu tutulur.
+    - Çiziciyi bekleyen çağrılar (`Pencere::bekle`, `goruntu`, `ciz::resme_ciz`) yalnız sınamada, `--tani`de ve arka plan işçisinde kullanılır.
+    - Çizim komutlarına giren her şey başka iş parçacığına geçer: `Resim` (paylaşılan baytlar), `Yol` (düz veri), yazı düzeni (kurulduktan sonra değiştirilmez).
+18. **Öncelik**: kabuk süreci normalin bir üstünde çalışır (yazılımsal çizim işlemcide geçer; başka programlar işlemciyi doldurmuşken de akıcı kalsın). Arka plan iş parçacıkları başta `dongu::arka_oncelik()` der: öteki programların önünde, arayüzün ve çizicinin bir basamak altında kalır. `is`, `Sta` ve simge yardımcısı bunu kendisi yapar; elle açılan iş parçacığı unutmasın. Normalin altına inme: bilgisayar doluyken o iş hiç sıra bulamaz.
 
 ## 3. Çekirdek (`src/cekirdek`) – anlık kipli küçük araç takımı
 
@@ -62,7 +68,7 @@ is(move || { let n = yavas_is(); posta.gonder(move |v, _p| v.n = n) });   // ark
 
 - **Etkileşim**: `c.bolge_ayrinti(id, kutu, Imlec, odaklanir, "Ad", Rol)` → `Etki { uzerinde, basili, tik, cift, sag, orta, basti, surukle, birakti, halka… }`. Adı olan her öğe ekran okuyucuda ve sınamada o adla bulunur: her tıklanabilir öğeye **anlamlı Türkçe ad** ver. Simgeli düğmeler `c.simge_dugme(k, simge, "Ad")` (ipucu kendiliğinden).
 - **Canlandırma**: `c.yaylan(id, hedef, sertlik)`, `c.gec(id, acik)` (0-1), `c.surdur()`, `c.sonra(ms)`. Uzun durağan bekleyişte `sonra`.
-- **Çizim**: `dolgu, cerceve, cizgi, daire, halka, yay, gecis*, isik*, golge, yol_*, simge, resim, resim_kapla, resim_sigdir, katman (pahalı), icinde (kırpma), donustur`. Bulanıklaştırma, tam ekran geçiş, her karede yeni doku yok.
+- **Çizim**: `dolgu, cerceve, cizgi, daire, halka, yay, gecis*, isik*, golge, yol_*, simge, resim, resim_kapla, resim_sigdir, ham (ekran görüntüsü gibi ham piksel), katman (pahalı), yolda (yol biçiminde katman), icinde (kırpma), donustur, matris`. Bulanıklaştırma, tam ekran geçiş, her karede yeni doku yok. Çağrılar çizmez, komut kaydeder: pencere dışına (dosyaya, panoya) çizmek için aynı çağrılar `Kayit::yeni(1.0)` üstünde yapılır, `resme_ciz` arka planda piksele çevirir.
 - **Menü**: `Menu::<V>::yeni().oge("Kes", simge::KES, "Ctrl+X", |v, p| …).ayrac().alt("Sırala", simge::SIRALA, alt).ac_farede(p)`; açılınca yüklenen alt menü `alt_gecikmeli`.
 - **İş parçacığı**: `is`, `is_sonra(iş, sonuç)`, `is_yolda(yol, iş)` (aynı sürücüde en çok 4), `Sta::yeni("ad").calistir(…)`, `ui(…)`, `birazdan`, `sonra(ms, …)`, `kipli` (sürükle-bırak gibi kendi döngüsü olan işler). WinRT işlemlerinde `.join()` yok; süreli bekle.
 - **Sistem olayları**: `sistem_dinle(|o| match o { SistemOlay::Ekran => …, … })`, ya da görünümde `Olay::Sistem(o)`. `dongu::ekran_acik()`, `dongu::oturum_kilitli()`, `dongu::pil_tasarrufu()`.
@@ -86,6 +92,8 @@ is(move || { let n = yavas_is(); posta.gonder(move |v, _p| v.n = n) });   // ark
 
 - `cargo test --profile hizli <modül>`. Arayüz sınamaları **ekrana pencere açmaz**: `sinama_baslat(); let s = Sahne::yeni(görünüm, en, boy); s.tikla("Ad"); s.yaz("…"); s.t(VK_RETURN); s.kaydet(Path::new("target/x.png"), None)`. Menü: `sahne_bul::<menu::MenuGorunum>()`. Panel içeriği: `bar::panel::sinama` örneğine bak; `sahne::Masa` birden çok pencereyi sahte masaüstünde birleştirir.
 - `WinBarDesktop.exe --tani` gerçek pencere döngüsünü ekrana bir şey açmadan zorlar: fare fırtınası, yük altında tıklama, birlikte oynayan pencereler, aygıt kaybı, boşta çizim. Zayıf PC taklidi: süreci iki çekirdeğe sabitle.
+- **Sahne gerçek pencere açmaz**: `Sahne` olayları doğrudan görünüme verir; Windows iletileri (`WM_LBUTTONDOWN`, yakalama, odak, etkinleşme) yalnız gerçek süreçte sınanır. Gerçek tıklamada bırakma, basma işlendikten onlarca ms sonra gelir: iletileri art arda atan sınama bunu gizler (böyle bir hata bütün tıklamaları bozmuştu). İleti düzeyindeki davranış `--tani`ye eklenir.
+- **Tanılama**: `WBD_KLASOR=<klasör>` ayarları ve kayıtları oraya alır (deneme kopyası: kısayol ve açılış kaydı yapmaz). 250 ms'yi geçen her arayüz işi `yerel\takilma.txt`ye **yığınıyla** yazılır; `python arac/yigin_coz.py <exe> takilma.txt` işlev adlarına çevirir (exe'nin yanında .pdb gerekir: `CARGO_PROFILE_HIZLI_DEBUG=line-tables-only CARGO_PROFILE_HIZLI_STRIP=none cargo build --profile hizli --target-dir target/sembol`). `WBD_IZ=1` çizilen her kareyi ve pencere göster / gizle / etkinleşme olaylarını `yerel\iz.txt`ye yazar: "boştayken ne çiziliyor", "neden açılmadı" sorularının yanıtı oradadır.
 - Her modülün görüntüsü üretilir ve **gözle incelenir** (gündüz / akşam / gece, dar / geniş, boş / dolu / hata durumu).
 - Sınama sistemin durumunu değiştirmez: ses, parlaklık, ağ, kayıt defteri, görev, görev çubuğu, pano, kullanıcının dosyaları ve programları. Dosya sınaması `target/sinama/…` içinde. Kişisel bilgi yazdırılmaz (yalnız sayı).
 
@@ -97,7 +105,7 @@ En az kodla tam iş. Türkçe adlar (ASCII), sıkı satırlar, yorum yalnız kod
 
 | Yol | İş |
 |---|---|
-| `cekirdek/` | pencere, çizim, girdi, menü, döngü, sınama sahnesi |
+| `cekirdek/` | pencere, çizim kaydı (`ciz`), çizici iş parçacığı (`cizici`), girdi, menü, döngü, takılma yığını (`yigin`), sınama sahnesi |
 | `gok.rs` | güneş / ay konumu, gök renkleri, masanın saati (`gok::unix()`, `gok::yerel()`) |
 | `ayarlar.rs` | kalıcı ayarlar + tema (`ayarlar::al()`, `degistir(|a| …)`, `dinle`) |
 | `kabuk.rs` | modüller arası komutlar (`kabuk::komut(Komut::…)`), sabitlenenler |
