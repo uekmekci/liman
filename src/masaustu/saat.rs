@@ -13,7 +13,7 @@ pub fn olcu(stil: u8, boyut: u8) -> Olcu {
     let b = (boyut as usize).min(2);
     let f = [112.0, 160.0, 216.0][b];
     let boy = f * match stil { 4 => 1.5, 5 => 1.31, 6 => 1.62, _ => 0.70 };
-    let cizgi = (f * if stil == 3 { 3.12f32 } else { 2.62 }).round();
+    let cizgi = (f * match stil { 1 => 3.08, 3 => 3.42, _ => 2.86f32 }).round();
     Olcu { f, cizgi, kenar: (f * 0.46).round(), ust: (f * 1.36).max(boy + 14.0).round(), alt: 44.0 + 6.0 * b as f32, boy, yazi: [13.0, 15.0, 18.0][b] }
 }
 /// Rakamların, soluk parçaların ve saniyenin rengi.
@@ -37,6 +37,7 @@ impl Saat {
         self.golge = (1.0 - 0.183 / l.max(0.05).powf(2.2) + sapma).clamp(0.12, 0.6);
         let (_, d, h) = renk.oklch(); self.ton = if d < 0.02 { 260.0 } else { h };
     }
+    #[cfg(test)] pub fn koyu_mu(&self) -> bool { self.koyu }
     fn olcu() -> Olcu { let a = ayarlar::al(); olcu(a.saat_stil, a.saat_boyut) }
     /// Güneşin ortası (pencere içinde) ve yarıçapı.
     pub fn gunes(&self, g: &Gok) -> ((f32, f32), f32) { let o = Self::olcu(); let r = o.f * 0.13; ((o.kenar + r + (o.cizgi - 2.0 * r) * g.yol, o.ust - g.tirmanis * 0.78 * o.f), r) }
@@ -46,7 +47,7 @@ impl Saat {
 
 /// Çizginin üstünde duran şey. `k`: çizginin eni, alt kenarı çizgi.
 fn icerik(c: &Ciz, k: Kutu, o: &Olcu, stil: u8, (s, d, sn): (u16, u16, u16), b: Boya) {
-    let (f, y, m) = (o.f, k.alt_y(), k.mx());
+    let (f, y, m) = (o.f, k.alt_y() - o.f * 0.012, k.mx());
     let sd = format!("{s:02}:{d:02}");
     match stil {
         3 => {
@@ -79,12 +80,15 @@ fn icerik(c: &Ciz, k: Kutu, o: &Olcu, stil: u8, (s, d, sn): (u16, u16, u16), b: 
             let kl = f * 0.024;
             c.halka(n(m, my), r, b.soluk, kl);
             c.yay(n(m, my), r, 0.0, sn as f32 * 6.0, b.vurgu, kl);
-            taban(c, k.x, k.w, my + f * 0.15, &sd, yz(f * 0.50).kalin(300).orta().renk(b.ana));
-            taban(c, k.x, k.w, my + f * 0.41, &format!("{sn:02}"), yz(f * 0.17).kalin(400).esit().orta().renk(b.vurgu));
+            taban(c, k.x, k.w, my + f * 0.125, &sd, yz(f * 0.50).kalin(300).orta().renk(b.ana));
+            taban(c, k.x, k.w, my + f * 0.385, &format!("{sn:02}"), yz(f * 0.17).kalin(400).esit().orta().renk(b.vurgu));
         }
         _ => taban(c, k.x, k.w, y, &sd, yz(f).kalin(if stil == 1 { 700 } else { 300 }).orta().renk(b.ana)),
     }
 }
+
+/// Kaynağından uzaklaştıkça yumuşakça sönen ışık: kenarı seçilmez.
+pub fn sonen(r: Renk, guc: f32) -> [(f32, Renk); 6] { [(0.0, 1.0), (0.16, 0.74), (0.34, 0.42), (0.54, 0.18), (0.76, 0.05), (1.0, 0.0)].map(|(k, a)| (k, r.alfa(guc * a))) }
 
 /// Ayın aydınlık yüzü (evre: 0 yeni ay, 0,5 dolunay). Güney yarıkürede ters döner.
 fn ay_yolu(m: (f32, f32), r: f32, evre: f32, guney: bool) -> Yol {
@@ -131,16 +135,16 @@ impl Gorunum for Saat {
         // ---------- gök: ışığın halesi, güneş ya da ay
         let gok_k = kutu(0.0, 0.0, c.alan.w, y);
         let govde = if g.gunduz { Yol::kur(|p| { p.git(mx - r, my); p.yay(r, r, 0.0, false, true, mx + r, my); p.yay(r, r, 0.0, false, true, mx - r, my); p.kapat() }) } else { ay_yolu((mx, my), r, gok::ay_evresi(u), gok::konum().0 < 0.0) };
-        let hale = r * 3.5;
+        let (hale, hr) = (r * 3.5, isik.karis(g.isik.karis(Renk::BEYAZ, 0.4), k));
         let guc = (0.30 + 0.12 * uz) * (1.0 - 0.45 * k) * if g.gunduz { 1.0 } else { 0.55 };
         let boya = Boya { ana: ink, soluk: ink.alfa(0.34), vurgu: if k > 0.5 { ink.alfa(0.74) } else { isik } };
         let siluet = if g.gunduz { SILUET } else { Renk::h(0x141A2E) };
         let saat = (t.4, t.5, t.6);
         c.icinde(gok_k, |c| {
-            c.isik(kutu(mx - hale, my - hale, 2.0 * hale, 2.0 * hale), 0.0, n(mx, my), hale, hale, &[(0.0, isik.alfa(guc)), (0.30, isik.alfa(guc * 0.62)), (0.62, isik.alfa(guc * 0.18)), (1.0, isik.alfa(0.0))]);
+            c.isik(kutu(mx - hale, my - hale, 2.0 * hale, 2.0 * hale), 0.0, n(mx, my), hale, hale, &sonen(hr, guc));
             if !g.gunduz { c.daire(n(mx, my), r, ink.alfa(0.10)) } // ayın karanlık yüzü: dünya ışığı
             c.yol_doldur(&govde, isik);
-            if !g.gunduz { yolda(c, &govde, gok_k, |c| for (dx, dy, q) in [(-0.34, -0.30, 0.24), (0.26, -0.42, 0.15), (0.10, 0.18, 0.28), (-0.44, 0.34, 0.13)] { c.daire(n(mx + dx * r, my + dy * r), q * r, Renk::h(0x3A4670).alfa(0.13)) }) }
+            if !g.gunduz { yolda(c, &govde, gok_k, |c| for (dx, dy, q) in [(-0.34, -0.30, 0.24), (0.26, -0.42, 0.15), (0.10, 0.18, 0.28), (-0.44, 0.34, 0.13)] { c.daire(n(mx + dx * r, my + dy * r), q * r, Renk::h(0x3A4670).alfa(0.17)) }) }
             // ---------- çizginin üstünde duran
             if k < 0.99 { let g = Renk::SIYAH.alfa(self.golge * 0.55 * (1.0 - k)); icerik(c, zemin.kay(0.0, 1.0 + o.f * 0.008), &o, stil, saat, Boya { ana: g, soluk: g.alfa(0.4), vurgu: g }) }
         });
@@ -151,8 +155,8 @@ impl Gorunum for Saat {
         let cz = |a: f32, b: f32| Yol::kur(|p| { p.git(a, y); p.cizgi(b, y) });
         if k < 0.99 { c.cizgi(n(x0, y + 1.0), n(x1, y + 1.0), Renk::SIYAH.alfa(self.golge * 0.4 * (1.0 - k)), 1.5) }
         c.yol_isik_ciz(&cz(x0, x1), 1.5, n(mx, y), o.cizgi * 0.95, o.cizgi * 0.95, &[(0.0, isik), (0.12, isik.alfa(0.85)), (0.45, ink.alfa(0.46)), (1.0, ink.alfa(0.34))]);
-        if stil == 5 { c.cizgi(n(x0, y), n(x0 + o.cizgi * t.6 as f32 / 59.0, y), ink.alfa(0.95), 2.5) } // saniye çizginin üstünde ilerler
-        else { let yr = (26.0 + 70.0 * g.tirmanis) * o.f / 160.0; c.yol_isik_ciz(&cz((mx - yr).max(x0), (mx + yr).min(x1)), 3.0, n(mx, y), yr, yr, &[(0.0, isik.karis(Renk::BEYAZ, 0.35 * (1.0 - k))), (0.35, isik.alfa(0.85)), (1.0, isik.alfa(0.0))]) }
+        if stil == 5 && t.6 > 0 { c.cizgi(n(x0, y), n(x0 + o.cizgi * t.6.min(59) as f32 / 59.0, y), ink.alfa(0.95), 2.5) } // saniye çizginin üstünde ilerler
+        { let yr = (26.0 + 70.0 * g.tirmanis) * o.f / 160.0; c.yol_isik_ciz(&cz((mx - yr).max(x0), (mx + yr).min(x1)), 3.0, n(mx, y), yr, yr, &[(0.0, isik.karis(Renk::BEYAZ, 0.35 * (1.0 - k))), (0.35, isik.alfa(0.85)), (1.0, isik.alfa(0.0))]) }
         // gerçek gün doğumu ve batımında, günde iki kez: çizgiden tek bir ışık dalgası geçer
         if gok::kayma() == 0 { if self.gunduz.replace(g.gunduz).is_some_and(|e| e != g.gunduz) && super::kipirdar(c) { self.dalga = Some(c.zaman) } }
         if let Some(t0) = self.dalga {

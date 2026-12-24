@@ -73,10 +73,11 @@ impl Gorunum for Parca {
         let k = c.px_kutu(kutu((c.alan.w - w) / 2.0, 0.0, w, h));
         let r = 15.0 + 7.0 * q;
         c.p.govde(&[(k, r - 1.5)]);
-        let e = c.bolge_ayrinti(kimlik("govde"), k, Imlec::Ok, false, &if m.sanatci.is_empty() { m.baslik.clone() } else { format!("{}, {}", m.baslik, m.sanatci) }, Rol::Bilgi);
-        if (e.uzerinde || c.fare().is_some_and(|f| k.icinde(f.x, f.y))) && !self.acik { self.acik = true; self.cikti = None; c.surdur() }
+        let _ = c.bolge_ayrinti(kimlik("govde"), k, Imlec::Ok, false, &if m.sanatci.is_empty() { m.baslik.clone() } else { format!("{}, {}", m.baslik, m.sanatci) }, Rol::Bilgi);
+        let icerde = c.fare().is_some_and(|f| k.icinde(f.x, f.y)) || c.gi.surukleniyor();
+        if icerde && !self.acik { self.acik = true; c.surdur() }
+        if icerde { self.cikti = None } else if self.acik && self.cikti.is_none() { self.cikti = Some(c.zaman); c.sonra(230) }
         c.dolgu(k, r, tm.panel);
-        c.cerceve(k, r, tm.cizgi, c.ince());
 
         // ---------- ufuk: parçanın yolu
         let oran = if m.sure > 0.0 { m.simdi(c.zaman) / m.sure } else { 0.0 };
@@ -93,7 +94,7 @@ impl Gorunum for Parca {
         }
         let xp = x0 + (x1 - x0) * oran_g;
         let cz = |a: f32, b: f32| Yol::kur(|p| { p.git(a, y); p.cizgi(b, y) });
-        c.yol_ciz(&cz(x0, x1), Renk::BEYAZ.alfa(0.22), 1.5);
+        if m.sure > 0.0 || q < 0.5 { c.yol_ciz(&cz(x0, x1), Renk::BEYAZ.alfa(0.22), 1.5) }
         if m.sure > 0.0 {
             c.yol_ciz(&cz(x0, xp), g.isik.alfa(0.9), 1.5 + 0.5 * q);
             let yr = 26.0; c.yol_isik_ciz(&cz((xp - yr).max(x0), xp.max(x0 + 0.1)), 3.0, n(xp, y), yr, yr, &[(0.0, g.isik.karis(Renk::BEYAZ, 0.35)), (1.0, g.isik.alfa(0.0))]);
@@ -130,13 +131,13 @@ impl Gorunum for Parca {
                 if oa > 0.9 { for (s, ad, kom) in [(simge::ONCEKI, "Önceki parça", -1i8), if m.caliyor { (simge::DURAKLAT, "Duraklat", 0) } else { (simge::OYNAT, "Oynat", 0) }, (simge::SONRAKI, "Sonraki parça", 1)] { if c.simge_dugme(d.sol(36.0).ortala(34.0, 34.0), s, ad).tik { medya::komut(kom) } } }
                 let zy = yz(12.0).esit().renk(tm.soluk.alfa(oa));
                 let alt = kutu(k.x + 18.0, y - 8.0, k.w - 36.0, 16.0);
-                if m.sure > 0.0 { c.yazi(alt, &sure(oran_g * m.sure), zy); c.yazi(alt, &sure(m.sure), zy.sona()); }
+                if m.sure > 0.0 { c.yazi(alt, &sure(oran_g * m.sure), zy); c.yazi(alt, &sure(m.sure), zy.sona()); } else { c.yazi(alt, "Canlı yayın", zy); }
             });
         }
         if m.caliyor && c.p.gorunur() { c.sonra(1000) }
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
-        match o { Olay::FareCikti => { if self.acik { self.cikti = Some(zaman()); p.yenile() } } Olay::FareGit { .. } => self.cikti = None, _ => {} }
+        if matches!(o, Olay::FareCikti) { p.yenile() }
         false
     }
 }

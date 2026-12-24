@@ -23,10 +23,13 @@ pub fn degistir() {
     // kartın solunda; sığmazsa altında
     let (x, y) = if kx - b - w >= ex + b { (kx - b - w, ky) } else { (kx + kw - w, ky + kh + b) };
     p.tahmin.ile::<Tahmin, _>(|v, _| v.sec = 0);
-    p.tahmin.yerlestir(x.clamp(ex + b, (ex + ew - b - w).max(ex + b)), y.clamp(ey + b, (ey + eh - b - h).max(ey + b)), w, h);
+    let (x, y, g) = (x.clamp(ex + b, (ex + ew - b - w).max(ex + b)), y.clamp(ey + b, (ey + eh - b - h).max(ey + b)), px(super::GOLGE_PAY));
+    p.tahmin.yerlestir(x, y, w, h);
+    p.tahmin_golge.yerlestir(x - g, y - g, w + 2 * g, h + 2 * g);
+    p.tahmin_golge.belir(8.0, 0.0, 180);
     p.tahmin.belir(8.0, 0.0, 180);
 }
-fn kapat(p: &Pencere) { p.kaybol(6.0, 0.0, 130) }
+pub fn kapat(p: &Pencere) { if let Some(x) = pencereler() { x.tahmin_golge.kaybol(6.0, 0.0, 130) } p.kaybol(6.0, 0.0, 130) }
 
 /// Sıcaklığın rengi: buzdan kora.
 fn isi_rengi(d: f32) -> Renk {
@@ -46,6 +49,7 @@ fn egri(y: &mut ciz::YolKurucu, n: &[(f32, f32)]) {
 }
 
 impl Tahmin {
+    #[cfg(test)] pub fn secili(&self) -> usize { self.sec }
     fn gunler(&mut self, c: &mut Ciz, a: Kutu, h: &Hava, u: i64) {
         let t = t();
         let l = &h.gunler;
@@ -116,7 +120,7 @@ impl Tahmin {
             let saat = |x: i64| { let y = (x + h.fark).rem_euclid(86_400); format!("{:02}:{:02}", y / 3600, y / 60 % 60) };
             let alt = s.alt(18.0);
             let y = c.px(alt.y - 5.0);
-            let (rx, ry) = (54.0, 34.0);
+            let (rx, ry) = (58.0, 34.0);
             let gk = gok::simdi();
             c.yol_ciz(&Yol::kur(|p| { p.git(s.mx() - rx, y); p.yay(rx, ry, 0.0, false, true, s.mx() + rx, y) }), t.cizgi.alfa(2.2), 1.5);
             if self.sec == 0 && gk.gunduz { let q = gk.yol * std::f32::consts::PI; c.icinde(kutu(s.x, s.y - 10.0, s.w, y - s.y + 10.0), |c| c.daire(n(s.mx() - rx * q.cos(), y - ry * q.sin()), 5.0, gk.isik)) }
@@ -133,7 +137,7 @@ impl Tahmin {
             let mut k = a.sutun(i as usize, 8, 0.0);
             let simdi = (0..3 * 3600).contains(&(u - gece - i * 3 * 3600));
             c.yazi(k.ust(20.0), &format!("{:02}", i * 3), yz(12.0).orta().kalin(if simdi { 600 } else { 400 }).renk(if simdi { t.yazi } else { t.soluk })); k.ust(4.0);
-            c.simge(k.ust(18.0).ortala(16.0, 16.0), veri::hava_simgesi(s.kod, (7..19).contains(&(i * 3))), t.yazi.alfa(0.8)); k.ust(4.0);
+            c.simge(k.ust(18.0).ortala(16.0, 16.0), veri::hava_simgesi(s.kod, g.dogus.zip(g.batis).map_or((7..19).contains(&(i * 3)), |(d, b)| (d - 1800..b).contains(&(gece + i * 3 * 3600)))), t.yazi.alfa(0.8)); k.ust(4.0);
             c.yazi(k.ust(20.0), &veri::derece(s.sicaklik), yz(13.0).kalin(600).orta().renk(t.yazi));
         }
     }
@@ -143,7 +147,6 @@ impl Gorunum for Tahmin {
         let (t, u, k) = (t(), gok::unix(), c.alan);
         c.p.govde(&[(k, KOSE - 2.0)]);
         c.dolgu(k, KOSE, t.panel);
-        c.cerceve(k, KOSE, t.cizgi, c.ince());
         let (hava, hata, suruyor) = veri::al();
         let mut a = k.ic2(24.0, 18.0);
         let Some(h) = hava.filter(|h: &Rc<Hava>| !h.gunler.is_empty()) else {
@@ -155,7 +158,7 @@ impl Gorunum for Tahmin {
         };
         self.sec = self.sec.min(h.gunler.len() - 1);
         let mut b = a.ust(30.0);
-        c.yazi(b, &format!("{} önce güncellendi", gok::kalan(((u - gok::kayma() - h.an) / 60).max(1) * 60)), yz(12.0).sona().renk(t.soluk));
+        c.yazi(b, &{ let y = u - gok::kayma() - h.an; if y < 90 { "Az önce güncellendi".into() } else { format!("{} önce güncellendi", gok::kalan(y)) } }, yz(12.0).sona().renk(t.soluk));
         let y20 = yz(20.0).baslik().kalin(500).renk(t.yazi);
         let w = olc(&h.yer.ad, y20).0.min(380.0);
         c.yazi(b.sol(w), &h.yer.ad, y20); b.sol(10.0);

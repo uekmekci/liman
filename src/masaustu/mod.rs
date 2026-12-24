@@ -9,7 +9,7 @@ use std::{cell::{Cell, RefCell}, sync::Arc};
 use windows::Win32::Foundation::HWND;
 
 #[derive(Clone)]
-struct Pencereler { saat: Pencere, tutamak: Pencere, golge: Pencere, kart: Pencere, tahmin: Pencere, parca: Pencere }
+struct Pencereler { saat: Pencere, tutamak: Pencere, golge: Pencere, kart: Pencere, tahmin: Pencere, tahmin_golge: Pencere, parca: Pencere }
 thread_local! {
     static P: RefCell<Option<Pencereler>> = const { RefCell::new(None) };
     static DUVAR: RefCell<Option<Arc<Duvar>>> = const { RefCell::new(None) };
@@ -29,7 +29,7 @@ pub fn kur() {
     let masa = |ad: &str, gecirgen: bool| Ayar { gecirgen, ..ac(Ayar::yeni(Tur::Masaustu, ad, 100.0, 100.0)) };
     let p = || -> windows::core::Result<Pencereler> { Ok(Pencereler {
         saat: Pencere::ac(masa("Saat", true), Saat::default())?, tutamak: Pencere::ac(masa("Güneş", false), Tutamak::default())?, golge: Pencere::ac(masa("Gölge", true), Golge::default())?,
-        kart: Pencere::ac(masa("Hava", false), Kart::default())?, tahmin: Pencere::ac(ac(Ayar::yeni(Tur::Panel, "14 günlük tahmin", 100.0, 100.0)), Tahmin::default())?, parca: Pencere::ac(ac(Ayar::yeni(Tur::Katman, "Çalan parça", 100.0, 100.0)), Parca::default())?,
+        kart: Pencere::ac(masa("Hava", false), Kart::default())?, tahmin: Pencere::ac(ac(Ayar::yeni(Tur::Panel, "14 günlük tahmin", 100.0, 100.0)), Tahmin::default())?, tahmin_golge: Pencere::ac(Ayar { gecirgen: true, ..ac(Ayar::yeni(Tur::Katman, "Gölge", 100.0, 100.0)) }, Golge { dx: 0.0, dy: 6.0, alfa: 0.36 })?, parca: Pencere::ac(ac(Ayar::yeni(Tur::Katman, "Çalan parça", 100.0, 100.0)), Parca::default())?,
     }) };
     match p() { Ok(p) => { for x in [&p.saat, &p.tutamak, &p.golge, &p.kart] { sira::bagla(x) } P.with(|x| *x.borrow_mut() = Some(p)) } Err(h) => return ayar::kaydet_satir("hata.txt", &format!("masaüstü araçları açılamadı: {h}")) }
     yerlestir();
@@ -56,7 +56,7 @@ pub fn durum(m: &Masa) {
         if yeni.1 { for ms in [80, 400] { sonra(ms, || if MASA.get().1 { sirala() }); } }
     }
     if once && !ortulu() { for x in [&p.saat, &p.tutamak, &p.kart] { x.yenile() } }
-    if yeni.0 == OnDurum::TamEkran && !yeni.1 { p.tahmin.gizle() }
+    if yeni.0 == OnDurum::TamEkran && !yeni.1 { tahmin::kapat(&p.tahmin) }
     parca::denetle();
 }
 fn sirala() { if let Some(p) = pencereler() { sira::uygula(MASA.get().1, [&p.tutamak, &p.saat, &p.kart, &p.golge].iter().filter(|x| x.gorunur()).map(|x| x.no()).collect()) } }
@@ -70,7 +70,7 @@ fn yerler(ekran: (f32, f32), cizgi: f32, boy: f32, saat_var: bool, bar_sagda: bo
     let y = ust + boy;
     let orta = (ekran.0 - cizgi) / 2.0;
     // geniş saat karta değmesin: sola kayar; oraya da sığmıyorsa kart alta iner
-    let x = orta.min(kart_x - 48.0 - cizgi);
+    let x = orta.min(kart_x - 32.0 - cizgi);
     if !saat_var || x >= 24.0 { Yer { cizgi: (x.max(24.0).min(orta.max(0.0)), y), kart: (kart_x, 110.0) } } else { Yer { cizgi: (orta.max(8.0), y), kart: (((ekran.0 - kart::EN) / 2.0).max(8.0), y + 72.0) } }
 }
 /// Pencereleri ayarlara ve ekrana göre yerleştirir, gösterir, gizler.
@@ -92,7 +92,7 @@ fn yerlestir() {
     let l = [(&p.golge, a.hava), (&p.kart, a.hava), (&p.saat, saat_var), (&p.tutamak, saat_var)];
     if l.iter().any(|(p, v)| *v && !p.gorunur()) { sira::uygula(MASA.get().1, l.iter().rev().filter(|x| x.1).map(|x| x.0.no()).collect()) }
     for (p, v) in l { if v { p.goster() } else { p.gizle() } p.yenile() }
-    if !a.hava { p.tahmin.gizle() }
+    if !a.hava { tahmin::kapat(&p.tahmin) }
     gunes_yeri();
     parca::denetle();
     sirala();
@@ -133,7 +133,14 @@ fn zaman_ilerledi() { veri::goge_ver(); gunes_yeri(); }
 const GOLGE_PAY: f32 = 34.0;
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Golge { dx: f32, dy: f32, alfa: f32 }
-impl Gorunum for Golge { fn ciz(&mut self, c: &mut Ciz) { c.golge(c.alan.ic(GOLGE_PAY).kay(self.dx, self.dy), kart::KOSE, 16.0, Renk::SIYAH.alfa((self.alfa * 50.0).round() / 50.0)) } }
+impl Gorunum for Golge {
+    fn ciz(&mut self, c: &mut Ciz) {
+        // çekirdeğin gölge dokusunun altı boştur (gövde hep üstündedir); burada gölge gövdeden kaydığı için içi dolu olmalı
+        let (k, y) = (c.alan.ic(GOLGE_PAY).kay(self.dx, self.dy), 18.0);
+        let (mut once, adim) = (0.0, 18);
+        for i in 1..=adim { let q = i as f32 / adim as f32; let a = self.alfa * q * q * (3.0 - 2.0 * q); c.dolgu(k.ic(-y + 2.0 * y * (q - 0.5 / adim as f32)), kart::KOSE + y * (1.0 - 1.4 * q), Renk::SIYAH.alfa(1.0 - (1.0 - a) / (1.0 - once))); once = a }
+    }
+}
 
 #[cfg(test)]
 pub mod sinama {
@@ -180,15 +187,135 @@ pub mod sinama {
     pub const KOYU: ([u32; 3], u32) = ([0x2A2E5E, 0x7A5573, 0xB87468], 0x2A2340);
     pub const GECE: ([u32; 3], u32) = ([0x070916, 0x0E1330, 0x141B40], 0x0A0F22);
     /// Bütün masaüstü pencerelerini duvar kâğıdının üstünde birleştirir.
-    pub fn resimle(mut m: sahne::Masa, ad: &str) { let p = pencereler().unwrap(); for x in [&p.golge, &p.kart, &p.saat, &p.tutamak, &p.tahmin, &p.parca] { if x.gorunur() { for _ in 0..3 { x.ciz_kare() } m.koy(x); } } m.kaydet(Path::new(&format!("target/masaustu/{ad}.png"))) }
+    pub fn resimle(mut m: sahne::Masa, ad: &str) { let p = pencereler().unwrap(); for x in [&p.golge, &p.kart, &p.saat, &p.tutamak, &p.tahmin_golge, &p.tahmin, &p.parca] { if x.gorunur() { for _ in 0..3 { x.ciz_kare() } m.koy(x); } } m.kaydet(Path::new(&format!("target/masaustu/{ad}.png"))) }
 
     #[test] fn gorunumler() {
         for (ad, saat, w, h) in [("sabah", 8.85, KOYU, ornek(2, 40, 7.4)), ("ogle", 13.0, AYDINLIK, ornek(1, 25, 12.6)), ("aksam", 17.2, KOYU, ornek(3, 80, 9.8)), ("gece", 22.0, GECE, ornek(0, 5, 6.1))] { resimle(kur_(saat, Some(h), w, |_| {}), ad) }
     }
+    #[test] fn sahneler() {
+        // kartın bütün gökleri tek resimde: açık, parçalı, bulutlu, sis, çiseleme, yağmur, kar, fırtına x öğle, akşam, gece
+        let mut m = sahne::Masa::yeni(8 * 510, 4 * 420, [Renk::h(0x3A4250); 3], Renk::h(0x3A4250));
+        for (j, saat) in [8.7, 13.0, 17.4, 23.0].into_iter().enumerate() { for (i, (kod, b)) in [(0u16, 0u32), (2, 40), (3, 95), (45, 90), (53, 80), (63, 90), (73, 90), (95, 100)].into_iter().enumerate() {
+            kur_(saat, Some(ornek(kod, b, 9.0)), KOYU, |a| a.saat_stil = if j == 1 { 2 } else { 0 });
+            let p = pencereler().unwrap(); p.kart.ciz_kare(); m.resim(&p.kart.goruntu().unwrap(), i as i32 * 510 + 15, j as i32 * 420 + 15);
+        } }
+        m.kaydet(Path::new("target/masaustu/gokler.png"));
+    }
+    fn kosede(x: &Pencere, m: &mut sahne::Masa, i: i32, j: i32) { x.ciz_kare(); m.resim(&x.goruntu().unwrap(), i, j) }
+    #[test] fn bicimler() {
+        for (ad, saat, w) in [("aydinlik", 10.16, AYDINLIK), ("koyu", 16.9, KOYU), ("gece", 1.63, GECE)] {
+            let mut m = sahne::Masa::yeni(3 * 900, 2 * 640, [Renk::h(w.0[0]), Renk::h(w.0[1]), Renk::h(w.0[1])], Renk::h(w.0[1]));
+            for (i, stil) in [0u8, 1, 3, 4, 5, 6].into_iter().enumerate() { kur_(saat, Some(ornek(2, 30, 9.0)), w, |a| { a.saat_stil = stil; a.hava = i % 2 == 0 }); kosede(&pencereler().unwrap().saat, &mut m, (i % 3) as i32 * 900 + 20, (i / 3) as i32 * 640 + 60) }
+            m.kaydet(Path::new(&format!("target/masaustu/bicim-{ad}.png")));
+        }
+    }
+    #[test] fn boyutlar() {
+        for b in [0u8, 2] { resimle(kur_(9.7, Some(ornek(3, 70, 9.0)), KOYU, |a| { a.saat_boyut = b; a.hava_dar = b == 0; a.saat_stil = if b == 0 { 0 } else { 3 } }), &format!("boyut-{b}")) }
+        // gizli: ne saat ne tutamak; kart güneşi kendisi gösterir
+        let m = kur_(13.0, Some(ornek(0, 0, 9.0)), KOYU, |a| a.saat_stil = 2); let p = pencereler().unwrap(); assert!(!p.saat.gorunur() && !p.tutamak.gorunur() && p.kart.gorunur()); resimle(m, "gizli");
+        kur_(13.0, None, KOYU, |a| a.hava = false); assert!(p.saat.gorunur() && !p.kart.gorunur() && !p.golge.gorunur());
+        // karanlık duvarda ak, aydınlıkta koyu yazı; arada kalınca değişmez
+        let mut s = Saat::default(); for (l, k) in [(0.7, true), (0.5, true), (0.4, false), (0.5, false)] { s.zemin(l, 0.1, Renk::BEYAZ); assert_eq!(s.koyu_mu(), k) }
+    }
+    #[test] fn tahmin_paneli() {
+        for (ad, saat, w) in [("ogle", 13.0, AYDINLIK), ("gece", 22.0, GECE)] {
+            let m = kur_(saat, Some(ornek(2, 40, 12.6)), w, |_| {});
+            let p = pencereler().unwrap();
+            let s = Sahne { p: p.kart.clone() };
+            s.tikla("Hava: 13°"); assert!(p.tahmin.gorunur(), "karta tıklayınca açılır");
+            let t = Sahne { p: p.tahmin.clone() }; t.durul();
+            assert!(p.tahmin.yer().0 + p.tahmin.boyut_px().0 < p.kart.yer().0, "kartın solunda");
+            if ad == "ogle" { t.tikla("Pazartesi, 28 Aralık"); t.fare(5.0, 5.0) }
+            resimle(m, &format!("tahmin-{ad}"));
+            t.t(windows::Win32::UI::Input::KeyboardAndMouse::VK_RIGHT); t.t(windows::Win32::UI::Input::KeyboardAndMouse::VK_END); t.t(windows::Win32::UI::Input::KeyboardAndMouse::VK_LEFT);
+            assert_eq!(p.tahmin.ile::<Tahmin, _>(|v, _| v.secili()), Some(12));
+            if ad == "ogle" { t.t(windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE) } else { s.tikla("Hava: 13°") }
+            t.durul(); assert!(!p.tahmin.gorunur(), "Esc ya da ikinci tıklama kapatır");
+        }
+        // veri yokken
+        let m = kur_(13.0, None, KOYU, |_| {}); let p = pencereler().unwrap(); veri::koy(Err(veri::Hata::Baglanti));
+        tahmin::degistir(); dongu::pompala(5); assert!(Sahne { p: p.tahmin.clone() }.var("Yeniden dene")); resimle(m, "tahmin-yok"); tahmin::kapat(&p.tahmin);
+    }
+    #[test] fn kart_halleri() {
+        let mut m = sahne::Masa::yeni(3 * 510, 2 * 420, [Renk::h(0x7A5573); 3], Renk::h(0x7A5573));
+        let p = || pencereler().unwrap();
+        let ad = || { let s = Sahne { p: p().kart.clone() }; s.durul(); s.adlar() };
+        kur_(13.0, None, KOYU, |_| {}); assert!(ad().iter().any(|a| a.contains("alınıyor"))); kosede(&p().kart, &mut m, 15, 15);
+        veri::koy(Err(veri::Hata::Baglanti)); assert!(ad().iter().any(|a| a.contains("Yeniden dene"))); kosede(&p().kart, &mut m, 525, 15);
+        kur_(13.0, None, KOYU, |a| a.sehir = "Atlantis".into()); veri::koy(Err(veri::Hata::SehirYok)); kosede(&p().kart, &mut m, 1035, 15);
+        let istenen = std::rc::Rc::new(RefCell::new(vec![])); let i2 = istenen.clone(); crate::kabuk::isleyen(move |k| i2.borrow_mut().push(k));
+        Sahne { p: p().kart.clone() }.tikla("Şehir bulunamadı"); assert_eq!(*istenen.borrow(), [crate::kabuk::Komut::Ayarlar]);
+        // eski veri: kart o saatin tahminini gösterir, ne kadar eski olduğunu söyler
+        kur_(20.5, Some(ornek(2, 40, 12.6)), KOYU, |_| {}); let mut h = ornek(2, 40, 12.6); h.an = G + 9 * 3600; veri::koy(Ok(h)); veri::koy(Err(veri::Hata::Baglanti)); kosede(&p().kart, &mut m, 15, 435);
+        kur_(9.0, Some(ornek(61, 90, -12.0)), KOYU, |a| a.hava_dar = true); kosede(&p().kart, &mut m, 525, 435);
+        // daralt / genişlet: tahmini açmaz, ayara yazılır
+        Sahne { p: p().kart.clone() }.tikla("Genişlet"); assert!(!ayarlar::al().hava_dar && !p().tahmin.gorunur() && p().kart.boyut().1 == kart::boy(false));
+        Sahne { p: p().kart.clone() }.tikla("Daralt"); assert!(ayarlar::al().hava_dar); assert!((p().kart.boyut().1 - kart::boy(true)).abs() < 1.0);
+        kur_(9.0, None, KOYU, |a| a.hava_dar = true); veri::koy(Err(veri::Hata::Sunucu)); kosede(&p().kart, &mut m, 1035, 435);
+        m.kaydet(Path::new("target/masaustu/kart-halleri.png"));
+    }
+    #[test] fn gunesi_cek() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        let m = kur_(13.0, Some(ornek(2, 40, 12.6)), KOYU, |_| {});
+        let p = pencereler().unwrap();
+        let t = Sahne { p: p.tutamak.clone() };
+        let (b, o) = (p.tutamak.boyut().0 / 2.0, p.tutamak.olcek());
+        // tutamak güneşin üstünde
+        let ((x, y), _) = p.saat.ile::<Saat, _>(|v, _| v.gunes(&gok::simdi())).unwrap();
+        let ((tx, ty), (sx, sy)) = (p.tutamak.yer(), p.saat.yer());
+        assert!((tx as f32 + b * o - sx as f32 - x * o).abs() < 2.0 && (ty as f32 + b * o - sy as f32 - y * o).abs() < 2.0);
+        // sağa çek: masa ileri gider, tutamak yerinde kalır, hava o saatin havası olur
+        t.bas(Dugme::Sol, b, b);
+        for i in 1..=10 { t.fare(b + 16.0 * i as f32, b + 4.0) }
+        let k = gok::kayma(); assert!((7200..18000).contains(&k), "{k}"); assert_eq!(p.tutamak.yer(), (tx, ty));
+        dongu::pompala(5); resimle(m, "cekilen-gunes");
+        t.birak(Dugme::Sol, b + 160.0, b + 4.0); dongu::pompala(10); for _ in 0..3 { p.saat.ciz_kare(); dongu::pompala(3) }
+        assert_eq!(gok::kayma(), 0, "bırakınca döner");
+        // hareketliyken yaylanarak döner ve durulur
+        p.saat.girdi(|g| g.sakin = false);
+        t.bas(Dugme::Sol, b, b); for i in 1..=4 { t.fare(b - 16.0 * i as f32, b) } assert!(gok::kayma() < -3000); t.birak(Dugme::Sol, b - 64.0, b);
+        let mut kare = 0; while gok::kayma() != 0 && kare < 400 { let e = gok::kayma().abs(); dongu::zaman_ileri(16.0); p.saat.ciz_kare(); dongu::pompala(0); assert!(gok::kayma().abs() <= e, "taşmaz"); kare += 1 }
+        assert!((20..160).contains(&kare), "{kare} kare"); p.saat.girdi(|g| g.sakin = true);
+        // klavye ve teker: 15 dakikalık adımlar; Esc döndürür
+        for _ in 0..4 { t.t(VK_RIGHT) } t.t(VK_LEFT); assert_eq!(gok::kayma(), 45 * 60); t.t(VK_ESCAPE); p.saat.ciz_kare(); dongu::pompala(5); assert_eq!(gok::kayma(), 0);
+        t.tekerle(b, b, -1.0); assert_eq!(gok::kayma(), -15 * 60); p.tutamak.ile::<Tutamak, _>(|v, p| { v.olay(&Olay::FareCikti, p) }); dongu::pompala(5); p.saat.ciz_kare(); dongu::pompala(5); assert_eq!(gok::kayma(), 0);
+    }
+    #[test] fn parca_seridi() {
+        let kapak = { let mut v = vec![]; for y in 0..96u32 { for x in 0..96u32 { let d = ((x as f32 - 60.0).powi(2) + (y as f32 - 36.0).powi(2)).sqrt(); let r = if d < 22.0 { Renk::h(0xF6C667) } else { Renk::h(0x3B2C6B).karis(Renk::h(0xD96C5F), y as f32 / 96.0) }; v.extend([(r.b * 255.0) as u8, (r.g * 255.0) as u8, (r.r * 255.0) as u8, 255]) } } Resim::yeni(96, 96, v) };
+        let md = |b: &str, s: &str, cal: bool, k: bool| Some(medya::MedyaDurum { baslik: b.into(), sanatci: s.into(), kapak: k.then(|| kapak.clone()), caliyor: cal, konum: 84.0, sure: 241.0, an: zaman() });
+        let m = kur_(17.2, Some(ornek(2, 40, 12.6)), KOYU, |_| {});
+        let p = pencereler().unwrap();
+        let ver = |m| { p.parca.ile::<Parca, _>(|v, _| v.kur(m)); parca::denetle(); dongu::pompala(5) };
+        ver(None); assert!(!p.parca.gorunur(), "bir şey çalmıyorken yok");
+        ver(md("Uzun İnce Bir Yoldayım", "Âşık Veysel", true, true)); assert!(p.parca.gorunur()); resimle(m, "parca");
+        let mut g = sahne::Masa::yeni(1300, 560, [Renk::h(0xDDE9EE); 3], Renk::h(0xDDE9EE));
+        let mut koy = |i: i32, j: i32| kosede(&p.parca, &mut g, i * 640 + 20, j * 60 + 20);
+        koy(0, 0); ver(md("Bir", "", true, false)); koy(1, 0);
+        ver(md("Çok uzun adı olan bir konser kaydı, ikinci bölüm (yeniden düzenlenmiş)", "Senfoni Orkestrası ve Korosu", true, false)); koy(0, 1);
+        let s = Sahne { p: p.parca.clone() };
+        s.fare(200.0, 12.0); s.durul(); koy(0, 2);
+        for a in ["Önceki parça", "Duraklat", "Sonraki parça", "Parçanın yeri"] { assert!(s.var(a), "{a}") }
+        ver(md("Uzun İnce Bir Yoldayım", "Âşık Veysel", false, true)); assert!(s.var("Oynat")); koy(1, 2);
+        let mut c = md("Radyo", "", true, false); if let Some(c) = &mut c { c.sure = 0.0 } ver(c); assert!(!s.var("Parçanın yeri"), "canlı yayında sarma yok"); koy(0, 5);
+        g.kaydet(Path::new("target/masaustu/parca-halleri.png"));
+        // imleç çekilince kısa süre sonra kapanır
+        s.fare(-50.0, -50.0); s.zaman_ileri(400.0); s.durul(); assert!(!s.var("Oynat") && !s.var("Duraklat"));
+        // tam ekranda, kaplanmış pencerede ve ayardan kapatılınca gizlenir; Win+D'de görünür
+        let d = |d, g| { durum(&Masa { durum: d, masaustu: g, ..Default::default() }); dongu::pompala(3); p.parca.gorunur() };
+        assert!(d(OnDurum::Normal, false) && !d(OnDurum::Kapli, false) && d(OnDurum::Kapli, true) && !d(OnDurum::TamEkran, false) && d(OnDurum::Masaustu, false));
+        ayarlar::degistir(|a| a.parca = false); dongu::pompala(5); assert!(!p.parca.gorunur()); ayarlar::degistir(|a| a.parca = true); dongu::pompala(5); assert!(p.parca.gorunur());
+        // duraklatılan bir dakika sonra çekilir
+        ver(md("Radyo", "", false, false)); assert!(p.parca.gorunur()); dongu::zaman_ileri(61_000.0); dongu::pompala(5); assert!(!p.parca.gorunur()); ver(None);
+    }
+    #[test] fn ortulunce_durur() {
+        kur_(13.0, Some(ornek(2, 40, 12.6)), KOYU, |_| {});
+        for (d, g, o) in [(OnDurum::Normal, false, false), (OnDurum::Kapli, false, true), (OnDurum::TamEkran, false, true), (OnDurum::Kapli, true, false)] { durum(&Masa { durum: d, masaustu: g, ..Default::default() }); assert_eq!(ortulu(), o) }
+        durum(&Masa::default());
+    }
     #[test] fn yerlesim() {
         let o = saat::olcu(0, 1);
-        let y = yerler((1280.0, 720.0), o.cizgi, o.boy, true, false);
-        assert!((y.cizgi.0 + o.cizgi / 2.0 - 640.0).abs() < 1.0 && y.kart == (1280.0 - kart::EN - 60.0, 110.0), "geniş ekranda saat ortada: {y:?}");
+        let y = yerler((1536.0, 864.0), o.cizgi, o.boy, true, false);
+        assert!((y.cizgi.0 + o.cizgi / 2.0 - 768.0).abs() < 1.0 && y.kart == (1536.0 - kart::EN - 60.0, 110.0), "geniş ekranda saat ortada: {y:?}");
         assert_eq!(yerler((1280.0, 720.0), o.cizgi, o.boy, true, true).kart.0, 1280.0 - kart::EN - 120.0, "sağdaki bara yer bırakır");
         for en in [640.0, 768.0, 1024.0, 1093.0, 1366.0, 1920.0, 3840.0] { for b in 0..3 { for s in [0, 3, 4, 5, 6] {
             let o = saat::olcu(s, b);

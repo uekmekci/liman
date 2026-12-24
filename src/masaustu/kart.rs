@@ -6,7 +6,8 @@ use crate::{ayarlar, cekirdek::*, gok::{self, Gok}, kabuk::{self, Komut}};
 pub const EN: f32 = 320.0;
 pub const KOSE: f32 = 20.0;
 const GOK: f32 = 92.0;
-pub fn boy(dar: bool) -> f32 { if dar { 88.0 } else { 256.0 } }
+/// Gösterecek veri yoksa kart boş gövdesiyle durmaz, dar biçimindedir.
+pub fn boy(dar: bool) -> f32 { if dar || veri::al().0.and_then(|h| h.anlik(gok::unix())).is_none() { 88.0 } else { 256.0 } }
 
 #[derive(Default)]
 pub struct Kart { /** hareketin başlama anı ve o ana kadar birikmiş yol (sn) */ hareket: Option<f64>, yol: f32, icerde: bool }
@@ -25,8 +26,9 @@ pub fn gokyuzu(c: &mut Ciz, k: Kutu, g: &Gok, s: Option<Saatlik>, disk: bool, z:
         c.gecis_dikey(k, 0.0, &[(0.0, g.ust), (0.55, g.orta), (1.0, g.ufuk)]);
         let m = n(k.x + 24.0 + (k.w - 48.0) * g.yol, k.alt_y() - g.tirmanis * k.h * 0.74);
         if !g.gunduz && b < 0.75 { for i in 0..22 { let (x, y) = (rast(i, 1), rast(i, 2) * 0.72); c.daire(n(k.x + x * k.w, k.y + 5.0 + y * k.h), 0.45 + 0.55 * rast(i, 3), Renk::BEYAZ.alfa((0.30 + 0.5 * rast(i, 4)) * (1.0 - b) * (-g.yukseklik / 9.0).clamp(0.0, 1.0))) } }
-        let hr = 120.0;
-        c.isik(kutu(m.x - hr, m.y - hr, 2.0 * hr, 2.0 * hr), 0.0, m, hr, hr, &[(0.0, g.isik.alfa(0.55 * (1.0 - 0.6 * b))), (0.35, g.isik.alfa(0.20 * (1.0 - 0.6 * b))), (1.0, g.isik.alfa(0.0))]);
+        // güneş saattedir; kartta yalnız ufka vuran ışığı görünür
+        let (o, rx, ry) = if disk { (m, 120.0, 120.0) } else { (n(m.x, k.alt_y()), 170.0, k.h * 0.95) };
+        c.isik(kutu(o.x - rx, o.y - ry, 2.0 * rx, 2.0 * ry), 0.0, o, rx, ry, &super::saat::sonen(g.isik, if g.gunduz { 0.62 } else { 0.42 } * (1.0 - 0.6 * b)));
         if disk { c.daire(m, 10.0, g.isik.alfa(1.0 - 0.5 * b)) }
         // bulutlar: ufuk renginde geniş, yumuşak kümeler; tabanları düz, sayıları ve koyulukları bulutluluktan
         let buz = if g.gunduz { g.ufuk.karis(Renk::BEYAZ, 0.45) } else { g.ufuk.karis(Renk::h(0x8C9AC8), 0.40) };
@@ -39,10 +41,10 @@ pub fn gokyuzu(c: &mut Ciz, k: Kutu, g: &Gok, s: Option<Saatlik>, disk: bool, z:
             let tur = k.w + 4.0 * r;
             let x = k.x - 2.0 * r + (((i as f32 + 0.5 * rast(i, 6)) * 0.618_034 + 0.30).fract() * tur + z * (3.0 + 2.5 * rast(i, 7))) % tur;
             let y = k.y + k.h * if agir { 0.12 + 0.22 * rast(i, 8) } else { 0.24 + 0.46 * rast(i, 8) };
-            for (dx, dy, q) in [(-0.95, 0.10, 0.62), (0.0, -0.10, 1.0), (0.85, 0.06, 0.74), (1.65, 0.16, 0.46)] {
-                let (rx, ry) = (r * q * 1.15, r * q * 0.44);
-                let o = n(x + dx * r, y + dy * r);
-                c.isik(kutu(o.x - rx, o.y - ry, 2.0 * rx, 2.0 * ry), 0.0, o, rx, ry, &[(0.0, buz.alfa(0.62)), (0.45, buz.alfa(0.42)), (1.0, buz.alfa(0.0))]);
+            // küme: geniş yatık taban, üstünde üç kabarma
+            for (dx, dy, qx, qy, al) in [(0.0, 0.20, 1.9, 0.26, 0.50), (-0.62, 0.02, 0.72, 0.34, 0.46), (0.10, -0.12, 0.92, 0.46, 0.52), (0.88, 0.04, 0.66, 0.30, 0.42)] {
+                let (rx, ry, o) = (r * qx, r * qy, n(x + dx * r, y + dy * r));
+                c.isik(kutu(o.x - rx, o.y - ry, 2.0 * rx, 2.0 * ry), 0.0, o, rx, ry, &[(0.0, buz.alfa(al)), (0.35, buz.alfa(al * 0.80)), (0.70, buz.alfa(al * 0.28)), (1.0, buz.alfa(0.0))]);
             }
         }
         match sh {
@@ -57,7 +59,7 @@ pub fn gokyuzu(c: &mut Ciz, k: Kutu, g: &Gok, s: Option<Saatlik>, disk: bool, z:
                 let y = k.y - 4.0 + (rast(i, 10) * h + z * (11.0 + 9.0 * rast(i, 11))) % h;
                 c.daire(n(k.x + rast(i, 12) * k.w + 3.0 * (z * 1.4 + i as f32).sin(), y), 0.8 + 1.0 * rast(i, 13), Renk::BEYAZ.alfa(0.45 + 0.45 * rast(i, 14)));
             },
-            Sahne::Sis => for i in 0..5 { let y = k.y + k.h * (0.30 + 0.15 * i as f32); let o = n(k.mx() + (rast(i, 5) - 0.5) * 120.0 + z * 4.0, y); c.isik(kutu(k.x, y - 9.0, k.w, 18.0), 0.0, o, 190.0, 9.0, &[(0.0, buz.karis(Renk::BEYAZ, 0.3).alfa(0.75)), (0.5, buz.karis(Renk::BEYAZ, 0.3).alfa(0.42)), (1.0, buz.alfa(0.0))]) },
+            Sahne::Sis => for i in 0..4 { let o = n(k.mx() + (rast(i, 5) - 0.5) * 150.0 + z * 4.0, k.y + k.h * (0.42 + 0.17 * i as f32)); let r = buz.karis(Renk::BEYAZ, if g.gunduz { 0.35 } else { 0.10 }); c.isik(kutu(k.x, o.y - 19.0, k.w, 38.0), 0.0, o, 210.0, 19.0, &super::saat::sonen(r, 0.62)) },
             _ => {}
         }
         if simsek > 0.0 { c.dolgu(k, 0.0, Renk::h(0xE8EAFF).alfa(simsek)) }
@@ -105,7 +107,7 @@ impl Gorunum for Kart {
         ic.ust(if dar { 7.0 } else { 14.0 });
         let mut r = ic.ust(48.0);
         let d = r.sag(28.0).ortala(28.0, 28.0);
-        if c.simge_dugme(d.kay(6.0, 0.0), if dar { simge::ALT } else { simge::UST }, if dar { "Genişlet" } else { "Daralt" }).tik { birazdan(|| ayarlar::degistir(|a| a.hava_dar = !a.hava_dar)) }
+        if an.is_some() && c.simge_dugme(d.kay(6.0, 0.0), if dar { simge::ALT } else { simge::UST }, if dar { "Genişlet" } else { "Daralt" }).tik { birazdan(|| ayarlar::degistir(|a| a.hava_dar = !a.hava_dar)) }
         r.sag(4.0);
         let iki = |c: &mut Ciz, mut r: Kutu, a: &str, b: &str| { let mut r = r.ust(48.0).ortala(r.w, 40.0); c.yazi(r.ust(21.0), a, yz(15.0).kalin(600).renk(t.yazi)); c.yazi(r, b, yz(13.0).renk(t.soluk)); };
         let Some((h, s)) = hava.as_ref().zip(an) else {
@@ -127,12 +129,9 @@ impl Gorunum for Kart {
         let sr = ic.ust(42.0);
         let l = h.sirada(u, 6);
         for (i, (ad, s)) in l.iter().enumerate() {
-            let mut x = sr.sutun(i, 6, 0.0);
-            // ilk ve son sütun kenara yaslanır: satır kartın iki kenarıyla hizalı
-            let hiza = |y: Yz| if i == 0 { y } else if i == 5 { y.sona() } else { y.orta() };
-            if i > 0 && i < 5 { x = x.kay((i as f32 - 2.5) * 3.0, 0.0) }
-            c.yazi(x.ust(18.0), ad, hiza(yz(12.0).renk(t.soluk)));
-            c.yazi(x, &veri::derece(s.sicaklik), hiza(yz(15.0).kalin(600).renk(t.yazi)));
+            let mut x = kutu(sr.x + i as f32 * (sr.w - 24.0) / 5.0, sr.y, 44.0, sr.h);
+            c.yazi(x.ust(18.0), ad, yz(12.0).renk(t.soluk));
+            c.yazi(x, &veri::derece(s.sicaklik), yz(15.0).kalin(600).renk(t.yazi));
         }
         ic.ust(12.0);
         // ---------- yer ve günün aralığı

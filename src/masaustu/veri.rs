@@ -195,6 +195,7 @@ pub fn goge_ver() {
 pub fn koy(s: Sonuc<Hava>) {
     ile(|d| match s { Ok(h) => (d.hava, d.hata, d.bulut) = (Some(Rc::new(h)), None, None), Err(e) => d.hata = Some(e) });
     goge_ver();
+    birazdan(super::yerlestir);
     hepsini_yenile();
 }
 #[cfg(test)] pub fn sifirla() { ile(|d| *d = Durum::default()) }
