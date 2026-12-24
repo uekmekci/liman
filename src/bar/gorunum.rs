@@ -10,7 +10,7 @@ use crate::{cekirdek::*, gok};
 use windows_numerics::Vector2;
 
 /// Bardaki bir öğe ve o anki durumu.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Oge {
     pub u: Uyg, pub sabitli: bool,
     /// Açık pencereleri (en son kullanılan önce).
@@ -62,6 +62,7 @@ impl Yon {
     pub fn yeni(konum: u8) -> Yon { Yon { konum, bas: UC } }
     pub fn dikey(self) -> bool { self.konum >= 2 }
     /// Pencere boyutu: bar uzunluğu ve kalınlığından.
+    #[cfg(test)]
     pub fn pencere(self, l: f32, t: f32) -> (f32, f32) { let (a, b) = (l + 2.0 * UC, t + PAY + KENAR); if self.dikey() { (b, a) } else { (a, b) } }
     pub fn xy(self, t: f32, u: f32, v: f32) -> Vector2 {
         let u = u + self.bas;
@@ -104,32 +105,37 @@ pub struct BarGorunum {
     surukle: Option<Surukle>,
     bekleyen: Option<(usize, f64)>, onizlenen: Option<usize>,
     /// Güneş çekiliyor: başladığı andaki masa saati farkı.
-    cekiliyor: bool, /** bırakıldı, yaylanıp dönüyor (başkasının çekişine karışmasın) */ donuyor: bool, icerde: bool, dalga: f32, soruldu: f64,
+    cekiliyor: bool, /** bırakıldı, yaylanıp dönüyor (başkasının çekişine karışmasın) */ donuyor: bool, icerde: bool, dalga: f32, soruldu: f64, /** göstergenin son hedefi */ seviye: f32,
 }
 
 /// Bar üzerindeki parçaların u konumları.
-struct Yerlesim { o: f32, uzun: f32, ogeler: f32, medya: f32, medya_en: f32, gosterge: f32, saat: f32, denetim: f32 }
+struct Yerlesim { o: f32, uzun: f32, /** içeriğin kendi uzunluğu */ ic: f32, ogeler: f32, medya: f32, medya_en: f32, gosterge: f32, saat: f32, denetim: f32 }
 
 impl BarGorunum {
     pub fn yeni(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
-        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, dalga: 0.0, soruldu: -9.0 }
+        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, dalga: 0.0, soruldu: -9.0, seviye: 0.0 }
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
-        let m = self.medya.as_ref().map_or(0.0, |_| if dik { HUCRE } else { 250.0 });
         let g = if self.gosterge.is_some() { HUCRE } else { 0.0 };
         let st = if self.saat { if dik { 40.0 } else { 58.0 } } else { 0.0 };
         let d = 66.0;
         let bosluk = 13.0;
-        let ham = 8.0 + HUCRE + bosluk + self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk } + if m > 0.0 { m + bosluk } else { 0.0 } + g + st + d + 8.0;
+        let gerisi = 8.0 + HUCRE + bosluk + self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk } + g + st + d + 8.0;
+        // yer darsa (1366×768'de çok program) her şey küçülmeden önce çalan parça yalnız kapağına iner
+        let m = self.medya.as_ref().map_or(0.0, |_| if dik || gerisi + 250.0 + bosluk > self.en_uzun { HUCRE } else { 250.0 });
+        let ham = gerisi + if m > 0.0 { m + bosluk } else { 0.0 };
         let o = (self.en_uzun / ham).min(1.0);
         let ogeler = (8.0 + HUCRE + bosluk) * o;
         let uzun = (ham * o).max(self.en_az.min(self.en_uzun));
-        let medya = ogeler + (self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk }) * o + uzun - ham * o; // sağdaki küme sağ uca yaslanır
+        let medya = ogeler + (self.ogeler.len() as f32 * HUCRE + if self.ogeler.is_empty() { 0.0 } else { bosluk }) * o;
         let gosterge = medya + if m > 0.0 { (m + bosluk) * o } else { 0.0 };
-        Yerlesim { o, uzun, ogeler, medya, medya_en: m * o, gosterge, saat: gosterge + g * o, denetim: gosterge + (g + st) * o }
+        Yerlesim { o, uzun, ic: ham * o, ogeler, medya, medya_en: m * o, gosterge, saat: gosterge + g * o, denetim: gosterge + (g + st) * o }
     }
-    /// İçeriğe göre pencere boyutu (DIP).
+    /// Konumlar içeriğin başına göredir; bar içerikten uzunsa (panel için uzadı) içerik ortada durur: `kay` kadar içeride başlar.
+    fn kaydir(y: Yerlesim, kay: f32) -> Yerlesim { Yerlesim { ogeler: y.ogeler + kay, medya: y.medya + kay, gosterge: y.gosterge + kay, saat: y.saat + kay, denetim: y.denetim + kay, ..y } }
+    /// İçeriğe göre pencere boyutu (DIP): sınama sahnesi barı tam boyunda açar.
+    #[cfg(test)]
     pub fn boyut(&self) -> (f32, f32) { let y = self.yerlesim(); self.yon.pencere(y.uzun, KALIN * y.o) }
     /// Çizginin başlangıcı (`uz` uzunluğundaki pencerede) ve uzunluğu: paneller buna bağlanır.
     pub fn cizgi_yeri(&self, pencere_uz: f32) -> (Vector2, f32) { let y = self.yerlesim(); (Yon { bas: (pencere_uz - y.uzun) / 2.0, ..self.yon }.xy(KALIN * y.o, 0.0, 0.0), y.uzun) }
@@ -154,12 +160,39 @@ impl BarGorunum {
         self.yap(Eylem::Sabitler(m), p);
     }
 
-    /// Başka pencereden (denetim merkezi, başlatıcı) sürüklenen kısayol barın üstünde mi? Yer pencere koordinatında; None: ayrıldı.
-    pub fn disaridan(&mut self, u: &Uyg, yer: Option<Vector2>) { self.surukle = yer.map(|y| Surukle { u: u.clone(), kaynak: None, yer: y, ara: self.ogeler.len(), birles: None }) }
+    /// Başka pencereden sürüklenen (denetim merkezi, başlatıcı; Gezgin'den dosya: `u` boş, resmini Windows çizer) barın üstünde mi?
+    /// Yer pencere koordinatında; None: ayrıldı. Dönen: bir şey değişti mi.
+    pub fn disaridan(&mut self, u: &Uyg, yer: Option<Vector2>) -> bool {
+        match (&mut self.surukle, yer) {
+            (Some(s), _) if s.kaynak.is_some() => false, // bardaki kendi sürüklemesine karışmaz
+            (None, None) => false,
+            (s, None) => { *s = None; true }
+            (Some(s), Some(y)) => { let d = s.yer != y || s.u.yol != u.yol; s.yer = y; if s.u.yol != u.yol { s.u = u.clone() } d }
+            (s, Some(y)) => { *s = Some(Surukle { u: u.clone(), kaynak: None, yer: y, ara: self.ogeler.len(), birles: None }); true }
+        }
+    }
     /// Dışarıdan sürüklenen bırakıldı.
     pub fn disaridan_birak(&mut self, p: &Pencere) { if let Some(s) = self.surukle.take() { self.birak(s, p) } }
+    /// Gezgin'den bırakılan dosya, program ve klasörler: hepsi bırakılan yere, kendi sıralarıyla.
+    pub fn dosya_birak(&mut self, l: Vec<Uyg>, yer: Vector2, p: &Pencere) {
+        self.disaridan(&Uyg::default(), Some(yer));
+        let y = self.yerlesim();
+        self.yeri_bul(y.ogeler + (y.uzun - y.ic) / 2.0, y.o, zaman());
+        if let Some(s) = self.surukle.take_if(|s| s.kaynak.is_none()) { for u in l.into_iter().rev() { self.birak(Surukle { u, kaynak: None, ..s }, p) } }
+    }
+    /// Sürüklenenin altındaki yer: araya mı girecek, hangi öğeyle birleşecek? `ogeler`: ilk hücrenin başı (u).
+    fn yeri_bul(&mut self, ogeler: f32, o: f32, z: f64) {
+        let Some(s) = &mut self.surukle else { return };
+        let h = (self.yon.uv(KALIN * o, s.yer).0 - ogeler) / (HUCRE * o);
+        let hedef = (h.max(0.0) as usize).min(self.ogeler.len().saturating_sub(1));
+        // hücrenin orta bölümünde: birleştir (klasör); kenarlarında: araya gir
+        let birles = (h >= 0.0 && h < self.ogeler.len() as f32 && (0.30..0.70).contains(&(h - hedef as f32)) && Some(hedef) != s.kaynak && !s.u.klasor() && self.ogeler[hedef].sabitli).then_some(hedef);
+        s.birles = match (birles, s.birles) { (Some(a), Some((b, t0))) if a == b => Some((b, t0)), (Some(a), _) => Some((a, z)), _ => None };
+        s.ara = ((h + 0.5).max(0.0) as usize).min(self.ogeler.len());
+    }
     fn birak(&mut self, s: Surukle, p: &Pencere) {
-        if let Some((i, _)) = s.birles {
+        // klasör olmayan bir öğeyle birleşme için yarım saniye beklemek gerekir; o ana kadar araya girme sayılır
+        if let Some((i, _)) = s.birles.filter(|(i, t0)| self.ogeler.get(*i).is_some_and(|o| o.u.klasor() || zaman() - t0 >= 0.5)) {
             let h = self.ogeler[i].u.clone();
             if h.klasor() { self.sabit_degis(p, |l| klasore(l, &s.u, Some(&h.yol))) }
             else { self.sabit_degis(p, |l| { if !sabitli(l, &h) { l.push(h.clone()) } klasore(l, &h, None); let k = l.iter().find(|x| x.klasor() && sabitli(&x.uyeler, &h)).map(|k| k.yol.clone()); if let Some(k) = k { klasore(l, &s.u, Some(&k)) } }) }
@@ -168,7 +201,9 @@ impl BarGorunum {
         // araya bırakma: sıradaki öğenin yerine
         let sira: Vec<Uyg> = self.ogeler.iter().enumerate().filter(|(i, o)| o.sabitli && Some(*i) != s.kaynak).map(|(_, o)| o.u.clone()).collect();
         let once = self.ogeler.iter().enumerate().filter(|(i, o)| o.sabitli && Some(*i) != s.kaynak && *i < s.ara).count();
-        self.sabit_degis(p, |l| { *l = sira; l.retain(|x| !x.ayni(&s.u)); let i = once.min(l.len()); for k in l.iter_mut() { k.uyeler.retain(|x| !x.ayni(&s.u)) } l.insert(i, s.u); l.retain(|x| !x.klasor() || !x.uyeler.is_empty()) });
+        // sabitli öğe sırasından zaten çıkarıldı: aynı programın öbür kısayolu (ikinci tarayıcı profili) onunla birlikte silinmesin
+        let yerinde = s.kaynak.is_some_and(|k| self.ogeler[k].sabitli);
+        self.sabit_degis(p, |l| { *l = sira; if !yerinde { l.retain(|x| !x.ayni(&s.u)); for k in l.iter_mut() { k.uyeler.retain(|x| !x.ayni(&s.u)) } } let i = once.min(l.len()); l.insert(i, s.u); l.retain(|x| !x.klasor() || !x.uyeler.is_empty()) });
     }
 
     fn oge_menusu(&self, i: usize) -> Menu<BarGorunum> {
@@ -244,12 +279,15 @@ pub fn oge_ciz(c: &Ciz, k: Kutu, u: &Uyg, opak: f32) {
         for (i, x) in u.uyeler.iter().take(4).enumerate() { oge_ciz(c, c.px_kutu(kutu(k.x + p + (i % 2) as f32 * (b + k.w * 0.08), k.y + p + (i / 2) as f32 * (b + k.w * 0.08), b, b)), x, opak) }
     } else if let Some((_, _, s, r)) = kisayol(&u.yol) { karo(c, k, *s, Renk::h(*r), opak) }
     else if let Some(r) = &u.simge { c.resim(k, r, opak) }
-    else { c.dolgu(k, k.w * 0.27, t().secili.alfa(opak)); c.yazi(k, &u.ad.chars().next().unwrap_or('?').to_uppercase().to_string(), yz(k.h * 0.5).kalin(600).orta().renk(t().yazi.alfa(opak))); }
+    else { c.dolgu(k, k.w * 0.27, t().secili.alfa(opak)); c.yazi(k, &match u.ad.chars().next().unwrap_or('?') { 'i' => "İ".to_string(), h => h.to_uppercase().to_string() }, yz(k.h * 0.5).kalin(600).orta().renk(t().yazi.alfa(opak))); }
 }
 
 /// Cam küre içinde su seviyesi: pil, bellek, işlemci.
-fn kure(c: &mut Ciz, m: Vector2, r: f32, g: &Gosterge, id: u64) {
-    let v = c.yaylan(id, g.yuzde as f32 / 100.0, 60.0).clamp(0.0, 1.0);
+fn kure(c: &mut Ciz, m: Vector2, r: f32, g: &Gosterge, id: u64, son: &mut f32) {
+    let h = g.yuzde as f32 / 100.0;
+    let fark = (h - std::mem::replace(son, h)).abs();
+    if fark > 0.0 && fark < 0.1 { c.gi.yay_kur(id, h) } // işlemci iki saniyede bir değişir: küçük oynama için canlandırma yok
+    let v = c.yaylan(id, h, 200.0).clamp(0.0, 1.0);
     c.daire(m, r, Renk::BEYAZ.alfa(0.08));
     let ic = r - 1.5;
     if v > 0.02 {
@@ -271,12 +309,15 @@ impl Gorunum for BarGorunum {
         let y = self.yerlesim();
         // bar pencerenin ortasındadır; program açılıp kapandıkça iki yana yumuşakça uzar, kısalır (pencere boyutu değişmez)
         let uz = c.yaylan(kimlik("uzun"), y.uzun, 420.0);
+        // uzayan bar iki ucundan uzar: içerik (az önce tıklanan düğme de) ekranda yerinden oynamaz, kümelerin arası açılmaz
+        let ort = (uz - y.ic) / 2.0;
+        let y = Self::kaydir(y, ort);
         self.yon.bas = c.px((if self.yon.dikey() { c.alan.h } else { c.alan.w } - uz) / 2.0);
         let yon = self.yon;
         let (o, tk) = (y.o, KALIN * y.o);
         let p = c.p.clone();
         let z = c.zaman;
-        c.fareyi_izle();
+        if !self.cekili { c.fareyi_izle() } // yalnız çizgi görünürken dalga yok
         let b = |x: f32| x * o;
         let dr = b(KOSE);
 
@@ -300,8 +341,8 @@ impl Gorunum for BarGorunum {
         self.icerde = icerde;
         if icerde { self.dalga = c.yaylan(kimlik("dalga-m"), hu, 680.0) } // imleç çıkınca dalga olduğu yerde söner
         let m = self.dalga.clamp(0.0, uz);
-        let boy = c.yaylan_sonum(kimlik("dalga-b"), if icerde { b(6.0) } else { 0.0 }, 256.0, 0.75).max(0.0);
-        self.halkalar.retain(|(_, t0)| z - t0 < 0.6);
+        let boy = 25.0 * c.yaylan_sonum(kimlik("dalga-b"), if icerde { b(6.0) } else { 0.0 } / 25.0, 256.0, 0.75).max(0.0); // 1/25: yay 0,1 DIP'in altında biter, görünmeyen sonu çizilmez
+        self.halkalar.retain(|(_, t0)| z - t0 < 0.45); // sonrası 0,1 DIP'ten az
         if !self.halkalar.is_empty() { c.surdur() }
         let halkalar = if c.gi.sakin { vec![] } else { self.halkalar.clone() };
         let d = Dalga { m, boy, halkalar: &halkalar, z, uzun: uz };
@@ -379,21 +420,22 @@ impl Gorunum for BarGorunum {
         let ayrac = |c: &Ciz, u: f32| { let k = kut(u, tk * 0.30, 0.0, tk * 0.40); if yon.dikey() { c.ayrac_y(k.x, k.y, k.w, Renk::BEYAZ.alfa(0.16)) } else { c.ayrac_d(k.x, k.y, k.h, Renk::BEYAZ.alfa(0.16)) } };
 
         // ---------- başlatıcı
-        let u0 = b(8.0 + HUCRE / 2.0);
-        let e = c.bolge_ayrinti(kimlik("baslat"), hucre(b(8.0), b(HUCRE)), Imlec::El, true, "Uygulamalar", Rol::Dugme);
+        let u0 = ort + b(8.0 + HUCRE / 2.0);
+        let e = c.bolge_ayrinti(kimlik("baslat"), hucre(ort + b(8.0), b(HUCRE)), Imlec::El, true, "Uygulamalar", Rol::Dugme);
         let q = c.gec(kimlik("baslat-g"), self.baslatici_acik);
         ufuk_isareti(c, simge_yeri(c, u0, b(SIMGE)), q, tm.yazi);
         c.ipucu(&e, "Uygulamalar");
         bilesen::halka(c, &e, 10.0);
         if e.basti { self.halkala(u0, z); c.surdur() }
         if e.tik { self.yap(Eylem::Baslatici(u0), &p) }
-        ayrac(c, b(8.0 + HUCRE + 6.5));
+        ayrac(c, ort + b(8.0 + HUCRE + 6.5));
 
         // ---------- uygulamalar
         let mut sag: Option<usize> = None;
+        let mut bar_sag = ze.sag || ge.sag || e.sag; // simge dışında her yer
         let mut uzerinde: Option<(usize, f32)> = None;
         let mut baslayan: Option<Surukle> = None;
-        let mut birakilan = false;
+        let (mut birakilan, mut tutuluyor) = (false, false);
         let kaynak = self.surukle.as_ref().and_then(|s| s.kaynak);
         for i in 0..self.ogeler.len() {
             // sürüklenen öğe çıkmış, ara açılmış gibi yerleş
@@ -402,14 +444,14 @@ impl Gorunum for BarGorunum {
                 if s.kaynak.is_some_and(|k| i > k) { sira -= 1.0 }
                 if s.birles.is_none() { let a = s.ara - s.kaynak.is_some_and(|k| k < s.ara) as usize; if sira >= a as f32 { sira += 1.0 } } else if s.kaynak.is_some_and(|k| i > k) { sira += 1.0 }
             }
-            let u = c.yaylan(kimlik(("oge-u", &self.ogeler[i].u.yol, &self.ogeler[i].u.exe)), y.ogeler + b(HUCRE) * (sira + 0.5), 420.0);
+            let u = ort + c.yaylan(kimlik(("oge-u", &self.ogeler[i].u.yol, &self.ogeler[i].u.exe)), y.ogeler - ort + b(HUCRE) * (sira + 0.5), 420.0);
             let og = &self.ogeler[i];
             let k = hucre(u - b(HUCRE / 2.0), b(HUCRE));
             let ad = if og.pencereler.is_empty() { og.u.ad.clone() } else { format!("{}, açık", og.u.ad) };
             let e = c.bolge_ayrinti(kimlik(("oge", i)), k, Imlec::El, true, &ad, Rol::Dugme);
             if let Some((sx, sy)) = e.surukle { let f = c.fare().unwrap_or_default(); if self.surukle.is_none() && sx * sx + sy * sy > 100.0 { baslayan = Some(Surukle { u: og.u.clone(), kaynak: Some(i), yer: f, ara: i, birles: None }) } }
             birakilan |= e.birakti;
-            if kaynak == Some(i) { continue } // imleçle birlikte en son çizilir
+            if kaynak == Some(i) { tutuluyor = e.surukle.is_some() || e.birakti; continue } // imleçle birlikte en son çizilir
             let mut s = simge_yeri(c, u, b(SIMGE));
             // açılıyor: iki sekme, sonra işareti nefes alır; 10 sn'de vazgeçer
             let mut nefes = 0.0;
@@ -438,7 +480,8 @@ impl Gorunum for BarGorunum {
             if e.basti { self.halkala(u, z); c.surdur() }
             if e.sag { sag = Some(i) }
             if e.orta && !self.ogeler[i].u.klasor() { self.yap(Eylem::YeniPencere(i), &p) }
-            if e.tik {
+            // 5-10 DIP kıpırdayan basış sürükleme başlatmadı: tıktır, titreyen elde ve dokunmatikte kaybolmasın
+            if e.tik || e.birakti && self.surukle.is_none() {
                 self.onizlenen = None; self.bekleyen = None;
                 self.yap(Eylem::OnizleBirak, &p);
                 if self.ogeler[i].u.klasor() { self.yap(Eylem::Klasor(i, u), &p) }
@@ -454,15 +497,20 @@ impl Gorunum for BarGorunum {
 
         // ---------- çalan parça
         if let Some(md) = self.medya.clone() {
+            let dar = y.medya_en < b(250.0) - 1.0;
             let k = yon.kutu(tk, y.medya, 0.0, y.medya_en, tk).kay(kay.x, kay.y);
             let e = c.bolge_ayrinti(kimlik("medya"), k, Imlec::Ok, false, &format!("Çalan: {} – {}", md.baslik, md.sanatci), Rol::Bilgi);
-            let kp = c.px_kutu(if yon.dikey() { k.ortala(b(36.0), b(36.0)) } else { kutu(k.x, k.y + (k.h - b(38.0)) / 2.0, b(38.0), b(38.0)) });
+            bar_sag |= e.sag;
+            let kp = c.px_kutu(if dar { k.ortala(b(36.0), b(36.0)) } else { kutu(k.x, k.y + (k.h - b(38.0)) / 2.0, b(38.0), b(38.0)) });
             c.dolgu(kp, b(10.0), tm.kart);
-            if let Some(r) = &md.kapak { c.resim_kapla(kp, b(10.0), r, 1.0) } else { c.simge(kp.ic(b(10.0)), simge::MUZIK, tm.soluk) }
-            if yon.dikey() {
+            if let Some(r) = &md.kapak { c.resim_kapla(kp, b(10.0), r, 1.0) } else if !dar { c.simge(kp.ic(b(10.0)), simge::MUZIK, tm.soluk) } // dar kartta düğme kapağın üstündedir: iki simge üst üste binmesin
+            if dar {
                 let q = c.gec(kimlik("medya-u"), e.uzerinde);
                 if q > 0.01 { c.dolgu(kp, b(10.0), Renk::SIYAH.alfa(0.5 * q)) }
-                if c.simge_dugme(kp, if md.caliyor { simge::DURAKLAT } else { simge::OYNAT }, if md.caliyor { "Duraklat" } else { "Oynat" }).tik { self.yap(Eylem::Medya(0), &p) }
+                let e = c.simge_dugme(kp, if md.caliyor { simge::DURAKLAT } else { simge::OYNAT }, if md.caliyor { "Duraklat" } else { "Oynat" });
+                bar_sag |= e.sag;
+                c.ipucu(&e, &format!("{} – {}", md.baslik, md.sanatci)); // parçanın adı başka yerde görünmüyor
+                if e.tik { self.yap(Eylem::Medya(0), &p) }
             } else {
                 let mut a = kutu(kp.sag_x() + b(10.0), k.y, k.sag_x() - kp.sag_x() - b(10.0), k.h);
                 let mut dg = a.sag(b(84.0));
@@ -473,10 +521,10 @@ impl Gorunum for BarGorunum {
                 c.yazi(yz2, &alt, yz(b(11.0)).renk(tm.soluk));
                 if md.sure > 0.0 {
                     let r = kutu(a.x, c.px(a.my() + b(16.0)), a.w - 8.0, 2.0);
-                    c.dolgu(r, 1.0, Renk::BEYAZ.alfa(0.18)); c.dolgu(Kutu { w: (r.w * kn / md.sure).max(2.0), ..r }, 1.0, Renk::BEYAZ.alfa(0.85));
-                    if md.caliyor { c.sonra(1000) }
+                    c.dolgu(r, 1.0, Renk::BEYAZ.alfa(0.18)); c.dolgu(Kutu { w: (r.w * kn / md.sure).max(2.0).min(r.w.max(2.0)), ..r }, 1.0, Renk::BEYAZ.alfa(0.85));
+                    if md.caliyor && !dongu::oturum_kilitli() { c.sonra(if e.uzerinde { 1000 } else { (md.sure * 1000.0 / (r.w * c.olcek).max(1.0)).clamp(1000.0, 10_000.0) as u32 }) } // çubuk bir piksel ilerleyince (imleç üstündeyken süre yazar: saniyede bir); kilit ekranının ardında çizilmez; kilit açılınca her pencere yenilenir
                 }
-                for (s, ad, x) in [(simge::ONCEKI, "Önceki", -1), (if md.caliyor { simge::DURAKLAT } else { simge::OYNAT }, if md.caliyor { "Duraklat" } else { "Oynat" }, 0), (simge::SONRAKI, "Sonraki", 1)] { let h = dg.sol(b(28.0)).ortala(b(28.0), b(28.0)); if c.simge_dugme(h, s, ad).tik { self.yap(Eylem::Medya(x), &p) } }
+                for (s, ad, x) in [(simge::ONCEKI, "Önceki", -1), (if md.caliyor { simge::DURAKLAT } else { simge::OYNAT }, if md.caliyor { "Duraklat" } else { "Oynat" }, 0), (simge::SONRAKI, "Sonraki", 1)] { let h = dg.sol(b(28.0)).ortala(b(28.0), b(28.0)); let e = c.simge_dugme(h, s, ad); bar_sag |= e.sag; if e.tik { self.yap(Eylem::Medya(x), &p) } }
             }
             ayrac(c, y.medya + y.medya_en + b(6.5));
         }
@@ -484,19 +532,21 @@ impl Gorunum for BarGorunum {
         // ---------- gösterge, saat, denetim merkezi
         if let Some(gs) = self.gosterge.clone() {
             let e = c.bolge_ayrinti(kimlik("gosterge"), hucre(y.gosterge, b(HUCRE)), Imlec::Ok, false, &gs.ipucu, Rol::Bilgi);
+            bar_sag |= e.sag;
             let m = simge_yeri(c, y.gosterge + b(HUCRE / 2.0), b(36.0));
-            kure(c, m.orta(), m.w / 2.0, &gs, kimlik("kure"));
+            kure(c, m.orta(), m.w / 2.0, &gs, kimlik("kure"), &mut self.seviye);
             c.ipucu(&e, &gs.ipucu);
             if e.uzerinde { c.sonra(2000); if z - self.soruldu > 1.9 { self.soruldu = z; self.yap(Eylem::GostergeSor, &p) } }
         }
         if self.saat {
             let k = kut(y.saat, 0.0, y.denetim - y.saat, tk);
             let e = c.bolge_ayrinti(kimlik("saat"), k, Imlec::Ok, false, "Saat", Rol::Bilgi);
+            bar_sag |= e.sag;
             c.ipucu(&e, &gok::tarih_yaz(gok::unix()));
             c.yazi(k, &gok::saat_yaz(gok::unix()), yz(b(if yon.dikey() { 13.0 } else { 16.0 })).baslik().kalin(500).esit().orta());
-            c.sonra(1000 * (60 - gok::unix().rem_euclid(60)) as u32 + 50);
+            if !dongu::oturum_kilitli() { c.sonra(1000 * (60 - gok::unix().rem_euclid(60)) as u32 + 50) }
         }
-        let en = y.uzun - b(8.0) - y.denetim;
+        let en = ort + y.ic - b(8.0) - y.denetim;
         let e = c.bolge_ayrinti(kimlik("denetim"), hucre(y.denetim, en), Imlec::El, true, "Denetim merkezi", Rol::Dugme);
         let q = c.gec(kimlik("denetim-g"), e.uzerinde);
         let ic = kut(y.denetim + b(2.0), tk * 0.5 - b(19.0), en - b(4.0), b(38.0));
@@ -509,7 +559,7 @@ impl Gorunum for BarGorunum {
         if e.tik { self.yap(Eylem::Denetim(y.denetim + en / 2.0), &p) }
 
         // ---------- menüler
-        if let Some(i) = sag { self.onizlenen = None; self.bekleyen = None; self.yap(Eylem::OnizleBirak, &p); self.oge_menusu(i).ac_farede(&p) } else if ze.sag || e.sag || ge.sag { self.bar_menusu().ac_farede(&p) }
+        if let Some(i) = sag { self.onizlenen = None; self.bekleyen = None; self.yap(Eylem::OnizleBirak, &p); self.oge_menusu(i).ac_farede(&p) } else if bar_sag || e.sag { self.bar_menusu().ac_farede(&p) }
 
         // ---------- önizleme: açık uygulamada 350 ms durunca
         if self.surukle.is_none() {
@@ -520,26 +570,21 @@ impl Gorunum for BarGorunum {
         }
 
         // ---------- sürükleme
+        // fare yakalaması başkasına geçti (Alt+Tab, sistem penceresi): bırakma gelmeyecek, simge imlece yapışık kalmasın
+        if kaynak.is_some() && !tutuluyor { self.surukle = None; c.surdur() }
         if let Some(s) = baslayan { self.yap(Eylem::OnizleBirak, &p); self.surukle = Some(s) }
-        if let Some(s) = &mut self.surukle {
-            if s.kaynak.is_some() { if let Some(f) = c.fare() { s.yer = f } }
-            let (u, _) = yon.uv(tk, s.yer);
-            let h = (u - y.ogeler) / b(HUCRE);
-            let hedef = (h.max(0.0) as usize).min(self.ogeler.len().saturating_sub(1));
-            let ic = h - hedef as f32;
-            // hücrenin orta bölümünde: birleştir (klasör); kenarlarında: araya gir
-            let birles = (h >= 0.0 && h < self.ogeler.len() as f32 && (0.30..0.70).contains(&ic) && Some(hedef) != s.kaynak && !s.u.klasor() && self.ogeler[hedef].sabitli).then_some(hedef);
-            s.birles = match (birles, s.birles) { (Some(a), Some((b, t0))) if a == b => Some((b, t0)), (Some(a), _) => Some((a, z)), _ => None };
-            s.ara = ((h + 0.5).max(0.0) as usize).min(self.ogeler.len());
+        if let Some(s) = &mut self.surukle { if s.kaynak.is_some() { if let Some(f) = c.fare() { s.yer = f } } }
+        self.yeri_bul(y.ogeler, o, z);
+        if let Some(s) = &self.surukle {
             if let Some((a, t0)) = s.birles { if !self.ogeler[a].u.klasor() && z - t0 < 0.5 { c.sonra(520) } }
-            let bu = b(SIMGE * 1.12);
-            let k = kutu(s.yer.x - bu / 2.0, s.yer.y - bu / 2.0, bu, bu);
-            c.golge(k, bu * 0.27, 8.0, Renk::SIYAH.alfa(0.45));
-            let u = s.u.clone();
-            oge_ciz(c, k, &u, 0.95);
+            if !s.u.yol.is_empty() {
+                let bu = b(SIMGE * 1.12);
+                let k = kutu(s.yer.x - bu / 2.0, s.yer.y - bu / 2.0, bu, bu);
+                c.golge(k, bu * 0.27, 8.0, Renk::SIYAH.alfa(0.45));
+                oge_ciz(c, k, &s.u, 0.95);
+            }
         }
-        // klasör olmayan bir öğeyle birleşme için yarım saniye beklemek gerekir; o ana kadar araya girme sayılır
-        if birakilan { if let Some(mut s) = self.surukle.take() { if s.birles.is_some_and(|(a, t0)| !self.ogeler[a].u.klasor() && z - t0 < 0.5) { s.birles = None } if yon.uv(tk, s.yer).1 > -60.0 { self.birak(s, &p) } } }
+        if birakilan { if let Some(s) = self.surukle.take() { if yon.uv(tk, s.yer).1 > -60.0 { self.birak(s, &p) } } }
 
         // ---------- tıklama geçirgenliği: gövde + gölge payı; simge sıçrarken, sürüklenirken üstünde de yer bırak (şeridin tamamı hiç kapanmaz)
         let ust = if self.surukle.is_some() || self.ogeler.iter().any(|o| o.aciliyor.is_some_and(|t| z - t < 0.8)) || cek > 0.001 { PAY } else { 10.0 };
@@ -552,7 +597,9 @@ impl Gorunum for BarGorunum {
 }
 impl BarGorunum {
     /// Öğenin çizgideki yeri (paneli oradan yükseltmek için).
-    pub fn oge_yeri(&self, i: usize) -> f32 { let y = self.yerlesim(); y.ogeler + HUCRE * y.o * (i as f32 + 0.5) }
+    pub fn oge_yeri(&self, i: usize) -> f32 { let y = self.yerlesim(); (y.uzun - y.ic) / 2.0 + y.ogeler + HUCRE * y.o * (i as f32 + 0.5) }
+    /// Başlatıcı düğmesinin çizgideki yeri (kısayolla açılan panel de oradan yükselir).
+    pub fn baslatici_yeri(&self) -> f32 { let y = self.yerlesim(); (y.uzun - y.ic) / 2.0 + (8.0 + HUCRE / 2.0) * y.o }
     /// İmleç önizlenen simgenin üstünde mi?
     pub fn onizleniyor(&self) -> bool { self.onizlenen.is_some() }
     fn halkala(&mut self, u: f32, z: f64) { if self.halkalar.len() >= 2 { self.halkalar.remove(0); } self.halkalar.push((u, z)) }
@@ -563,6 +610,7 @@ pub mod sinama {
     use super::*;
     use crate::{cekirdek::{menu::MenuGorunum, sahne::*, sinama_baslat}, sistem::simge_cikar::cikar};
     use std::{cell::RefCell, path::Path, rc::Rc};
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 
     pub fn ornek(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
         let mut v = BarGorunum::yeni(eylem);
@@ -606,6 +654,138 @@ pub mod sinama {
         for (x, y) in [(k.mx(), k.my()), (k.mx() + 200.0, k.my()), (-200.0, -200.0)] { s.p.girdi(|g| g.sakin = false); s.fare(x, y); let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{d:?}") }
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
+    #[test] fn her_durumda_durulur() {
+        // barın her hali kısa sürede durulur: çekili (yalnız çizgi), saatli, dikey, açılan ve dikkat isteyen program, uzamış, şeffaf
+        sinama_baslat(); saatte(21.0, 0x2C5F7C);
+        let z = zaman();
+        let haller: [(&str, fn(&mut BarGorunum, f64)); 7] = [
+            ("çekili", |v, _| v.cekili = true), ("saatli", |v, _| v.saat = true), ("dikey", |v, _| { v.yon = Yon::yeni(2); v.saat = true }), ("açılıyor", |v, z| v.ogeler[0].aciliyor = Some(z)),
+            ("dikkat", |v, z| v.ogeler[5].dikkat = Some(z)), ("uzamış", |v, _| v.en_az = 1500.0), ("şeffaf, parçasız", |v, _| { v.kip = 1; v.medya = None; v.gosterge = None; v.ogeler.clear() }),
+        ];
+        for (ad, f) in haller {
+            let mut v = ornek(|_, _| {}); f(&mut v, z);
+            let s = Sahne::al(Pencere::ac(Ayar::yeni(Tur::Katman, "bar", 1700.0, 1100.0), v).unwrap());
+            let d = s.durulma(); assert!(d.is_some_and(|d| d < 3.0), "{ad}: {d:?}");
+            s.fare(300.0, 60.0); let d = s.durulma(); assert!(d.is_some_and(|d| d < 3.0), "{ad}, imleç üstünde: {d:?}");
+            s.p.kapat(); s.durul();
+        }
+        gok::ani_sabitle(None);
+    }
+    #[test] fn sag_tik_her_yerde() {
+        // bar.md 14: program simgesi dışında barın her yerinde sağ tık bar menüsünü açar
+        sinama_baslat(); saatte(9.0, 0x5B3A6E);
+        for konum in [0u8, 2] {
+            let mut v = ornek(|_, _| {}); v.saat = true; v.yon = Yon::yeni(konum);
+            let s = ac(v);
+            let mut yerler: Vec<(String, f32, f32)> = s.adlar().into_iter().filter(|a| ["Uygulamalar", "Çalan", "Önceki", "Duraklat", "Sonraki", "Pil", "Saat", "Denetim merkezi"].iter().any(|b| a.starts_with(b))).map(|a| { let k = s.bul(&a).unwrap(); (a, k.x + 3.0, k.y + 6.0) }).collect();
+            assert_eq!(yerler.len(), if konum == 0 { 8 } else { 6 }, "{yerler:?}");
+            // ayraç, baş ve son boşluk, güneş
+            s.p.ile::<BarGorunum, _>(|v, _| { let (y, t) = (v.yerlesim(), KALIN * v.yerlesim().o); for (ad, u, w) in [("ayraç", y.ogeler - 6.0, 30.0), ("baş", 3.0, 30.0), ("son", y.uzun - 3.0, 30.0), ("güneş", KOSE + (y.uzun - 2.0 * KOSE) * gok::simdi().yol, -2.0)] { let q = v.yon.xy(t, u, w); yerler.push((ad.into(), q.x, q.y)) } });
+            for (ad, x, y) in yerler { s.sag_tikla_yer(x, y); let m = sahne_bul::<MenuGorunum>().unwrap_or_else(|| panic!("{ad}: menü açılmadı")); assert!(m.adlar().iter().any(|a| a == "Ayarlar…"), "{ad}"); m.t(VK_ESCAPE); s.durul() }
+            s.p.kapat(); s.durul();
+        }
+        gok::ani_sabitle(None);
+    }
+    #[test] fn az_kare() {
+        // tıklama halkası, sönen dalga, küçük gösterge değişimi: gözle görülmeyen sonu için çizim sürmez
+        sinama_baslat(); saatte(13.0, 0x2C5F7C);
+        let mut v = ornek(|_, _| {}); v.saat = true;
+        let s = ac(v);
+        let k = s.bul("Uygulamalar").unwrap();
+        s.p.girdi(|g| g.sakin = false);
+        s.tikla_yer(k.mx(), k.my()); let d = s.durulma().unwrap(); assert!(d < 0.5, "tık: {d}");
+        s.p.girdi(|g| g.sakin = false);
+        s.fare(-300.0, -300.0); let d = s.durulma().unwrap(); assert!(d < 0.42, "imleç çıktı: {d}");
+        s.p.ile::<BarGorunum, _>(|v, _| v.gosterge.as_mut().unwrap().yuzde = 57); s.p.yenile(); let d = s.durulma().unwrap(); assert!(d < 0.05, "gösterge %5: {d}");
+        s.p.ile::<BarGorunum, _>(|v, _| v.gosterge.as_mut().unwrap().yuzde = 12); s.p.yenile(); let d = s.durulma().unwrap(); assert!(d < 0.6, "gösterge %45: {d}");
+        // çizim komutlarını kurmak ucuz: arayüz iş parçacığını kare başına en çok birkaç ms tutar
+        let b = std::time::Instant::now(); for _ in 0..50 { s.p.yenile(); s.p.ciz_kare() } eprintln!("bar karesi: {:.2} ms", b.elapsed().as_secs_f64() * 20.0);
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
+    #[test] fn uzayan_bar() {
+        // panel için uzayan barda içerik yerinden oynamaz (tıklanan düğme imlecin altında kalır), kümelerin arasında boşluk açılmaz
+        sinama_baslat(); saatte(13.0, 0x2C5F7C);
+        let mut v = ornek(|_, _| {}); v.ogeler.truncate(2); v.medya = None;
+        let s = Sahne::al(Pencere::ac(Ayar::yeni(Tur::Katman, "bar", 1200.0, 100.0), v).unwrap());
+        let yer = |s: &Sahne| ["Uygulamalar", "Hesap Makinesi", "Pil: %62", "Denetim merkezi"].map(|a| s.bul(a).unwrap().x);
+        let once = yer(&s);
+        let u = s.p.ile::<BarGorunum, _>(|v, _| { v.en_az = 700.0; (v.baslatici_yeri(), v.oge_yeri(1), v.cizgi_yeri(1200.0)) }).unwrap(); s.durul();
+        for (a, b) in once.iter().zip(yer(&s)) { assert!((a - b).abs() < 0.6, "{once:?} {:?}", yer(&s)) }
+        // panelin bağlandığı yerler de düğmelerin ortasıdır
+        let (k, uz) = u.2; assert!((uz - 700.0).abs() < 0.5);
+        for (ad, u) in [("Uygulamalar", u.0), ("Hesap Makinesi", u.1)] { let d = s.bul(ad).unwrap(); assert!((k.x + u - d.mx()).abs() < 1.0, "{ad}: {} {}", k.x + u, d.mx()) }
+        s.kaydet(Path::new("target/bar-uzamis.png"), Some((Renk::h(0x2C5F7C), Renk::h(0x9CC4E0))));
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
+    #[test] fn ayni_programin_iki_kisayolu() {
+        // aynı exe'ye giden iki kısayol (iki tarayıcı profili): birini sürüklemek ya da kaldırmak öbürünü silmez
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        let mut v = ornek(|_, _| {});
+        let e = |ad: &str, yol: &str| Oge { u: Uyg { exe: r"C:\tarayici.exe".into(), ..Uyg::yeni(ad, yol) }, sabitli: true, ..Default::default() };
+        v.ogeler = vec![e("İş", r"C:\is.lnk"), e("Ev", r"C:\ev.lnk"), Oge { u: Uyg::yeni("", "wbd:hesap"), sabitli: true, ..Default::default() }];
+        let s = ac(v);
+        let sira = |s: &Sahne| s.p.ile::<BarGorunum, _>(|v, _| v.ogeler.iter().map(|o| o.u.ad.clone()).collect::<Vec<_>>()).unwrap();
+        let (a, b) = (s.bul("İş").unwrap(), s.bul("Hesap Makinesi").unwrap());
+        s.surukle((a.mx(), a.my()), (b.sag_x() - 3.0, b.my()));
+        assert_eq!(sira(&s), ["Ev", "Hesap Makinesi", "İş"]);
+        s.sag_tikla("Ev"); sahne_bul::<MenuGorunum>().unwrap().tikla("Sabitlemeyi kaldır"); s.durul();
+        assert_eq!(sira(&s), ["Hesap Makinesi", "İş"]);
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
+    #[test] fn dar_ekran() {
+        // 1366×768'de (ve %125'te 1093 DIP) çok program: önce çalan parça kapağına iner, simgeler okunur kalır; hepsi ekrana sığar
+        sinama_baslat(); saatte(16.0, 0x5B3A6E);
+        for (en, adet, en_kucuk) in [(1366.0, 18, 0.99), (1093.0, 18, 0.80), (911.0, 24, 0.55)] {
+            let mut v = ornek(|_, _| {}); v.en_uzun = en - 2.0 * UC; v.saat = true;
+            while v.ogeler.len() < adet { let i = v.ogeler.len(); v.ogeler.push(Oge { u: Uyg::yeni(&format!("Program {i}"), &format!("p{i}")), pencereler: vec![99], ..Default::default() }) }
+            let y = v.yerlesim(); assert!(y.o >= en_kucuk && y.uzun <= v.en_uzun + 0.01, "{en}: {} {}", y.o, y.uzun);
+            let s = Sahne::al(Pencere::ac(Ayar::yeni(Tur::Katman, "bar", en, 100.0), v).unwrap());
+            for a in ["Uygulamalar", "Program 17", "Duraklat", "Pil: %62", "Denetim merkezi"] { let k = s.bul(a).unwrap_or_else(|| panic!("{en}: {a}")); assert!(k.x >= 0.0 && k.sag_x() <= en, "{en}: {a} {k:?}") }
+            s.kaydet(Path::new(&format!("target/bar-dar-{en}.png")), Some((Renk::h(0x5B3A6E), Renk::h(0xE58A52))));
+            s.p.kapat(); s.durul();
+        }
+        gok::ani_sabitle(None);
+    }
+    #[test] fn disaridan_birakilan() {
+        // Gezgin'den bırakılan dosyalar bırakılan yere kendi sıralarıyla girer; klasör karosunun üstüne bırakılan içine girer;
+        // denetim merkezinden sürüklenen araç bir programın ortasına hemen bırakılırsa klasör açılmaz, araya girer
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        let s = ac(ornek(|_, _| {}));
+        let sira = |s: &Sahne| s.p.ile::<BarGorunum, _>(|v, _| v.ogeler.iter().map(|o| o.u.ad.clone()).collect::<Vec<_>>()).unwrap();
+        let k = s.bul("Hesap Makinesi").unwrap();
+        s.p.ile::<BarGorunum, _>(|v, p| {
+            assert!(v.disaridan(&Uyg::default(), Some(n(k.x + 2.0, k.my()))) && !v.disaridan(&Uyg::default(), Some(n(k.x + 2.0, k.my()))), "kıpırdamayan imleç barı çizdirmez");
+            assert!(v.disaridan(&Uyg::default(), None));
+            v.dosya_birak(vec![Uyg::yeni("Tatil", r"D:\Tatil"), Uyg::yeni("Oyun", r"D:\oyun.exe")], n(k.x + 2.0, k.my()), p)
+        }); s.p.yenile(); s.durul();
+        assert_eq!(sira(&s)[..4], ["Dosyalar", "Tatil", "Oyun", "Hesap Makinesi"]);
+        let k = s.bul("Araçlar").unwrap();
+        s.p.ile::<BarGorunum, _>(|v, p| v.dosya_birak(vec![Uyg::yeni("Belge", r"D:\b.docx")], n(k.mx(), k.my()), p)); s.p.yenile(); s.durul();
+        assert!(s.p.ile::<BarGorunum, _>(|v, _| v.ogeler.iter().any(|o| o.u.klasor() && o.u.uyeler.iter().any(|x| x.ad == "Belge"))).unwrap());
+        let (k, kac) = (s.bul("Paint").unwrap(), sira(&s).len());
+        s.p.ile::<BarGorunum, _>(|v, _| v.disaridan(&Uyg::yeni("", "wbd:kilit"), Some(n(k.mx(), k.my())))); s.p.yenile(); s.durul();
+        s.kaydet(Path::new("target/bar-disaridan.png"), Some((Renk::h(0x5B3A6E), Renk::h(0xE58A52))));
+        // üstüne yeni gelmiş say: yüklü bilgisayarda resim almak yarım saniyeyi aşabilir
+        s.p.ile::<BarGorunum, _>(|v, p| { v.surukle.as_mut().unwrap().birles.as_mut().unwrap().1 = zaman(); v.disaridan_birak(p) }); s.p.yenile(); s.durul();
+        assert_eq!(sira(&s).len(), kac + 1); assert!(sira(&s).contains(&"Kilitle".to_string()));
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
+    #[test] fn yarim_kalan_surukleme() {
+        // sürüklerken fare yakalaması başkasına geçerse (Alt+Tab, sistem penceresi) bırakma hiç gelmez: simge imlece yapışık kalmasın
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        let s = ac(ornek(|_, _| {}));
+        let (a, b) = (s.bul("Paint").unwrap(), s.bul("Dosyalar").unwrap());
+        s.bas(Dugme::Sol, a.mx(), a.my()); s.fare(a.mx() - 40.0, a.my()); s.fare(b.mx() + 30.0, b.my());
+        assert!(s.p.ile::<BarGorunum, _>(|v, _| v.surukle.is_some()).unwrap());
+        s.p.girdi(|g| g.basmayi_birak()); s.fare(b.mx() + 31.0, b.my());
+        assert!(s.p.ile::<BarGorunum, _>(|v, _| v.surukle.is_none()).unwrap(), "vazgeçilen sürükleme temizlenir");
+        assert_eq!(s.p.ile::<BarGorunum, _>(|v, _| v.ogeler[0].u.ad.clone()).unwrap(), "Dosyalar", "sıra değişmez");
+        // panelden gelen sürükleme: panel bırakmadan kapanırsa kabuk temizler; bardaki kendi sürüklemesine dokunmaz
+        s.p.ile::<BarGorunum, _>(|v, _| { v.disaridan(&Uyg::yeni("", "wbd:kilit"), Some(n(300.0, 40.0))); v.disaridan(&Uyg::default(), None) });
+        assert!(s.p.ile::<BarGorunum, _>(|v, _| v.surukle.is_none()).unwrap());
+        assert!(s.durulma().is_some_and(|d| d < 1.5));
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
     #[test] fn etkilesim() {
         sinama_baslat();
         saatte(12.0, 0x5B3A6E);
@@ -616,6 +796,10 @@ pub mod sinama {
         s.tikla("Uygulamalar"); s.tikla("Denetim merkezi"); s.tikla("Duraklat"); s.tikla("Paint");
         assert!(matches!(al()[..], [Eylem::Baslatici(_), Eylem::Denetim(_), Eylem::Medya(0), Eylem::Ac(6)]));
         s.tikla("Araçlar"); assert!(matches!(al()[..], [Eylem::Klasor(3, _)]));
+        // basarken 7 DIP kayan el: yine tık
+        let a = s.bul("Kayıt Defteri").unwrap();
+        s.bas(Dugme::Sol, a.mx(), a.my()); s.fare(a.mx() + 7.0, a.my()); s.birak(Dugme::Sol, a.mx() + 7.0, a.my());
+        assert!(matches!(al()[..], [Eylem::Ac(7)]));
         // sürükle: Paint'i başa al
         let (a, b) = (s.bul("Paint").unwrap(), s.bul("Dosyalar").unwrap());
         s.surukle((a.mx(), a.my()), (b.x + 3.0, b.my()));

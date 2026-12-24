@@ -1,11 +1,15 @@
-//! Çizgiden yükselen soru kartı: başlık, tek cümle, iki düğme; istenirse geri sayım (süre dolarsa ya da kart yanıtsız kapanırsa None).
+//! Çizgiden yükselen soru kartı: başlık, tek cümle, iki düğme; istenirse geri sayım (süre dolarsa None).
+//! Soru yanıtlanana ya da süresi dolana kadar bekler: kart başka bir panel açıldığı için kapanırsa yanıt verilmiş sayılmaz,
+//! kabuk onu yeniden gösterir ve geri sayım baştan başlar.
 use super::panel::Icerik;
 use crate::{cekirdek::*, kabuk::{self, Komut}};
 
 #[derive(Default)]
-pub struct SoruIcerik { baslik: String, metin: String, evet: String, hayir: String, bitis: Option<f64>, yanit: Option<Box<dyn FnOnce(Option<bool>)>> }
+pub struct SoruIcerik { baslik: String, metin: String, evet: String, hayir: String, sure: Option<f64>, bitis: Option<f64>, yanit: Option<Box<dyn FnOnce(Option<bool>)>> }
 impl SoruIcerik {
-    pub fn sor(&mut self, baslik: &str, metin: &str, evet: &str, hayir: &str, sure: Option<f64>, f: impl FnOnce(Option<bool>) + 'static) { (self.baslik, self.metin, self.evet, self.hayir, self.bitis) = (baslik.into(), metin.into(), evet.into(), hayir.into(), sure.map(|s| zaman() + s)); self.yanit = Some(Box::new(f)) }
+    pub fn sor(&mut self, baslik: &str, metin: &str, evet: &str, hayir: &str, sure: Option<f64>, f: impl FnOnce(Option<bool>) + 'static) { (self.baslik, self.metin, self.evet, self.hayir, self.sure, self.bitis) = (baslik.into(), metin.into(), evet.into(), hayir.into(), sure, sure.map(|s| zaman() + s)); self.yanit = Some(Box::new(f)) }
+    /// Yanıtı bekleyen bir soru var (kartı görünmüyor olabilir).
+    pub fn bekliyor(&self) -> bool { self.yanit.is_some() }
     fn ver(&mut self, e: Option<bool>) { if let Some(f) = self.yanit.take() { birazdan(move || f(e)) } kabuk::komut(Komut::PanelKapat) }
 }
 impl Icerik for SoruIcerik {
@@ -26,7 +30,7 @@ impl Icerik for SoruIcerik {
         d.sol(8.0);
         if c.dugme(d, None, &e, true).tik { self.ver(Some(true)) }
     }
-    fn kapandi(&mut self, _p: &Pencere) { if let Some(f) = self.yanit.take() { birazdan(move || f(None)) } } // yanıtsız kapandı
+    fn acildi(&mut self, _p: &Pencere) { self.bitis = self.sure.map(|s| zaman() + s) } // kart göründüğü sürece sayar
 }
 
 #[cfg(test)]
@@ -50,6 +54,16 @@ mod sinama {
         s.tikla("Böyle kalsın"); assert_eq!(*l.borrow(), [Some(true)]);
         sor(&p, &l); panel::ac::<SoruIcerik>(&p, yer, yer.uzun / 2.0, 0.5); s.durul();
         s.zaman_ileri(15_500.0); assert_eq!(*l.borrow(), [Some(true), None], "süre dolunca yanıtsız");
+        // başka panel açılırken kart kapanır: yanıt sayılmaz (görev çubuğu geri gelmez), soru bekler; yeniden gösterilince süre baştan
+        sor(&p, &l); panel::ac::<SoruIcerik>(&p, yer, yer.uzun / 2.0, 0.5); s.durul();
+        assert!(s.durulma().is_some_and(|d| d < 1.5), "geri sayım kare istemez, saniyede bir uyanır");
+        s.zaman_ileri(9_000.0);
+        panel::hemen_kapat::<SoruIcerik>(&p); s.durul(); s.zaman_ileri(20_000.0);
+        assert_eq!(l.borrow().len(), 2, "yanıtsız kapanan soru yanıtlanmış sayılmaz"); assert!(p.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.bekliyor()).unwrap());
+        panel::ac::<SoruIcerik>(&p, yer, yer.uzun / 2.0, 0.5); s.durul();
+        assert!(s.var("Geri getir (15)"), "{:?}", s.adlar());
+        s.tikla("Geri getir (15)"); assert_eq!(l.borrow().last(), Some(&Some(false)));
+        assert!(!p.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.bekliyor()).unwrap());
         panel::hemen_kapat::<SoruIcerik>(&p); p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
     }
 }

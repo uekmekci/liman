@@ -148,7 +148,8 @@ pub fn yoldaki_an(g: &Gok, simdi: i64, oran: f32) -> i64 {
     let (a, z) = if g.gunduz { (d, b) } else if simdi < d { (b - 86_400, d) } else { (b, d + 86_400) };
     a + ((z - a) as f64 * oran.clamp(0.002, 0.998) as f64) as i64
 }
-/// Sınama ve tanıtım: saati sabitle.
+/// Sınama: saati sabitle.
+#[cfg(test)]
 pub fn ani_sabitle(t: Option<i64>) { AN.set(t); ONBELLEK.set(None); }
 /// Şu anki gök (30 sn'lik önbellek).
 pub fn simdi() -> Gok {

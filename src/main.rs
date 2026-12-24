@@ -29,7 +29,7 @@ fn main() {
     if var("--medya").is_some() { sistem::medya::calistir() }
     if var("--dosya").is_some() {
         // "C:\" kaydı `C:"` olarak gelir: Windows'un tırnak kuralı
-        let yol = deger("--dosya").map(|y| PathBuf::from(if y.ends_with('"') { format!("{}\\", y.trim_end_matches('"')) } else { y })).map(|y| if y.is_relative() && !y.to_string_lossy().contains("://") && !y.starts_with("wbd:") { bulundugu.join(y) } else { y });
+        let yol = deger("--dosya").map(|y| PathBuf::from(if y.ends_with('"') { format!("{}\\", y.trim_end_matches('"')) } else { y })).map(|y| { let s = y.to_string_lossy().into_owned(); if y.is_relative() && !s.contains("://") && !s.starts_with("wbd:") && !s.starts_with("::") { bulundugu.join(y) } else { y } }); // `::ag`, `::{…}` kabuk adlarıdır
         kimlik(".Dosyalar");
         dosya::calistir(yol)
     }

@@ -61,6 +61,8 @@ impl<I: Icerik> Panel<I> {
     /// Panelin çizgi boyunca eni ve çizgiden uzaklığı.
     fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); let (en, d) = if self.yer.yon.dikey() { (h, w) } else { (w, h) }; (en.min(self.sinir.0), d.min(self.sinir.1)) }
     pub fn acik_mi(&self) -> bool { self.acik }
+    /// Çizgideki aralığı bara bildirir. Yükseliş 1/16 adımla: bar panelin her karesinde değil, görünür bir şey değişince çizilir.
+    fn bildir(&self, a: Option<(isize, f32, f32, f32)>) { if ACIK.replace(a) != a { if let Some(f) = &self.yenilenen { f() } } }
 }
 /// Panelin eteğiyle birlikte oturabilmesi için gereken çizgi uzunluğu.
 pub fn gereken<I: Icerik>(p: &Pencere, yon: Yon) -> f32 { p.ile::<Panel<I>, _>(|v, _| { let b = v.i.boyut(); if yon.dikey() { b.1 } else { b.0 } }).unwrap_or(0.0) + 2.0 * (20.0 + ETEK) }
@@ -108,8 +110,7 @@ pub fn kapat<I: Icerik>(p: &Pencere) { if p.ile::<Panel<I>, _>(|v, p| { let a = 
 /// Canlandırmadan kapatır: başka bir panel açılırken.
 pub fn hemen_kapat<I: Icerik>(p: &Pencere) {
     if !p.gorunur() { return }
-    p.ile::<Panel<I>, _>(|v, p| if std::mem::take(&mut v.acik) { v.i.kapandi(p) });
-    if ACIK.get().is_some_and(|a| a.0 == p.no()) { ACIK.set(None) }
+    p.ile::<Panel<I>, _>(|v, p| { if std::mem::take(&mut v.acik) { v.i.kapandi(p) } if ACIK.get().is_some_and(|a| a.0 == p.no()) { v.bildir(None) } });
     p.gizle();
 }
 
@@ -132,14 +133,12 @@ impl<I: Icerik> Gorunum for Panel<I> {
         let (en, d) = self.olcu();
         let yon = self.yer.yon;
         if !self.acik && s <= 0.004 {
-            if ACIK.get().is_some_and(|a| a.0 == c.p.no()) { ACIK.set(None) }
-            if let Some(f) = &self.yenilenen { f() }
+            if ACIK.get().is_some_and(|a| a.0 == c.p.no()) { self.bildir(None) }
             let p = c.p.clone();
             birazdan(move || p.gizle());
             return;
         }
-        if self.acik || ACIK.get().is_none_or(|a| a.0 == c.p.no()) { ACIK.set(Some((c.p.no(), self.bas, self.bas + en, s))) }
-        if let Some(f) = &self.yenilenen { f() }
+        if self.acik || ACIK.get().is_none_or(|a| a.0 == c.p.no()) { self.bildir(Some((c.p.no(), self.bas, self.bas + en, (s.min(1.0) * 16.0).round() / 16.0))) }
 
         // (u, v): u panelin başından, v çizgiden dışarı artı
         let derin = d + PAY;
@@ -247,6 +246,23 @@ pub mod sinama {
         assert!(acik().is_none() && !p.gorunur(), "Esc paneli çizgiye indirir");
         p.kapat(); b.p.kapat(); b.durul();
         crate::gok::ani_sabitle(None);
+    }
+    #[test] fn bari_az_yenile() {
+        // bar yalnız panel yükselirken / inerken yenilenir: açık paneldeki imleç yanıp sönmesi barı çizdirmez
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        let (b, yer) = bar_kur((1920, 1080), 0);
+        let p = pencere(Bos(560.0, 480.0));
+        let n = std::rc::Rc::new(Cell::new(0)); let n2 = n.clone();
+        p.ile::<Panel<Bos>, _>(|v, _| v.yenilenen = Some(Box::new(move || n2.set(n2.get() + 1))));
+        p.girdi(|g| g.sakin = false);
+        let kare = |k| for _ in 0..k { crate::cekirdek::dongu::zaman_ileri(1000.0 / 60.0); p.yenile(); p.ciz_kare() };
+        ac::<Bos>(&p, yer, 33.0, 0.0); kare(60);
+        assert!((1..=17).contains(&n.get()), "açılış: {}", n.get());
+        n.set(0); kare(60); assert_eq!(n.get(), 0, "açık dururken");
+        kapat::<Bos>(&p); kare(60); assert!((1..=17).contains(&n.get()) && acik().is_none(), "kapanış: {}", n.get());
+        ac::<Bos>(&p, yer, 33.0, 0.0); kare(30); n.set(0);
+        hemen_kapat::<Bos>(&p); assert!(n.get() == 1 && acik().is_none(), "canlandırmasız kapanış da bara bildirilir");
+        p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
     }
     #[test] fn kisa_bar_uzar() {
         sinama_baslat();

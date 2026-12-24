@@ -32,9 +32,11 @@ pub struct Ayarlar {
     pub canli: bool,
     /// Açılışta Windows görev çubuğunu gizle.
     pub cubuk_gizle: bool,
+    /// Bu sürümün tanımadığı satırlar (daha yeni bir sürümün ayarları): olduğu gibi geri yazılır.
+    pub diger: String,
 }
 impl Default for Ayarlar {
-    fn default() -> Self { Ayarlar { renk: None, duvar: Renk::h(0x3A4A6B), saydam: 0.10, bar: 0, konum: 0, gosterge: 0, cizgi: true, bar_saat: 0, saat_stil: 0, saat_boyut: 1, hava: true, hava_dar: false, sehir: String::new(), parca: true, canli: true, cubuk_gizle: true } }
+    fn default() -> Self { Ayarlar { renk: None, duvar: Renk::h(0x3A4A6B), saydam: 0.10, bar: 0, konum: 0, gosterge: 0, cizgi: true, bar_saat: 0, saat_stil: 0, saat_boyut: 1, hava: true, hava_dar: false, sehir: String::new(), parca: true, canli: true, cubuk_gizle: true, diger: String::new() } }
 }
 /// Hazır renkler (Ayarlar penceresinde); ilki "duvar kâğıdından" seçeneğidir ve listede yoktur.
 pub const RENKLER: [u32; 8] = [0x17181D, 0x2B2A33, 0x1B2B4A, 0x4A2F1A, 0x35214F, 0x1B3F2F, 0x4F2036, 0x3A3A3F];
@@ -43,7 +45,7 @@ const DOSYA: &str = "ayarlar.txt";
 impl Ayarlar {
     pub fn coz(m: &str) -> Ayarlar {
         let mut a = Ayarlar::default();
-        for (k, d) in m.lines().filter_map(|s| s.split_once('=')) {
+        for (s, (k, d)) in m.trim_start_matches('\u{feff}').lines().filter_map(|s| Some((s, s.split_once('=')?))) {
             let d = d.trim();
             let say = |en: u8, y: u8| d.parse::<u8>().map_or(y, |v| v.min(en));
             match k.trim() {
@@ -52,6 +54,7 @@ impl Ayarlar {
                 "bar" => a.bar = say(2, a.bar), "konum" => a.konum = say(3, a.konum), "gosterge" => a.gosterge = say(3, a.gosterge), "cizgi" => a.cizgi = d == "1", "bar_saat" => a.bar_saat = say(2, a.bar_saat),
                 "saat_stil" => a.saat_stil = say(6, a.saat_stil), "saat_boyut" => a.saat_boyut = say(2, a.saat_boyut), "hava" => a.hava = d == "1", "hava_dar" => a.hava_dar = d == "1", "sehir" => a.sehir = d.to_string(),
                 "parca" => a.parca = d == "1", "canli" => a.canli = d == "1", "cubuk_gizle" => a.cubuk_gizle = d == "1",
+                k if !k.is_empty() && a.diger.len() < 4096 => { a.diger.push_str(s.trim()); a.diger.push_str("\r\n") }
                 _ => {}
             }
         }
@@ -59,8 +62,8 @@ impl Ayarlar {
     }
     pub fn yaz(&self) -> String {
         let b = |v: bool| v as u8;
-        format!("renk={}\r\nduvar={}\r\nsaydam={:.2}\r\nbar={}\r\nkonum={}\r\ngosterge={}\r\ncizgi={}\r\nbar_saat={}\r\nsaat_stil={}\r\nsaat_boyut={}\r\nhava={}\r\nhava_dar={}\r\nsehir={}\r\nparca={}\r\ncanli={}\r\ncubuk_gizle={}\r\n",
-            self.renk.map_or("duvar".into(), Renk::yaz), self.duvar.yaz(), self.saydam, self.bar, self.konum, self.gosterge, b(self.cizgi), self.bar_saat, self.saat_stil, self.saat_boyut, b(self.hava), b(self.hava_dar), self.sehir.replace(['\r', '\n'], " "), b(self.parca), b(self.canli), b(self.cubuk_gizle))
+        format!("renk={}\r\nduvar={}\r\nsaydam={:.2}\r\nbar={}\r\nkonum={}\r\ngosterge={}\r\ncizgi={}\r\nbar_saat={}\r\nsaat_stil={}\r\nsaat_boyut={}\r\nhava={}\r\nhava_dar={}\r\nsehir={}\r\nparca={}\r\ncanli={}\r\ncubuk_gizle={}\r\n{}",
+            self.renk.map_or("duvar".into(), Renk::yaz), self.duvar.yaz(), self.saydam, self.bar, self.konum, self.gosterge, b(self.cizgi), self.bar_saat, self.saat_stil, self.saat_boyut, b(self.hava), b(self.hava_dar), self.sehir.replace(['\r', '\n'], " "), b(self.parca), b(self.canli), b(self.cubuk_gizle), self.diger)
     }
     /// 2.x'in tema.txt'si: renk;saydamlık;bar;konum;gösterge;saat stili;saat boyutu;dar hava
     pub fn eskiden(tema: &str, sehir: &str, pil_var: bool) -> Ayarlar {
@@ -102,7 +105,25 @@ pub fn degistir(f: impl FnOnce(&mut Ayarlar)) {
     uygula();
     duyur(&yeni);
     sonra_iptal(KAYIT.get());
-    KAYIT.set(sonra(500, || { let m = al().yaz(); is(move || { ayar::yaz(DOSYA, &m); dongu::ayar_duyur() }) }));
+    KAYIT.set(sonra(500, || { KAYIT.set(0); sirali_yaz(DOSYA, al().yaz()) }));
+}
+static YAZILAN: std::sync::Mutex<Vec<(&'static str, Option<String>)>> = std::sync::Mutex::new(Vec::new());
+/// Tercih dosyasını arka planda yazar. Aynı dosyaya art arda gelen yazmalar tek yazıcıdan, sırayla geçer ve yalnız en son içerik yazılır:
+/// iki işçi aynı geçici dosyaya birlikte yazıp birbirini bozmasın, yavaş diskte eski içerik yenisinin üstüne düşmesin.
+pub fn sirali_yaz(ad: &'static str, m: String) {
+    let mut y = kilit(&YAZILAN);
+    if let Some(x) = y.iter_mut().find(|x| x.0 == ad) { return x.1 = Some(m) } // yazıcısı çalışıyor: sıradaki içerik bu
+    y.push((ad, Some(m)));
+    drop(y);
+    is(move || loop {
+        let m = { let mut y = kilit(&YAZILAN); let Some(i) = y.iter().position(|x| x.0 == ad) else { return }; match y[i].1.take() { Some(m) => m, None => { y.remove(i); return } } };
+        if ayar::yaz(ad, &m) && ad == DOSYA { dongu::ayar_duyur() }
+    })
+}
+/// Çıkarken: yarım saniyelik bekleyişteki ayar değişikliği ve sıradaki yazmalar diske insin (en çok ~2 sn bekler).
+pub fn bosalt_esz() {
+    if KAYIT.replace(0) != 0 { sirali_yaz(DOSYA, al().yaz()) }
+    for _ in 0..200 { if kilit(&YAZILAN).is_empty() { return } std::thread::sleep(std::time::Duration::from_millis(10)) }
 }
 /// Gövde rengi: kullanıcının seçtiği ya da duvar kâğıdından.
 pub fn govde(a: &Ayarlar) -> Renk { a.renk.unwrap_or_else(|| gok::govde_rengi(a.duvar)) }
@@ -116,6 +137,17 @@ mod sinama {
         let a = Ayarlar { renk: Some(Renk::h(0x1B3F2F)), saydam: 0.35, bar: 2, konum: 3, gosterge: 2, saat_stil: 6, hava_dar: true, sehir: "İzmir".into(), canli: false, cizgi: false, ..Default::default() };
         assert_eq!(Ayarlar::coz(&a.yaz()), a);
         let b = Ayarlar::coz("saydam=9\nkonum=77\nrenk=xyz\nbilinmeyen=1\nbozuk\nsaydam=NaN"); assert_eq!((b.saydam, b.konum, b.renk), (0.9, 3, None));
+        // daha yeni sürümün satırları eski sürümden geçerken kaybolmaz; anlamsız satır taşınmaz
+        let y = Ayarlar::coz(&b.yaz()); assert_eq!(y, b); assert!(y.yaz().ends_with("cubuk_gizle=1\r\nbilinmeyen=1\r\n"), "{}", y.yaz());
+        let z = Ayarlar::coz("\u{feff}konum=2\r\n=x\r\n"); assert_eq!((z.konum, z.diger.as_str()), (2, ""), "BOM ilk satırı bozmaz");
+    }
+    #[test] fn sirali_yazma() {
+        // art arda yazmalar birbirini bozmaz, dosyada en son içerik kalır
+        sinama_baslat();
+        for i in 0..40 { sirali_yaz("sinama-sirali.txt", format!("{i}").repeat(2000)) }
+        bosalt_esz();
+        assert_eq!(ayar::oku("sinama-sirali.txt"), Some("39".repeat(2000)));
+        let _ = std::fs::remove_file(ayar::yol("sinama-sirali.txt"));
     }
     #[test] fn eski_surumden() {
         let a = Ayarlar::eskiden("#143A2A;0.10;0;2;1;5;0;1", "Ankara\n", true);
