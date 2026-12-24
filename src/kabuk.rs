@@ -288,14 +288,16 @@ impl Kabuk {
         self.yerlestir();
         self.gorunurluk();
         // bu bilgisayarda (bu Windows yapısında) ilk kez: bar görünmüyor ya da kullanılamıyorsa kimse görev çubuksuz kalmasın
-        if gizli { is_sonra(|| ayar::yerel_oku(ONAY).is_none_or(|y| y.trim() != surum().to_string()), |sor| if sor { sonra(400, || { ile(Kabuk::cubuk_sor); }); }) }
+        if gizli { is_sonra(|| ayar::yerel_oku(ONAY).map_or(Some(true), |y| (y.trim() != surum().to_string()).then_some(false)), |ilk| if let Some(ilk) = ilk { sonra(400, move || { ile(|k| k.cubuk_sor(ilk)); }); }) }
     }
-    fn cubuk_sor(&mut self) {
+    /// `ilk`: bu bilgisayarda hiç yanıtlanmadı. O zaman "Böyle kalsın" Windows ile birlikte açılmayı da kurar; sonradan kapatılmışsa yeni Windows yapısındaki soru onu geri açmaz.
+    fn cubuk_sor(&mut self, ilk: bool) {
         if !self.cubuk_gizli { return }
         // başka bir soru yanıt bekliyorsa onun yanıtını ezme: sırası gelince sor
-        if self.soru_bekliyor() { sonra(5000, || { ile(Kabuk::cubuk_sor); }); return }
-        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor("Windows görev çubuğu gizlendi", "Yerini bu bar aldı. Böyle kalsın mı? Yanıt vermezsen görev çubuğu kendiliğinden geri gelir.", "Böyle kalsın", "Geri getir", Some(15.0), |e| {
-            match e { Some(true) => is(|| { ayar::yerel_yaz(ONAY, &surum().to_string()); }), Some(false) => { ile(|k| k.cubuk(false)); } None => cubuk::goster() }
+        if self.soru_bekliyor() { sonra(5000, move || { ile(|k| k.cubuk_sor(ilk)); }); return }
+        let m = if ilk { "Yerini bu bar aldı, Windows ile birlikte de açılacak. Böyle kalsın mı? Yanıt vermezsen görev çubuğu kendiliğinden geri gelir." } else { "Yerini bu bar aldı. Böyle kalsın mı? Yanıt vermezsen görev çubuğu kendiliğinden geri gelir." };
+        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor("Windows görev çubuğu gizlendi", m, "Böyle kalsın", "Geri getir", Some(15.0), move |e| {
+            match e { Some(true) => { is(|| { ayar::yerel_yaz(ONAY, &surum().to_string()); }); if ilk { acilis::ilk_kur(|a| { ile(|k| { k.acilis = a; k.bar(|v| v.acilis = a) }); }) } } Some(false) => { ile(|k| k.cubuk(false)); } None => cubuk::goster() }
         }));
         self.soruyu_getir_sonra();
     }

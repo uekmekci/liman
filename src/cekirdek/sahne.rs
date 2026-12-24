@@ -19,7 +19,8 @@ impl Sahne {
     }
     pub fn bekle(&self, ms: u64, kosul: impl FnMut() -> bool) -> bool { let r = dongu::bekle(ms, kosul); self.durul(); r }
     pub fn zaman_ileri(&self, ms: f64) { dongu::zaman_ileri(ms); self.durul() }
-    fn olay(&self, o: Olay) { kuyruga(self.p.no(), o); dongu::isle(); }
+    /// Yalnız olayı işler; durulmayı beklemez.
+    pub fn olay(&self, o: Olay) { kuyruga(self.p.no(), o); dongu::isle(); }
     pub fn fare(&self, x: f32, y: f32) { self.olay(Olay::FareGit { x, y }); self.durul() }
     pub fn bas(&self, d: Dugme, x: f32, y: f32) { self.olay(Olay::FareGit { x, y }); self.olay(Olay::Bas { d, x, y, adet: 1 }) }
     pub fn birak(&self, d: Dugme, x: f32, y: f32) { self.olay(Olay::Birak { d, x, y }); self.durul() }

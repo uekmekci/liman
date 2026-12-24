@@ -28,7 +28,7 @@ pub struct Saat {
     /// Koyu yazı mı, gölgenin gücü, koyu yazının tonu.
     koyu: bool, golge: f32, ton: f32,
     /// Güneş bırakıldı, yerine dönüyor; üzerinde imleç var.
-    pub donuyor: bool, pub uzerinde: bool,
+    pub donuyor: bool, birakildi: bool, pub uzerinde: bool,
     gunduz: Option<bool>, dalga: Option<f64>,
 }
 impl Saat {
@@ -105,7 +105,8 @@ impl Gorunum for Saat {
     fn ciz(&mut self, c: &mut Ciz) {
         // bırakılan güneş yaylanıp yerine döner
         let id = kimlik("cekim");
-        if self.donuyor { let v = c.yaylan(id, 0.0, 90.0); gok::kaydir(v as i64); if v == 0.0 { self.donuyor = false } birazdan(masa_kaydi) } else { c.gi.yay_kur(id, gok::kayma() as f32) }
+        if std::mem::take(&mut self.birakildi) || !self.donuyor { c.gi.yay_kur(id, gok::kayma() as f32) } // son çekişle bırakma arasında kare çizilmemiş olabilir
+        if self.donuyor { let v = c.yaylan(id, 0.0, 90.0); gok::kaydir(v as i64); if v == 0.0 { self.donuyor = false } birazdan(masa_kaydi) }
 
         let (a, u, g) = (ayarlar::al(), gok::unix(), gok::simdi());
         let (stil, o) = (a.saat_stil, Self::olcu());
@@ -190,7 +191,7 @@ fn alt_yazi(a: &ayarlar::Ayarlar, g: &Gok, u: i64) -> Vec<String> {
 pub struct Tutamak { pub cekiyor: bool, /** 1 tekerle, 2 tuşla gezildi */ geziyor: u8 }
 impl Tutamak {
     fn gez(&mut self, dk: i64, nasil: u8) { self.geziyor = nasil; gok::kaydir((gok::kayma() + dk * 60).clamp(-86_400, 86_400)); birazdan(|| { saat_ile(|s| s.donuyor = false); masa_kaydi() }) }
-    fn birak(&mut self) { if (std::mem::take(&mut self.geziyor) != 0) | std::mem::take(&mut self.cekiyor) { saat_ile(|s| s.donuyor = true) } }
+    fn birak(&mut self) { if (std::mem::take(&mut self.geziyor) != 0) | std::mem::take(&mut self.cekiyor) { saat_ile(|s| (s.donuyor, s.birakildi) = (true, true)) } }
 }
 fn saat_ile(f: impl FnOnce(&mut Saat) + 'static) { birazdan(move || if let Some(p) = super::pencereler() { p.saat.ile::<Saat, _>(|v, _| f(v)); p.saat.yenile() }) }
 impl Gorunum for Tutamak {

@@ -1,9 +1,10 @@
 //! Hava verisi: konum, Open-Meteo tahmini, diskteki son kopya. Ağ arka planda; arayüz yalnız hazır veriyi okur.
-//! Dışarıya giden tek bilgi ~1 km'ye yuvarlanmış konum ya da kullanıcının yazdığı şehir adıdır.
+//! Dışarıya giden tek bilgi ~1 km'ye yuvarlanmış konum ya da kullanıcının yazdığı şehir adıdır. Konum izni yoksa yer adı servisi
+//! şehri isteğin geldiği internet adresinden söyler; ona ayrıca bir bilgi gönderilmez.
 use super::json::J;
 use crate::{ayarlar, cekirdek::*, gok, sistem::medya::sinirli};
 use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
-use windows::{Devices::Geolocation::*, Win32::Networking::WinHttp::*, core::*};
+use windows::{Devices::Geolocation::*, Security::Authorization::AppCapabilityAccess::*, Win32::Networking::WinHttp::*, core::*};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Saatlik { pub sicaklik: f32, pub kod: u16, /** olasılık % */ pub yagis: u8, /** 0-1 */ pub bulut: f32 }
@@ -135,31 +136,41 @@ fn yuzde_coz(s: &str) -> String { let b = s.as_bytes(); let (mut v, mut i) = (ve
 fn sehir_coz(m: &str) -> Sonuc<(String, f64, f64)> { let j = J::coz(m).ok_or(Hata::Sunucu)?; let r = j.al("results").ogesi(0); let s = || Some((r.al("name").yazi()?.to_string(), r.al("latitude").sayi()?, r.al("longitude").sayi()?)); s().ok_or(Hata::SehirYok) }
 fn sehir_ara_esz(ad: &str) -> Sonuc<(String, f64, f64)> { sehir_coz(&indir_esz("geocoding-api.open-meteo.com", &format!("/v1/search?count=1&language=tr&name={}", yuzde_kodla(ad)))?) }
 fn yer_adi_coz(m: &str) -> Option<String> { let j = J::coz(m)?; ["city", "locality", "principalSubdivision"].iter().find_map(|a| j.al(a).yazi().filter(|s| !s.is_empty()).map(str::to_string)) }
-/// Windows konum servisi; ~1 km'ye yuvarlanır. İzin yoksa Ok(None).
+fn yer_adi_esz(ek: &str) -> Option<String> { indir_esz("api.bigdatacloud.net", &format!("/data/reverse-geocode-client?localityLanguage=tr{ek}")).ok() }
+fn yuvarla(v: f64) -> f64 { (v * 100.0).round() / 100.0 }
+/// Koordinatsız sorulan yer: servis, isteğin geldiği internet adresinin şehrini söyler.
+fn ag_yeri_coz(m: &str) -> Option<(String, f64, f64)> { let j = J::coz(m)?; Some((yer_adi_coz(m)?, yuvarla(j.al("latitude").sayi()?), yuvarla(j.al("longitude").sayi()?))) }
+/// Konum izni verilmiş mi; soru açtırmaz.
+fn izinli() -> bool { AppCapability::Create(h!("location")).and_then(|k| k.CheckAccess()).is_ok_and(|d| d == AppCapabilityAccessStatus::Allowed) }
+/// Windows konum servisi; ~1 km'ye yuvarlanır. İzin yoksa Ok(None): burada istenmez, çünkü Windows 11'in izin sorusu bütün ekranı karartıp
+/// ilk açılıştaki görev çubuğu sorusunu örtüyor. İzni `konum_iste` ister.
 fn cihaz_esz() -> Sonuc<Option<(f64, f64)>> {
-    if sinirli(Geolocator::RequestAccessAsync(), 15_000) != Some(GeolocationAccessStatus::Allowed) { return Ok(None) }
+    if !izinli() { return Ok(None) }
     let g = Geolocator::new().map_err(|_| Hata::Baglanti)?;
     let p = sinirli(g.GetGeopositionAsync(), 10_000).ok_or(Hata::Baglanti)?;
     let p = p.Coordinate().and_then(|c| c.Point()).and_then(|p| p.Position()).map_err(|_| Hata::Baglanti)?;
-    let y = |v: f64| (v * 100.0).round() / 100.0;
-    Ok(Some((y(p.Latitude), y(p.Longitude))))
+    Ok(Some((yuvarla(p.Latitude), yuvarla(p.Longitude))))
 }
 fn simdi() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
-/// Bilinen yer hâlâ geçerliyse o; taşınan dizüstü için cihaz konumu altı saatte bir tazelenir.
+/// Bilinen yer hâlâ geçerliyse o; taşınan dizüstü için konum altı saatte bir, izin yeni verildiyse hemen tazelenir.
 fn yer_bul_esz(sehir: &str, eski: Option<Yer>) -> Sonuc<Yer> {
     let t = simdi();
     let eski = eski.filter(|y| y.kaynak == sehir);
-    if let Some(y) = eski.as_ref().filter(|y| if sehir.is_empty() { y.cihaz && y.ad != ADSIZ && (0..6 * 3600).contains(&(t - y.an)) } else { true }) { return Ok(y.clone()) }
+    if let Some(y) = eski.as_ref().filter(|y| !sehir.is_empty() || y.ad != ADSIZ && (0..6 * 3600).contains(&(t - y.an)) && (y.cihaz || !izinli())) { return Ok(y.clone()) }
     let kur = |(ad, enlem, boylam), cihaz| Yer { ad, enlem, boylam, kaynak: sehir.into(), cihaz, an: t };
     if !sehir.is_empty() { return Ok(kur(sehir_ara_esz(sehir)?, false)) }
     match cihaz_esz() {
         Ok(Some((e, b))) => {
-            let ad = indir_esz("api.bigdatacloud.net", &format!("/data/reverse-geocode-client?localityLanguage=tr&latitude={e:.2}&longitude={b:.2}")).ok().and_then(|m| yer_adi_coz(&m)).unwrap_or(ADSIZ.into());
+            let ad = yer_adi_esz(&format!("&latitude={e:.2}&longitude={b:.2}")).and_then(|m| yer_adi_coz(&m)).unwrap_or(ADSIZ.into());
             Ok(kur((ad, e, b), true))
         }
         // servis o an yanıt vermedi: bilinen son yer İstanbul'dan iyidir
         Err(_) if eski.as_ref().is_some_and(|y| y.cihaz) => Ok(eski.unwrap()),
-        _ => match eski { Some(y) if !y.cihaz => Ok(y), _ => Ok(kur(sehir_ara_esz("Istanbul")?, false)) },
+        _ => match (yer_adi_esz("").and_then(|m| ag_yeri_coz(&m)), eski) {
+            (Some(y), _) => Ok(kur(y, false)),
+            (None, Some(y)) if !y.cihaz => Ok(y),
+            _ => Ok(Yer { an: 0, ..kur(sehir_ara_esz("Istanbul")?, false) }), // an 0: sıradaki yenilemede yeniden denenir
+        },
     }
 }
 const ADSIZ: &str = "Konumum";
@@ -237,6 +248,10 @@ fn sehir_denetle() { let s = ayarlar::al().sehir.trim().to_string(); if ile(|d| 
 fn gecikti() -> bool { dongu::ekran_acik() && !dongu::oturum_kilitli() && ile(|d| !d.suruyor && d.vade != 0 && simdi() >= d.vade) }
 /// Hatadan sonraki bekleme (sn): oturum açılırken ağ birkaç saniye geç gelir; servis "yavaşla" dediyse ilk adım atlanır; bulunamayan şehir yeniden sorulmaz.
 fn ara(kez: usize, h: Hata) -> u32 { if h == Hata::SehirYok { 1800 } else { [15, 60, 300, 900, 1800][(kez - 1 + (h == Hata::Sunucu) as usize).min(4)] } }
+/// Konum iznini ister (yalnız ayarlardaki düğme çağırır). Daha önce reddedildiyse Windows yeniden sormaz: ayar sayfası açılır.
+pub fn konum_iste() {
+    is_sonra(|| sinirli(Geolocator::RequestAccessAsync(), 120_000) == Some(GeolocationAccessStatus::Allowed), |o| if o { yenile() } else { crate::sistem::calistir::ac("ms-settings:privacy-location", |_| {}) });
+}
 /// Şimdi indir; sonra kendini zamanlar: başarıda 30 dk, hatada artan aralarla.
 pub fn yenile() {
     if sinamada() || ile(|d| std::mem::replace(&mut d.suruyor, true)) { return }
@@ -292,6 +307,7 @@ pub mod sinama {
         let y = Yer { ad: "İzmir; Konak".into(), enlem: 38.41, boylam: 27.14, kaynak: "izmir".into(), cihaz: false, an: 5 };
         let m = format!("{};{};{};{};{};{}\n{ORNEK}", y.enlem, y.boylam, 0, y.an, yuzde_kodla(&y.kaynak), yuzde_kodla(&y.ad));
         assert_eq!(sakla_oku(&m).unwrap().yer, y); assert!(sakla_oku("bozuk\n{}").is_none() && sakla_oku("").is_none());
+        assert_eq!(ag_yeri_coz(r#"{"latitude":38.4189,"lookupSource":"ip geolocation","longitude":27.1287,"city":"İzmir"}"#), Some(("İzmir".into(), 38.42, 27.13))); assert_eq!(ag_yeri_coz(r#"{"city":"İzmir"}"#), None);
         // bilinen şehir yeniden aranmaz (ağa çıkılmaz)
         assert_eq!(yer_bul_esz("izmir", Some(y.clone())), Ok(y));
     }

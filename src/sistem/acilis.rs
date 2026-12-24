@@ -1,6 +1,7 @@
 //! Windows ile birlikte başlama (zamanlanmış görev; olmazsa Run kaydı) ve "Gezgin yerine aç" kaydı.
 //!
 //! Görev yeğlenir: Windows, Run girişlerini sıraya koyup geciktirir. Kısıtlı hesapta görev kurulamıyorsa Run kaydı yazılır.
+//! Exe bir bulut ya da ağ sürücüsündeyse o sürücü oturumdan sonra gelir: bulunamayan exe dakikada bir yeniden denenir.
 use super::ortak::{dosya_adi, sid, yazi};
 use crate::cekirdek::{ayar, is, is_sonra, sinamada, ui};
 use windows::{
@@ -58,11 +59,12 @@ fn gorev_xml(exe: &str, kim: &str) -> String {
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{k}</UserId></LogonTrigger></Triggers>
   <Principals><Principal id="Author"><UserId>{k}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
-  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority><RestartOnFailure><Interval>PT1M</Interval><Count>10</Count></RestartOnFailure></Settings>
   <Actions Context="Author"><Exec><Command>{e}</Command></Exec></Actions>
 </Task>"#)
 }
-fn xml_komutu(x: &str) -> String { x.split_once("<Command>").and_then(|(_, k)| k.split_once("</Command>")).map(|(k, _)| k.trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")).unwrap_or_default() }
+/// Yeniden denemesi olmayan görev 2.x'ten kalmadır: komutu tanınmaz, onarılırken yenisi kurulur.
+fn xml_komutu(x: &str) -> String { if !x.contains("<RestartOnFailure>") { return String::new() } x.split_once("<Command>").and_then(|(_, k)| k.split_once("</Command>")).map(|(k, _)| k.trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")).unwrap_or_default() }
 
 // ---------- klasörler Dosyalar ile açılsın
 fn gezgin_komutu(exe: &str) -> String { format!("\"{exe}\" --dosya \"%1\"") }
@@ -114,6 +116,12 @@ fn exe() -> String { std::env::current_exe().map(|e| e.to_string_lossy().into_ow
 pub fn oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(false)) } is_sonra(|| acik(&Win::yeni()), f) }
 /// Aç / kapat; sonuçta geçerli durum döner.
 pub fn kur(ac: bool, f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(ac)) } is_sonra(move || ayarla(&mut Win::yeni(), ac, &exe(), &sid()), f) }
+/// İlk açılışta "Böyle kalsın" denince: Windows ile birlikte açılmayı kurar. Zip'in içinden (geçici klasörden) çalışan kopya yazılmaz, sonraki oturumda yerinde olmaz.
+pub fn ilk_kur(f: impl FnOnce(bool) + Send + 'static) {
+    if sinamada() || !ayar::deneme().is_empty() { return ui(move || f(false)) }
+    is_sonra(|| { let (e, mut s) = (exe(), Win::yeni()); if gecici(&e) { acik(&s) } else { ayarla(&mut s, true, &e, &sid()) } }, f)
+}
+fn gecici(exe: &str) -> bool { let k = |y: &std::path::Path| std::fs::canonicalize(y).unwrap_or_else(|_| y.into()); k(exe.as_ref()).starts_with(k(&std::env::temp_dir())) }
 /// Exe taşındıysa kaydı düzeltir (açılışta, düşük öncelikte). Zorla kapatılmış önceki kopyadan gizli kalan görev çubuğunu da geri getirir.
 pub fn onar() { if !sinamada() && ayar::deneme().is_empty() { is(|| { super::cubuk::artigi_temizle_esz(); super::prtsc::tazele_esz(); onar_esz(); }) } }
 /// `--acilis`: onarır ve sonucu söyler ("kapalı", "yerinde", "görev", "kayıt").
@@ -154,6 +162,8 @@ mod sinama {
         assert!(ayarla(&mut s, true, EXE, "")); assert_eq!(s.oku(RUN, AD), Some(format!("\"{EXE}\""))); assert!(!ayarla(&mut s, false, EXE, ""));
     }
     #[test] fn onarma() {
+        assert_eq!((xml_komutu(&gorev_xml(EXE, "S-1")), xml_komutu("<Command>C:\\2.x.exe</Command>")), (EXE.into(), String::new()));
+        let g = std::env::temp_dir().join(format!("wbd-gecici-{}.exe", std::process::id())); std::fs::write(&g, b"").unwrap(); assert!(gecici(&g.to_string_lossy()) && !gecici(&exe())); let _ = std::fs::remove_file(g);
         assert_eq!(onar_ic(&mut Sahte::default(), EXE, ""), "kapalı");
         let mut s = Sahte::default().gorevli(r"C:\eski\WinBarDesktop.exe", true); assert_eq!(onar_ic(&mut s, EXE, ""), "görev"); assert_eq!(s.gorev(AD).unwrap().0, EXE); assert_eq!(onar_ic(&mut s, EXE, ""), "yerinde");
         let mut s = Sahte::default().koy(RUN, "Kabuk", r#""C:\x\Kabuk.exe" -a"#); assert_eq!(onar_ic(&mut s, EXE, ""), "görev"); assert!(s.oku(RUN, "Kabuk").is_none());

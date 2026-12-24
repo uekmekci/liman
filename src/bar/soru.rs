@@ -45,7 +45,7 @@ mod sinama {
         let (b, yer) = bar_kur((1920, 1080), 0);
         let l = Rc::new(RefCell::new(vec![]));
         let p = panel::pencere(SoruIcerik::default());
-        let sor = |p: &Pencere, l: &Rc<RefCell<Vec<Option<bool>>>>| { let l = l.clone(); p.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor("Windows görev çubuğu gizlendi", "Yerini bu bar aldı. Böyle kalsın mı? Yanıt vermezsen görev çubuğu kendiliğinden geri gelir.", "Böyle kalsın", "Geri getir", Some(15.0), move |e| l.borrow_mut().push(e))); };
+        let sor = |p: &Pencere, l: &Rc<RefCell<Vec<Option<bool>>>>| { let l = l.clone(); p.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor("Windows görev çubuğu gizlendi", "Yerini bu bar aldı, Windows ile birlikte de açılacak. Böyle kalsın mı? Yanıt vermezsen görev çubuğu kendiliğinden geri gelir.", "Böyle kalsın", "Geri getir", Some(15.0), move |e| l.borrow_mut().push(e))); };
         sor(&p, &l);
         panel::ac::<SoruIcerik>(&p, yer, yer.uzun / 2.0, 0.5);
         let s = Sahne::al(p.clone()); b.durul();

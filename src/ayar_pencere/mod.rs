@@ -29,7 +29,7 @@ const L: [(S, Bolum, &str, &str, &str); 23] = [
     (SaatBoyut, Bolum::Saat, "Saatin boyu", "", "büyük küçük orta"),
     (Hava, Bolum::Hava, "Hava kartı", "Masaüstünün sağ üst köşesinde durur; tıklayınca 14 günlük tahmin açılır.", "sıcaklık derece"),
     (HavaEn, Bolum::Hava, "Kartın boyu", "Kısa kart yalnız şimdiki havayı ve beklenen yağışı söyler.", "dar geniş"),
-    (Sehir, Bolum::Hava, "Şehir", "Boş bırakırsan konumu Windows bildirir.", "konum yer il"),
+    (Sehir, Bolum::Hava, "Şehir", "Boş bırakırsan bulunduğun yer gösterilir.", "konum yer il"),
     (Acilis, Bolum::Sistem, "Windows ile başlat", "Oturum açılınca bar kendiliğinden gelir.", "açılış otomatik başlangıç"),
     (Cubuk, Bolum::Sistem, "Windows görev çubuğunu gizle", "Program kapanınca görev çubuğu her durumda geri gelir.", "taskbar çubuk görev"),
     (Gezgin, Bolum::Sistem, "Klasörleri Dosyalar ile aç", "Masaüstünden ve öbür programlardan açılan klasörler Dosyalar'da açılır. Win+E yine Windows Gezgini'ni açar.", "explorer gezgin varsayılan"),
@@ -212,7 +212,11 @@ impl AyarGorunum {
         let not = |c: &mut Ciz, s: Kutu, i: Simge, m: &str| { let mut s = s; c.simge(s.sol(18.0).ortala(18.0, 18.0), i, t.soluk); s.sol(10.0); c.yazi(s, m, yz(13.0).renk(t.soluk).sar(18.0)); };
         let g = c.gec(kimlik("ariyor"), self.arama == Arama::Suruyor);
         match self.arama.clone() {
-            Arama::Yok => { let m = konum_sozu(&ay.sehir, crate::masaustu::yer()); not(c, s, if ay.sehir.is_empty() { simge::PUSULA } else { simge::ONAY }, &m) }
+            Arama::Yok => {
+                let yer = crate::masaustu::yer();
+                if ay.sehir.is_empty() && yer.as_ref().is_some_and(|y| !y.1) { let dg = s.sag(136.0).ortala(136.0, 34.0); s.sag(12.0); if c.dugme(dg, None, "Konumumu kullan", false).tik { crate::masaustu::konum_iste() } }
+                not(c, s, if ay.sehir.is_empty() { simge::PUSULA } else { simge::ONAY }, &konum_sozu(&ay.sehir, yer))
+            }
             Arama::Suruyor => { if g > 0.9 { not(c, s, simge::ARA, "Aranıyor") } }
             Arama::Bulundu(y) => {
                 let dg = s.sag(118.0).ortala(118.0, 34.0);
@@ -341,7 +345,7 @@ fn konum_sozu(sehir: &str, yer: Option<(String, bool)>) -> String {
     match yer {
         _ if !sehir.is_empty() => format!("Hava {sehir} için gösteriliyor."),
         Some((ad, true)) if ad != "Konumum" => format!("Windows'un bildirdiği yer: {ad}."),
-        Some((ad, false)) => format!("Windows konum bildirmiyor, {ad} gösteriliyor. Kendi şehrini yazabilirsin."),
+        Some((ad, false)) => format!("Windows konum bildirmiyor; internet bağlantına göre {ad} gösteriliyor."),
         _ => "Konumu Windows bildirir.".into(),
     }
 }
