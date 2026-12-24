@@ -390,7 +390,12 @@ impl Gezgin {
         let gercek = l.iter().all(|s| !yol::sanal(&s.tam(&yer)));
         m = m.oge_ise(gercek, "Özellikler", BILGI, "Alt+Enter", |g, p| g.ozellikler(p)).oge("Seçimi ters çevir", SEC_ALAN, "Ctrl+I", |g, _| g.yer_mut().ters_sec());
         // eklentilere binlerce yol vermek onları dakikalarca oyalar; bir kısmını vermek yanlış işi yapar
-        if gercek && yer != yol::AG && n <= 1000 { let u = yol::ust(&l[0].tam(&yer)); m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(l.iter().map(|s| s.tam(&yer)).filter(|t| yol::ust(t) == u).collect(), false, self.ekler.1)) }
+        if gercek && yer != yol::AG && n <= 1000 {
+            // Windows'un menüsü tek klasörün öğeleri içindir (arama sonuçları dağınık olabilir)
+            let t: Vec<String> = l.iter().map(|s| s.tam(&yer)).collect();
+            let u = yol::ust(&t[0]);
+            if t.iter().all(|x| yol::ust(x) == u) { m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(t, false, self.ekler.1)) }
+        }
         m
     }
     fn bos_menu(&self) -> Menu<Gezgin> {

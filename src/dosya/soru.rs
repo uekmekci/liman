@@ -47,6 +47,7 @@ impl Toplu {
 pub struct Ozellik { yollar: Vec<String>, satirlar: Vec<(&'static str, String)>, icerik: Option<(u64, u64, u64)>, suruyor: bool, iptal: Iptal }
 impl Drop for Ozellik { fn drop(&mut self) { self.iptal.et() } }
 impl Ozellik {
+    #[cfg(test)] pub fn ornek(y: String, satirlar: Vec<(&'static str, String)>) -> Ozellik { Ozellik { yollar: vec![y], satirlar, icerik: Some((0, 0, 0)), suruyor: false, iptal: Iptal::default() } }
     #[cfg(test)] pub fn bitti(&self) -> Option<(u64, u64, u64)> { self.icerik.filter(|_| !self.suruyor) }
     pub fn yeni(yollar: Vec<String>, p: &Pencere) -> Ozellik {
         let (iptal, posta) = (Iptal::default(), p.posta::<Gezgin>());
@@ -163,7 +164,8 @@ impl Gezgin {
         let oz_s = if let Soru::Ozellik(o) = &s { ozellik_satirlari(o) } else { vec![] };
         let deger = yz(13.0).renk(tm.yazi).sar(18.0).ustte();
         let oz_h: Vec<f32> = oz_s.iter().map(|(_, d)| olc_sarili(d, deger, ic - 112.0).clamp(18.0, 72.0)).collect();
-        let govde = match &s { Soru::Metin { .. } => 38.0, Soru::Toplu(t) => 38.0 + 12.0 + (t.l.len() as f32 * 30.0).min((c.alan.h - 360.0).clamp(90.0, 300.0)) + 26.0, Soru::Cakisma { c, .. } => 128.0 + if c.kalan > 0 { 40.0 } else { 0.0 }, Soru::Giris { .. } => 38.0 * 2.0 + 12.0 + 40.0, Soru::Ozellik(_) => oz_h.iter().map(|h| h + 8.0).sum::<f32>() - 8.0, _ => 0.0 };
+        let oz_boy = oz_h.iter().map(|h| h + 8.0).sum::<f32>() - 8.0;
+        let govde = match &s { Soru::Metin { .. } => 38.0, Soru::Toplu(t) => 38.0 + 12.0 + (t.l.len() as f32 * 30.0).min((c.alan.h - 360.0).clamp(90.0, 300.0)) + 26.0, Soru::Cakisma { c, .. } => 128.0 + if c.kalan > 0 { 40.0 } else { 0.0 }, Soru::Giris { .. } => 38.0 * 2.0 + 12.0 + 40.0, Soru::Ozellik(_) => oz_boy.min(c.alan.h - CIZGI - 16.0 - 120.0 - bh), _ => 0.0 };
         let boy = 24.0 + bh + mh + if govde > 0.0 { govde + 16.0 } else { 0.0 } + 20.0 + 36.0 + 24.0;
         // arka plan söner, yaprak çizgiden iner
         let g = c.yaylan(kimlik(("soru", self.soru_no)), 1.0, 420.0);
@@ -215,7 +217,7 @@ impl Gezgin {
                     kutu_ciz(c, metin_kimlik(1), b.ust(38.0), parola, "Parola", true); b.ust(12.0);
                     isaret(c, b.ust(28.0), "Parolayı bu bilgisayarda hatırla", hatirla);
                 }
-                Soru::Ozellik(_) => for ((e, d), h) in oz_s.iter().zip(&oz_h) { let mut r = b.ust(*h); b.ust(8.0); c.yazi(r.sol(112.0), e, yz(12.0).renk(tm.soluk).sar(18.0).ustte()); c.yazi(r, d, deger); },
+                Soru::Ozellik(_) => { let g = b; b.h = oz_boy; c.kaydir(kimlik("ozellik"), g, oz_boy, |c, o| for ((e, d), h) in oz_s.iter().zip(&oz_h) { let mut r = b.ust(*h).kay(0.0, -o); b.ust(8.0); c.yazi(r.sol(112.0), e, yz(12.0).renk(tm.soluk).sar(18.0).ustte()); c.yazi(r, d, deger); }) }
                 _ => {}
             }
             a.ust(20.0);

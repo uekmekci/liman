@@ -463,6 +463,29 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     f(depo::Parca::Ogeler(vec![oge("dosya 7".into())])); f(depo::Parca::Bitti); assert!(s.0.bekle(20_000, || s.y(|y| y.yukleme.is_none())));
     assert_eq!(s.y(|y| (y.hepsi.len(), y.secili_yollar())), (2, vec!["ftp://s/dosya 7".to_string()]));
 }
+/// En küçük pencerede de soruların düğmeleri görünür.
+#[test] fn sorular_dar() {
+    use isler::*;
+    let (k, _) = uc_satir("soru-dar"); let u = k.join(format!("{} uzun adlı", "çok ".repeat(28))); std::fs::create_dir_all(&u).unwrap(); let ad = format!("{}rapor.txt", "uzun ".repeat(20)); std::fs::write(u.join(&ad), "x").unwrap();
+    let s = ac(&[yazi(&u)], 860.0, 460.0);
+    let gor = |foto: &str, l: &[&str]| { s.dur(300); s.foto(foto); for a in l { let k = s.bul(a).unwrap_or_else(|| panic!("{foto}: {a} yok")); assert!(k.h >= 30.0 && k.alt_y() < 450.0, "{foto}: {a} {k:?}") } s.t(VK_ESCAPE); s.dur(20) };
+    s.tikla(&ad); s.tus(VK_RETURN, false, false, true); gor("dar-ozellik", &["Windows özellikleri…"]);
+    s.p.ile::<Gezgin, _>(|g, p| { let o = soru::Ozellik::ornek(yazi(&u), [("Tür", "Klasör"), ("Konum", &*"çok uzun ".repeat(40)), ("Oluşturulma", "a"), ("Değiştirilme", "b"), ("Son erişim", "c"), ("Öznitelik", "gizli")].map(|(a, b)| (a, b.to_string())).to_vec()); g.sor(Soru::Ozellik(Box::new(o)), p) }); gor("dar-ozellik2", &["Kapat"]);
+    let o = depo::Oge { ad: ad.clone(), yol: yazi(&u.join(&ad)), boyut: 5, tarih: 133_000_000_000_000_000, ..Default::default() };
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::cakisma(Cakisma { kaynak: o.clone(), hedef: o, kalan: 3 }, Box::new(|_, _| {})), p)); gor("dar-cakisma", &["İkisini de tut", "Durdur"]);
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::giris("ftp://ali@ftp.ornek.org".into(), Some("Sunucu bu kullanıcı adını ya da parolayı kabul etmedi.".into()), Box::new(|_| {})), p)); gor("dar-giris", &["Bağlan", "Vazgeç"]);
+    let l = (0..40).map(|i| Arc::new(tara::Satir::yeni(format!("a{i}.txt"), false, 0, 0, 0))).collect();
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::Toplu(soru::Toplu { metin: "yeni #".into(), yollar: vec![], l, var: Default::default(), hazir: Default::default() }), p)); gor("dar-toplu", &["Yeniden adlandır", "Vazgeç"]);
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::bilgi("Bazı öğeler kopyalanamadı", &"C:\\bir\\dosya.txt: başka bir program kullanıyor\n".repeat(30)), p)); gor("dar-bilgi", &["Tamam"]);
+}
+/// Dağınık arama sonuçlarında Windows menüsü yanlış (eksik) öğelere uygulanmaz.
+#[test] fn diger_secenekler_tek_klasor() {
+    let (k, y) = uc_satir("digermenu"); let s = ac(&[y.clone()], 1200.0, 700.0);
+    let l = Arc::new(vec![Arc::new(tara::Satir { yol: Some(format!(r"{y}\dosya 1.txt")), ..tara::Satir::yeni("dosya 1.txt".into(), false, 0, 0, 0) }), Arc::new(tara::Satir { no: 1, yol: Some(yazi(&k.join("a klasör").join("iç.md"))), ..tara::Satir::yeni("iç.md".into(), false, 0, 0, 0) })]);
+    s.p.ile::<Gezgin, _>(|g, _| { let y = g.yer_mut(); y.kur(l.clone(), l.to_vec()) }); s.durul();
+    let var = |ad: &str| { s.sag_tikla(ad); let m = sahne::sahne_bul::<menu::MenuGorunum>().unwrap(); let v = m.adlar().iter().any(|a| a == "Diğer seçenekler"); m.t(VK_ESCAPE); s.dur(10); v };
+    assert!(var("iç.md")); s.ctrl(VK_A); assert!(!var("iç.md"));
+}
 #[test] fn bos_metin() {
     let (k, y) = uc_satir("bosmetin"); std::fs::write(k.join("0.txt"), "").unwrap();
     let s = ac(&[y], 1200.0, 700.0); s.tikla("0.txt");
