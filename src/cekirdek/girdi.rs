@@ -163,6 +163,10 @@ impl Girdi {
     }
     /// Odaktaki öğeyi tıklanmış say (Enter / Boşluk, ekran okuyucu).
     pub(super) fn odak_tikla(&mut self) -> bool { let v = self.odak != 0 && self.bolgeler.iter().any(|b| b.kimlik == self.odak); if v { self.tik = self.odak } v }
+    /// Buraya kadar çizilen her şey etkileşimsiz kalır (tık, teker, sekme odağı, ekran okuyucu): üstüne iletişim kutusu çizilecek.
+    pub fn perde(&mut self) { self.bolgeler.clear(); self.kaydirma_alan.clear(); self.ipucu = None }
+    /// Basılı düğmeyi bırakılmış say: sürükle-bırak kendi döngüsünde bitti, bırakma iletisi bize gelmedi.
+    pub fn basmayi_birak(&mut self) { self.birak_iptal() }
     pub fn tikla(&mut self, id: u64) { self.tik = id }
 
     /// Klavye odağını bir bölgeye verir (0: hiçbiri).
