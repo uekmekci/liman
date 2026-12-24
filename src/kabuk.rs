@@ -496,7 +496,7 @@ pub fn calistir(acilista: &[String]) -> ! {
         }
         if !bosaldi(6) { dongu::bitir(0) }
     }
-    if tasinacak && let Some(e) = onceki.or_else(acilis::kayitli_exe_esz).filter(|e| !e.starts_with(r"\\")) { ayar::tasin_esz(&e) } // ölü ağ yeri açılışı bekletmesin
+    if tasinacak && let Some(e) = onceki.or_else(acilis::kayitli_exe_esz).filter(|e| !crate::dosya::yerler::ag_surucusu(e)) { ayar::tasin_esz(&e) } // ölü ağ yeri açılışı bekletmesin
     cubuk::kabuk_bekle_esz(); // oturum açılışında Gezgin hazır olmadan pencere açmak onu çökertebiliyor
     aygit::kabuk_sureci();
     dongu::baslat();
