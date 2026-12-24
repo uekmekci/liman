@@ -3,7 +3,7 @@
 //! Gözlem iş parçacığı gizli bir üst düzey pencereyle kabuk kancasını, dar WinEvent kancalarını, oturum ve ekran haberlerini dinler;
 //! olayları biriktirip bir kez bakar, değişen bir şey varsa arayüze verir. Hiçbir pencereye ileti göndermez.
 use super::{gecis::{self, Istek, Ne}, kural::{self, *}, ortak::*};
-use crate::cekirdek::{is, kilit, sinamada, ui};
+use crate::cekirdek::{dongu, is, kilit, sinamada, ui};
 use std::{
     cell::RefCell, collections::HashMap, panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, Mutex, atomic::{AtomicBool, AtomicIsize, Ordering::*}, mpsc}, time::{Duration, Instant},
@@ -12,7 +12,7 @@ use windows::{
     Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation},
     Win32::{
         Foundation::*, Graphics::{Dwm::*, Gdi::*}, Storage::{EnhancedStorage::PKEY_AppUserModel_ID, Packaging::Appx::GetApplicationUserModelId},
-        System::{Com::{CoTaskMemFree, StructuredStorage::PropVariantToStringAlloc}, LibraryLoader::{GetModuleHandleW, GetProcAddress}, Power::*, RemoteDesktop::*, SystemServices::GUID_SESSION_DISPLAY_STATUS, Threading::*},
+        System::{Com::{CoTaskMemFree, StructuredStorage::PropVariantToStringAlloc}, LibraryLoader::GetModuleHandleW, Power::*, RemoteDesktop::*, SystemServices::GUID_SESSION_DISPLAY_STATUS, Threading::*},
         UI::{Accessibility::*, HiDpi::*, Shell::{PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow}, *}, WindowsAndMessaging::*},
     },
     core::*,
@@ -36,7 +36,8 @@ pub fn izle(f: impl Fn(Masa) + Send + Sync + 'static) {
     let f: Dinleyen = Arc::new(f);
     if sinamada() { return ui(move || f(Masa::default())) }
     let ilk = { let mut d = kilit(&DINLEYENLER); d.push(f.clone()); d.len() == 1 };
-    if ilk { let _ = std::thread::Builder::new().name("gozlem".into()).stack_size(1 << 19).spawn(|| for _ in 0..5 { if catch_unwind(gozle).is_ok() { break } }); }
+    // iş parçacığı açmak yüklü bilgisayarda 100 ms'yi bulabiliyor: arayüzde değil, işçide
+    if ilk { is(|| { let _ = std::thread::Builder::new().name("gozlem".into()).stack_size(1 << 19).spawn(|| { dongu::arka_oncelik(); for _ in 0..5 { if catch_unwind(gozle).is_ok() { break } } }); }) }
     else if let Some(m) = kilit(&SON).clone() { ui(move || f(m)) }
 }
 /// Arayüz meşgulken biriken ara durumlar atlanır: yalnız sonuncusu verilir.
@@ -97,12 +98,7 @@ fn tara(e: &Ekran, biz: u32) -> Vec<Bakis> {
     l.into_iter().map(|h| { let mut b = bak(h, e, biz); if b.sinif == "Ghost" { asli(&mut b) } b }).collect()
 }
 /// Yanıt vermeyen pencerenin yerine Windows'un koyduğu kopya: asıl pencerenin numarasıyla anılır ki bardaki yeri değişmesin.
-fn asli(b: &mut Bakis) {
-    type F = unsafe extern "system" fn(HWND) -> HWND;
-    static ASIL: std::sync::OnceLock<Option<F>> = std::sync::OnceLock::new();
-    let f = ASIL.get_or_init(|| unsafe { GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("HungWindowFromGhostWindow"))).map(|f| std::mem::transmute::<_, F>(f)) });
-    if let Some(h) = f.map(|f| unsafe { f(w(b.h)) }).filter(|h| !h.is_invalid()) { (b.h, b.kok, b.pid) = (no(h), no(h), pencere_pid(h)) }
-}
+fn asli(b: &mut Bakis) { if let Some(h) = asil(w(b.h)) { (b.h, b.kok, b.pid) = (no(h), no(h), pencere_pid(h)) } }
 
 // ---------- kimlik (arka planda; pencere başına bir kez, HWND + süreç numarasıyla saklanır)
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -144,7 +140,7 @@ struct Bilinen { k: Option<Kimlik>, deneme: usize, sonra: u64 }
 const YENIDEN: [u64; 3] = [500, 2000, 4000];
 
 // ---------- olaylar
-enum Ev { /** en geç bu kadar ms sonra bak */ Kirli(u64), /** pencere açıldı / öne geldi */ Yeni, Kapandi(isize), Yak(isize), Sondur(isize), Kilit(bool), Isik(bool), Uyandi, Cubuk }
+enum Ev { /** en geç bu kadar ms sonra bak */ Kirli(u64), /** pencere açıldı / öne geldi */ Yeni, Yak(isize), Sondur(isize), Kilit(bool), Isik(bool), Uyandi, Cubuk }
 thread_local! { static OLAYLAR: RefCell<Vec<Ev>> = const { RefCell::new(Vec::new()) }; }
 static ONDEKI: AtomicIsize = AtomicIsize::new(0);
 fn at(e: Ev) { OLAYLAR.with(|o| if let Ok(mut o) = o.try_borrow_mut() { o.push(e) }) }
@@ -155,10 +151,8 @@ unsafe extern "system" fn olay(_: HWINEVENTHOOK, ne: u32, h: HWND, nesne: i32, c
     let ust = || unsafe { GetAncestor(h, GA_PARENT) == GetDesktopWindow() };
     match ne {
         EVENT_SYSTEM_FOREGROUND => at(Ev::Yeni),
-        EVENT_OBJECT_DESTROY => at(Ev::Kapandi(no(h))),
         EVENT_OBJECT_LOCATIONCHANGE => if no(h) == ONDEKI.load(Relaxed) { at(Ev::Kirli(100)) },
-        EVENT_OBJECT_NAMECHANGE => if ust() { at(Ev::Kirli(250)) }, // başlığını sürekli değiştiren programlar var
-        EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED => if ust() { at(Ev::Yeni) },
+        EVENT_OBJECT_UNCLOAKED => if ust() { at(Ev::Yeni) },
         _ => if ust() { at(Ev::Kirli(30)) },
     }
 }
@@ -239,8 +233,9 @@ impl Gozlem {
     fn kancala(&mut self) {
         let baska = WINEVENT_SKIPOWNPROCESS;
         self.kancalar = [
-            kanca(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, 0), kanca(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, 0, baska), kanca(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, 0, baska),
-            kanca(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, 0, baska), kanca(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, 0, baska),
+            // Açılan, kapanan, adı değişen pencereyi kabuk kancası söyler. Bunların genel WinEvent kancaları her programın her denetiminden
+            // haber getirir (boşta saniyede birkaç, hareketli programda yüzlerce uyanma): kurulmaz.
+            kanca(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, 0), kanca(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, 0, baska), kanca(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, 0, baska),
         ].into_iter().flatten().collect();
         unsafe { let _ = DeregisterShellHookWindow(self.pencere); let _ = RegisterShellHookWindow(self.pencere); }
         nobete(self.pencere);
@@ -251,7 +246,6 @@ impl Gozlem {
         match e {
             Ev::Kirli(ms) => self.kirli = self.kirli.min(z + ms),
             Ev::Yeni => { self.kirli = self.kirli.min(z + 30); self.ek = z + 500; self.masa_dene = 5 }
-            Ev::Kapandi(h) => if self.son.as_ref().is_some_and(|m| m.on == h || m.pencereler.iter().any(|p| p.h == h)) { self.kirli = self.kirli.min(z + 30) } else { return },
             Ev::Yak(h) => { self.dikkat.yak(h, z); self.kirli = self.kirli.min(z + 30) }
             Ev::Sondur(h) => { self.dikkat.sondur(h, z); self.kirli = self.kirli.min(z + 250) }
             Ev::Kilit(k) => { self.kilitli = k; self.uyan(z) }
@@ -278,6 +272,7 @@ impl Gozlem {
         self.masaustune_bak();
         let l = tara(&e, self.biz);
         let on = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+        let on = asil(on).unwrap_or(on);
         // Win+D'de masaüstü öne gelir ama Z sırası birkaç ms sonra değişebilir
         if self.masa_dene > 0 { self.masa_dene -= 1; if !on.is_invalid() && masaustu_sinifi(&sinif(on)) != self.masaustu { self.kirli = z + 15 } }
         let on_no = no(on);
@@ -359,7 +354,7 @@ mod sinama {
         let b = Instant::now(); g.bak(); let ilk = b.elapsed().as_secs_f64() * 1e3;
         let b = Instant::now(); g.bak();
         println!("ilk bakış {ilk:.1} ms · sonraki {:.1} ms · pencere {} · kanca {} · Win+D {}", b.elapsed().as_secs_f64() * 1e3, g.son.as_ref().unwrap().pencereler.len(), g.kancalar.len(), g.masaustu);
-        assert_eq!(g.kancalar.len(), 5);
+        assert_eq!(g.kancalar.len(), 3);
         drop(g);
         let sure = || { let (mut a, mut c, mut k, mut u) = Default::default(); unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut c, &mut k, &mut u).unwrap(); } (k.dwLowDateTime + u.dwLowDateTime) as f64 / 1e4 };
         izle(|_| {}); std::thread::sleep(Duration::from_secs(1)); let once = sure(); std::thread::sleep(Duration::from_secs(8));

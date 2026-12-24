@@ -16,6 +16,8 @@ pub struct Istek { pub ne: Ne, pub h: isize, pub pid: u32 }
 pub trait Os {
     /// Pencere hâlâ aynı programın ve görünür mü.
     fn gecerli(&self, h: isize, pid: u32) -> bool;
+    /// Donmuş pencerenin yerinde Windows'un koyduğu kopya duruyorsa istek ona gider.
+    fn hayalet(&self, i: Istek) -> Istek;
     fn kucuk(&self, h: isize) -> bool;
     /// Açılmış ve ekrandaki yerine gelmiş.
     fn yerinde(&self, h: isize) -> bool;
@@ -45,6 +47,12 @@ pub trait Os {
     fn yenisi_var(&self) -> bool;
     /// Son klavye / fare girdisinin anı.
     fn girdi(&self) -> u32;
+    /// Bu pencereye az önce geri açma isteği gitti; yanıtı bekleniyor.
+    fn aciliyor(&self, h: isize) -> bool;
+    /// 0: bekleyen yok.
+    fn acma_gitti(&mut self, h: isize);
+    /// Program şu an ileti işliyor mu (en çok `ms` bekler).
+    fn canli(&self, h: isize, ms: u32) -> bool;
 }
 /// Koşul sağlanana kadar bekler; süre dolunca, yeni istek gelince ya da program takılıysa false.
 fn bekle<O: Os>(o: &mut O, h: isize, en_cok: u32, ara: u32, kosul: impl Fn(&O) -> bool) -> bool {
@@ -57,6 +65,7 @@ fn bekle<O: Os>(o: &mut O, h: isize, en_cok: u32, ara: u32, kosul: impl Fn(&O) -
     }
 }
 pub fn yurut(o: &mut impl Os, i: Istek) {
+    let i = o.hayalet(i);
     let h = i.h;
     if !o.gecerli(h, i.pid) { return }
     match i.ne { Ne::One => one_getir(o, h), Ne::Kucult => kucult(o, h), Ne::Kapat => kapat(o, h) }
@@ -65,10 +74,14 @@ fn one_getir(o: &mut impl Os, h: isize) {
     let baslat = o.baslat_acik();
     if baslat { o.baslati_kapat(); bekle(o, h, 600, 15, |o| !o.baslat_acik()); }
     if o.kucuk(h) {
-        let kapli = o.kapli_idi(h);
-        if !o.etkin(h) || o.takili(h) { o.ac_beklemeden(h, kapli) }
-        else if !(kapli && o.kapli_ac(h)) { o.gecir(h) }
+        if !o.aciliyor(h) {
+            let kapli = o.kapli_idi(h);
+            if !o.etkin(h) || o.takili(h) { o.ac_beklemeden(h, kapli) }
+            else if !(kapli && o.kapli_ac(h)) { o.gecir(h) }
+            o.acma_gitti(h);
+        }
         if !bekle(o, h, 2000, 50, |o| o.yerinde(h)) { return }
+        o.acma_gitti(0); // yerine geldi: sonradan yeniden küçültülürse yeni istek gider
     }
     if o.disarida(h) { o.iceri_al(h) }
     let t = o.hedef(h);
@@ -86,26 +99,30 @@ fn one_getir(o: &mut impl Os, h: isize) {
 fn kucult(o: &mut impl Os, h: isize) {
     if !o.kucultulur(h) || !o.etkin(h) || o.kucuk(h) { return }
     if !o.takili(h) { o.kucult_iste(h) }
-    if !o.kucuk(h) { o.kucult_beklemeden(h) } // kendi çerçevesini çizen bazı pencereler komutu duymaz
+    // kendi çerçevesini çizen bazı pencereler komutu duymaz; bildirim alanına inen ise kendini gizlemiştir, geri çıkarılmaz
+    if o.gecerli(h, 0) && !o.kucuk(h) { o.kucult_beklemeden(h) }
 }
 fn kapat(o: &mut impl Os, h: isize) {
     // "Kaydedilsin mi?" açıkken ikinci kez kapatma isteme: soruyu öne getir
     if !o.etkin(h) { return one_getir(o, h) }
     o.kapat_iste(h);
+    // meşgul program isteği daha görmedi: ikincisi, işi bitince açacağı "Kaydedilsin mi?" sorusunun üstüne düşerdi
+    if !o.canli(h, 240) { return }
     o.uyu(240);
     if o.gecerli(h, 0) && o.etkin(h) && o.hedef(h) == h && !o.takili(h) { o.kapat_kesin(h) }
 }
 
 // ---------- gerçek Windows
-struct Win { is_no: u64 }
+struct Win { is_no: u64, acilan: Option<(isize, Instant)> }
 fn w(h: isize) -> HWND { HWND(h as _) }
 fn kok(h: HWND) -> HWND { unsafe { GetAncestor(h, GA_ROOTOWNER) } }
 impl Os for Win {
     fn gecerli(&self, h: isize, pid: u32) -> bool { unsafe { IsWindow(Some(w(h))).as_bool() && IsWindowVisible(w(h)).as_bool() && (pid == 0 || pencere_pid(w(h)) == pid) } }
+    fn hayalet(&self, i: Istek) -> Istek { match hayaleti(w(i.h)) { Some(g) if pencere_pid(w(i.h)) == i.pid => Istek { h: g.0 as isize, pid: pencere_pid(g), ..i }, _ => i } }
     fn kucuk(&self, h: isize) -> bool { unsafe { IsIconic(w(h)).as_bool() } }
     fn yerinde(&self, h: isize) -> bool { let mut r = RECT::default(); unsafe { !IsIconic(w(h)).as_bool() && GetWindowRect(w(h), &mut r).is_ok() && r.left > -32000 } }
     fn etkin(&self, h: isize) -> bool { unsafe { IsWindowEnabled(w(h)).as_bool() } }
-    fn takili(&self, h: isize) -> bool { unsafe { IsHungAppWindow(w(h)).as_bool() } }
+    fn takili(&self, h: isize) -> bool { unsafe { IsHungAppWindow(w(h)).as_bool() || sinif(w(h)) == "Ghost" } }
     fn kapli_idi(&self, h: isize) -> bool { let mut y = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() }; unsafe { GetWindowPlacement(w(h), &mut y).is_ok() && y.flags.contains(WPF_RESTORETOMAXIMIZED) } }
     fn kapli_ac(&mut self, h: isize) -> bool {
         let mut y = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
@@ -150,6 +167,9 @@ impl Os for Win {
     fn kapat_kesin(&mut self, h: isize) { unsafe { let _ = PostMessageW(Some(w(h)), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
     fn uyu(&mut self, ms: u32) { std::thread::sleep(Duration::from_millis(ms as u64)) }
     fn yenisi_var(&self) -> bool { NO.load(SeqCst) != self.is_no }
+    fn aciliyor(&self, h: isize) -> bool { self.acilan.is_some_and(|a| a.0 == h && a.1.elapsed() < Duration::from_secs(2)) }
+    fn acma_gitti(&mut self, h: isize) { self.acilan = Some((h, Instant::now())) }
+    fn canli(&self, h: isize, ms: u32) -> bool { unsafe { SendMessageTimeoutW(w(h), WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, ms, None).0 != 0 } }
     fn girdi(&self) -> u32 { let mut l = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 }; unsafe { let _ = GetLastInputInfo(&mut l); } l.dwTime }
 }
 /// Ekranların dışında kalmış pencerenin yeni yeri (x, y, en, boy): alana sığdır, ortala.
@@ -178,22 +198,24 @@ pub fn iste(i: Istek) {
         s.nesil += 1;
         s.bas = None;
         let n = s.nesil;
-        let _ = std::thread::Builder::new().name("gecis".into()).stack_size(1 << 18).spawn(move || dongu(n));
+        // iş parçacığı açmak yüklü bilgisayarda 100 ms'yi bulabiliyor: tıklanan arayüzde değil, işçide
+        crate::cekirdek::is(move || { let _ = std::thread::Builder::new().name("gecis".into()).stack_size(1 << 18).spawn(move || { crate::cekirdek::dongu::arka_oncelik(); dongu(n) }); });
     }
     ZIL.notify_all();
 }
 fn dongu(nesil: u32) {
+    let mut w = Win { is_no: 0, acilan: None };
     loop {
         let i = {
             let mut s = kilit(&SIRA);
             loop {
                 if s.nesil != nesil { return }
-                if let Some(i) = s.l.pop_front() { s.bas = Some(Instant::now()); break i }
+                // numara kilit altında okunur: araya giren yeni istek gözden kaçmasın
+                if let Some(i) = s.l.pop_front() { s.bas = Some(Instant::now()); w.is_no = NO.load(SeqCst); break i }
                 s = ZIL.wait(s).unwrap_or_else(|z| z.into_inner());
             }
         };
-        let is_no = NO.load(SeqCst);
-        let _ = std::panic::catch_unwind(|| yurut(&mut Win { is_no }, i));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| yurut(&mut w, i)));
         let mut s = kilit(&SIRA);
         if s.nesil != nesil { return }
         s.bas = None;
@@ -206,10 +228,11 @@ mod sinama {
     use std::cell::RefCell;
     /// Sahte pencere: `acilma` ms sonra geri açılır, `one_ms` sonra öne gelir.
     #[derive(Default)]
-    struct Sahte { kucuk: bool, kapli: bool, pasif: bool, takili: bool, yetki_yok: bool, acilma: Option<u32>, an: u32, acilis: Option<u32>, onde: bool, one_direnir: bool, kutu: bool, yeni_an: Option<u32>, baslat: bool, dis: bool, kapanmaz: bool, kapandi: bool, girdi: u32, l: RefCell<Vec<&'static str>> }
+    struct Sahte { mesgul: bool, aciliyor: bool, kucuk: bool, kapli: bool, pasif: bool, takili: bool, yetki_yok: bool, acilma: Option<u32>, an: u32, acilis: Option<u32>, onde: bool, one_direnir: bool, kutu: bool, yeni_an: Option<u32>, baslat: bool, dis: bool, kapanmaz: bool, kapandi: bool, tepsiye: bool, donuk: bool, girdi: u32, l: RefCell<Vec<&'static str>> }
     impl Sahte { fn y(&self, s: &'static str) { self.l.borrow_mut().push(s) } fn acacak(&mut self) { self.acilis = self.acilma.map(|m| self.an + m) } fn log(&self) -> Vec<&'static str> { self.l.borrow().clone() } }
     impl Os for Sahte {
-        fn gecerli(&self, h: isize, pid: u32) -> bool { !self.kapandi && h == 1 && (pid == 0 || pid == 7) }
+        fn gecerli(&self, h: isize, pid: u32) -> bool { if self.donuk { return h == 3 && [0, 9].contains(&pid) } !self.kapandi && h == 1 && (pid == 0 || pid == 7) }
+        fn hayalet(&self, i: Istek) -> Istek { if self.donuk && i.h == 1 && i.pid == 7 { Istek { h: 3, pid: 9, ..i } } else { i } }
         fn kucuk(&self, _: isize) -> bool { self.kucuk && self.acilis.is_none_or(|a| self.an < a) }
         fn yerinde(&self, h: isize) -> bool { !self.kucuk(h) }
         fn etkin(&self, _: isize) -> bool { !self.pasif }
@@ -226,13 +249,16 @@ mod sinama {
         fn disarida(&self, _: isize) -> bool { self.dis }
         fn iceri_al(&mut self, _: isize) { self.y("iceri") }
         fn kucultulur(&self, _: isize) -> bool { !self.yetki_yok }
-        fn kucult_iste(&mut self, _: isize) { self.y("kucult"); self.kucuk = !self.one_direnir }
+        fn kucult_iste(&mut self, _: isize) { self.y("kucult"); self.kucuk = !self.one_direnir; self.kapandi = self.tepsiye }
         fn kucult_beklemeden(&mut self, _: isize) { self.y("kucult?") }
         fn kapat_iste(&mut self, _: isize) { self.y("kapat"); self.kapandi = !self.kapanmaz }
         fn kapat_kesin(&mut self, _: isize) { self.y("kapat!") }
         fn uyu(&mut self, ms: u32) { self.an += ms }
         fn yenisi_var(&self) -> bool { self.yeni_an.is_some_and(|y| self.an >= y) }
         fn girdi(&self) -> u32 { self.girdi }
+        fn aciliyor(&self, _: isize) -> bool { self.aciliyor }
+        fn acma_gitti(&mut self, h: isize) { self.aciliyor = h != 0 }
+        fn canli(&self, _: isize, _: u32) -> bool { !self.mesgul }
     }
     fn dene(ne: Ne, mut s: Sahte) -> (Vec<&'static str>, u32) { yurut(&mut s, Istek { ne, h: 1, pid: 7 }); (s.log(), s.an) }
     #[test] fn one_getirme() {
@@ -251,6 +277,10 @@ mod sinama {
         let (l, t) = dene(Ne::One, Sahte { kucuk: true, ..Default::default() }); assert_eq!((l, t), (vec!["gecir"], 2000));
         let (l, t) = dene(Ne::One, Sahte { kucuk: true, takili: true, kapli: true, ..Default::default() }); assert_eq!(l, ["kapla?"]); assert!(t <= 50, "takılı programda beklenmez");
         let (l, t) = dene(Ne::One, Sahte { kucuk: true, yeni_an: Some(200), ..Default::default() }); assert_eq!((l, t), (vec!["gecir"], 200));
+        // sabırsız ikinci tık: ilk geri açma isteği yoldayken yenisi gönderilmez, yalnız beklenir
+        let mut s = Sahte { kucuk: true, acilma: Some(700), yeni_an: Some(200), ..Default::default() }; let i = Istek { ne: Ne::One, h: 1, pid: 7 };
+        yurut(&mut s, i); s.yeni_an = None; yurut(&mut s, i); assert_eq!(s.log(), ["gecir"]); assert!(s.an >= 700);
+        s.acilis = None; yurut(&mut s, i); assert_eq!(s.log(), ["gecir", "gecir"], "açıldıktan sonra yeniden küçültülen pencere yeniden açılır");
     }
     #[test] fn baslat_acikken() {
         assert_eq!(dene(Ne::One, Sahte { baslat: true, ..Default::default() }).0, ["esc", "one"]);
@@ -259,12 +289,19 @@ mod sinama {
     #[test] fn kucultme_kapatma() {
         assert_eq!(dene(Ne::Kucult, Sahte::default()).0, ["kucult"]);
         assert_eq!(dene(Ne::Kucult, Sahte { one_direnir: true, ..Default::default() }).0, ["kucult", "kucult?"]);
+        assert_eq!(dene(Ne::Kucult, Sahte { one_direnir: true, tepsiye: true, ..Default::default() }).0, ["kucult"], "bildirim alanına inen pencere geri çıkarılmaz");
         assert_eq!(dene(Ne::Kucult, Sahte { takili: true, ..Default::default() }).0, ["kucult?"]);
         for s in [Sahte { pasif: true, ..Default::default() }, Sahte { yetki_yok: true, ..Default::default() }, Sahte { kucuk: true, ..Default::default() }] { assert!(dene(Ne::Kucult, s).0.is_empty()) }
         assert_eq!(dene(Ne::Kapat, Sahte::default()).0, ["kapat"]);
         assert_eq!(dene(Ne::Kapat, Sahte { kapanmaz: true, ..Default::default() }).0, ["kapat", "kapat!"]);
         assert_eq!(dene(Ne::Kapat, Sahte { kapanmaz: true, kutu: true, ..Default::default() }).0, ["kapat"], "soru açıldı");
+        assert_eq!(dene(Ne::Kapat, Sahte { kapanmaz: true, mesgul: true, ..Default::default() }).0, ["kapat"], "meşgul program ilk isteği daha görmedi: ikincisi gitmez");
         assert_eq!(dene(Ne::Kapat, Sahte { pasif: true, kutu: true, ..Default::default() }).0, ["one kutu"]);
+    }
+    #[test] fn donuk_program() {
+        // yanıt vermeyen pencerenin aslı gizlidir, ekranda Windows'un kopyası durur: istek ona gider
+        let d = || Sahte { donuk: true, takili: true, kapanmaz: true, ..Default::default() };
+        assert_eq!(dene(Ne::One, d()).0, ["one"]); assert_eq!(dene(Ne::Kucult, d()).0, ["kucult?"]); assert_eq!(dene(Ne::Kapat, d()).0, ["kapat"], "\"yanıt vermiyor\" sorusu bir kez çıkar");
     }
     #[test] fn siradakiler() {
         let i = |ne, h| Istek { ne, h, pid: 1 };

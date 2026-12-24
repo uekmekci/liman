@@ -115,7 +115,7 @@ pub fn oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(mo
 /// Aç / kapat; sonuçta geçerli durum döner.
 pub fn kur(ac: bool, f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(ac)) } is_sonra(move || ayarla(&mut Win::yeni(), ac, &exe(), &sid()), f) }
 /// Exe taşındıysa kaydı düzeltir (açılışta, düşük öncelikte). Zorla kapatılmış önceki kopyadan gizli kalan görev çubuğunu da geri getirir.
-pub fn onar() { if !sinamada() && ayar::deneme().is_empty() { is(|| { super::cubuk::artigi_temizle_esz(); onar_esz(); }) } }
+pub fn onar() { if !sinamada() && ayar::deneme().is_empty() { is(|| { super::cubuk::artigi_temizle_esz(); super::prtsc::tazele_esz(); onar_esz(); }) } }
 /// `--acilis`: onarır ve sonucu söyler ("kapalı", "yerinde", "görev", "kayıt").
 pub fn onar_esz() -> &'static str { onar_ic(&mut Win::yeni(), &exe(), &sid()) }
 /// Klasörler Windows Gezgini yerine Dosyalar ile açılsın mı.

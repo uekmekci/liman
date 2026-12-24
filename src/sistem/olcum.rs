@@ -47,7 +47,7 @@ fn surecler(b: &[u8]) -> Vec<Surec> {
         // ad işaretçisi aynı tamponun içini gösterir
         let ad = ad_yer.checked_sub(b.as_ptr() as usize).and_then(|y| al(y, ad_boy)).map(|x| yazi(&x.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())).unwrap_or_default();
         let pid = u64a(i + 0x50);
-        if pid != 0 { l.push(Surec { ad: ad.strip_suffix(".exe").or(ad.strip_suffix(".EXE")).unwrap_or(&ad).to_string(), pid, dogum: u64a(i + 0x20) as i64, sure: u64a(i + 0x28) + u64a(i + 0x30), bellek: u64a(i + 0x08) }) }
+        if pid != 0 { l.push(Surec { ad: ad.strip_suffix(".exe").or(ad.strip_suffix(".EXE")).unwrap_or(&ad).to_string(), pid, dogum: u64a(i + 0x20) as i64, sure: u64a(i + 0x28).saturating_add(u64a(i + 0x30)), bellek: u64a(i + 0x08) }) }
         match u32a(i) as usize { 0 => break, n => i += n }
     }
     l
@@ -76,11 +76,13 @@ fn ilk_bes(l: impl Iterator<Item = (String, f64)>) -> Vec<(String, f64)> {
     v.truncate(5);
     v
 }
+/// Bütün işlemci gruplarındaki mantıksal işlemciler: `available_parallelism` yalnız kendi grubumuzu (en çok 64) sayar.
+fn islemciler() -> usize { unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) }.max(1) as usize }
 fn islemci_payi(once: &Ornek, l: &[Surec], sn: f64, cekirdek: usize) -> Vec<(String, f64)> {
     let tam = sn * 1e7 * cekirdek as f64;
     if tam <= 0.0 { return Vec::new() }
     // iki bakış arasında başlayanın bütün süresi sayılır
-    ilk_bes(l.iter().map(|s| (s.ad.clone(), s.sure.saturating_sub(once.1.get(&(s.pid, s.dogum)).copied().unwrap_or(0)) as f64 / tam * 100.0)))
+    ilk_bes(l.iter().map(|s| (s.ad.clone(), s.sure.saturating_sub(once.1.get(&(s.pid, s.dogum)).copied().unwrap_or(0)) as f64 / tam * 100.0))).into_iter().map(|(a, y)| (a, y.min(100.0))).collect()
 }
 fn yuzde_yazi(y: f64) -> String { format!("%{y:.1}").replace('.', ",") }
 fn bellek_yazi(b: f64) -> String { let m = b / 1048576.0; if m >= 1000.0 { format!("{:.1} GB", m / 1024.0).replace('.', ",") } else { format!("{m:.0} MB") } }
@@ -91,7 +93,7 @@ fn en_cok_esz(islemci: bool) -> Vec<(String, String)> {
     let once = kilit(&SON).take().filter(|o| (Duration::from_millis(400)..Duration::from_secs(5)).contains(&o.0.elapsed())).unwrap_or_else(|| { let o = ornek(&oku_esz()); std::thread::sleep(Duration::from_millis(500)); o });
     let l = oku_esz();
     let yeni = ornek(&l);
-    let p = islemci_payi(&once, &l, (yeni.0 - once.0).as_secs_f64(), std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let p = islemci_payi(&once, &l, (yeni.0 - once.0).as_secs_f64(), islemciler());
     *kilit(&SON) = Some(yeni);
     p.into_iter().map(|(a, y)| (a, yuzde_yazi(y))).filter(|x| x.1 != "%0,0").collect()
 }
@@ -132,6 +134,9 @@ mod sinama {
         let v = islemci_payi(&once, &[s("a", 1, 1, 100 + 5_000_000, 0), s("yeni", 2, 9, 2_000_000, 0)], 1.0, 2);
         assert_eq!(v, [("a".to_string(), 25.0), ("yeni".into(), 10.0)]);
         assert!(islemci_payi(&once, &[], 0.0, 2).is_empty());
+        // iki bakış arasında doğan ama süresi ölçüm aralığını aşan (araya uyku girdi, saat ince ayarı): yüzden fazlası yazılmaz
+        assert_eq!(islemci_payi(&once, &[s("c", 3, 1, 90_000_000, 0), s("C", 4, 1, 90_000_000, 0)], 1.0, 2), [("c".to_string(), 100.0)]);
+        assert!(islemciler() >= std::thread::available_parallelism().unwrap().get(), "64'ten çok işlemcide bütün gruplar sayılır");
     }
     #[test] fn bozuk_zincir() { assert!(surecler(&[]).is_empty()); let mut b = vec![0u8; 0x58]; b[0] = 0xFF; b[0x50] = 7; assert_eq!(surecler(&b).len(), 1, "taşan bağ izlenmez"); }
     #[test] fn gercek_liste() {

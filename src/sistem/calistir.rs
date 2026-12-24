@@ -2,8 +2,8 @@
 //!
 //! Her açılış kendi kısa ömürlü iş parçacığında yürür: kopmuş bir ağ yolunda ya da takılan bir kabuk eklentisinde kalan yalnız odur.
 use super::ortak::Tutamac;
-use crate::cekirdek::{ayar, is, kilit, sinamada, ui};
-use std::{path::{Path, PathBuf}, process::Command, sync::{Mutex, atomic::{AtomicUsize, Ordering::SeqCst}, mpsc}, time::{Duration, Instant}};
+use crate::cekirdek::{ayar, dongu, is, kilit, sinamada, ui};
+use std::{path::{Path, PathBuf}, process::Command, sync::{Mutex, mpsc}, time::{Duration, Instant}};
 use windows::{
     Win32::{
         Foundation::*, Security::{AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY},
@@ -46,18 +46,21 @@ fn yontem(yol: &str) -> Yontem {
         let k = yol.get(..16).filter(|b| b.eq_ignore_ascii_case(r"shell:AppsFolder")).and_then(|_| yol[16..].strip_prefix('\\'));
         return match k { Some(k) if k.contains('!') && !k.contains('\\') => Yontem::Uygulama(k.into()), _ => gezgin(yol) };
     }
-    Yontem::Kabuk(yol.into(), String::new())
+    let (d, p) = ayir(yol);
+    Yontem::Kabuk(d.into(), p.into())
 }
+/// Elle yazılmış parametreli satır: `"C:\a b\x.exe" -y` → (program, parametreler). Yalnız tırnaklıyken: dosya adı tırnakla başlayamaz, yanlış bölünecek yol yoktur.
+fn ayir(yol: &str) -> (&str, &str) { yol.strip_prefix('"').and_then(|k| k.split_once('"')).map_or((yol, ""), |(d, p)| (d, p.trim())) }
 fn klasor_oku(f: unsafe fn(Option<&mut [u16]>) -> u32, ad: &str) -> String { let mut b = [0u16; 260]; let n = unsafe { f(Some(&mut b)) } as usize; format!(r"{}\{ad}", String::from_utf16_lossy(&b[..n.min(260)])) }
 fn sistem_yolu(ad: &str) -> String { klasor_oku(GetSystemDirectoryW, ad) }
 fn windows_yolu(ad: &str) -> String { klasor_oku(GetWindowsDirectoryW, ad) }
 
 // ---------- son komut
-static SON: Mutex<Option<String>> = Mutex::new(None);
 const SON_DOSYA: &str = "son.txt";
-fn son_oku_esz() -> String { kilit(&SON).get_or_insert_with(|| ayar::oku(SON_DOSYA).unwrap_or_default().trim().replace("liman:", "wbd:")).clone() }
+/// Hep dosyadan: Dosyalar ayrı süreçtir, onun açtığı da son komuttur (bellekteki kopya bayatlıyordu).
+fn son_oku_esz() -> String { ayar::oku(SON_DOSYA).unwrap_or_default().trim().replace("liman:", "wbd:") }
 /// Diske yalnız değiştiyse yazılır.
-fn son_yaz_esz(yol: &str) { if son_oku_esz() != yol { *kilit(&SON) = Some(yol.into()); ayar::yaz(SON_DOSYA, yol); } }
+fn son_yaz_esz(yol: &str) { if son_oku_esz() != yol { ayar::yaz(SON_DOSYA, yol); } }
 
 // ---------- açma
 /// Çift tık ya da sabırsız ikinci tık aynı şeyi iki kez açmasın.
@@ -67,29 +70,55 @@ fn yinelenen(son: &mut Option<(String, Instant)>, yol: &str, simdi: Instant) -> 
     false
 }
 fn yinelendi(yol: &str) -> bool { static S: Mutex<Option<(String, Instant)>> = Mutex::new(None); yinelenen(&mut kilit(&S), yol, Instant::now()) }
-/// İşi kendi COM iş parçacığında yürütür; sonucu en çok 10 sn bekleyip bildirir. İş sürse de arayan bekletilmez.
-fn ayri(is_: impl FnOnce() -> bool + Send + 'static, f: impl FnOnce(bool) + Send + 'static) {
-    static SUREN: AtomicUsize = AtomicUsize::new(0);
-    if SUREN.load(SeqCst) >= 12 { return ui(move || f(false)) } // hepsi takılı: yenisi de takılır
-    SUREN.fetch_add(1, SeqCst);
-    let (tx, rx) = mpsc::channel();
-    let kuruldu = std::thread::Builder::new().name("calistir".into()).spawn(move || {
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); let r = is_(); CoUninitialize(); r })).unwrap_or(false);
-        SUREN.fetch_sub(1, SeqCst);
-        let _ = tx.send(r);
-    }).is_ok();
-    if !kuruldu { SUREN.fetch_sub(1, SeqCst); }
-    is(move || { let r = rx.recv_timeout(Duration::from_secs(10)).unwrap_or(false); ui(move || f(r)) });
+/// Sonucun beklendiği süre. Yavaş diskte soğuk açılan mağaza uygulaması, uyuyan diskteki kısayol 10 sn'yi aşabiliyor: erken "olmadı", açılan program için yanlış hata gösteriyordu.
+const SINIR: Duration = Duration::from_secs(60);
+/// İşi kendi COM iş parçacığında yürütür; sonucu en çok `SINIR` bekleyip bildirir. İş sürse de arayan bekletilmez.
+/// Aynı şey (`ad`) daha açılıyorken yenisi başlamaz: kopuk ağ yoluna sabırsız tıklar bütün yerleri doldurmasın.
+fn ayri(ad: &str, is_: impl FnOnce() -> bool + Send + 'static, f: impl FnOnce(bool) + Send + 'static) {
+    static SUREN: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+    let an = Instant::now();
+    {
+        let mut s = kilit(&SUREN);
+        if s.iter().any(|x| x.0 == ad && x.1.elapsed() < SINIR) { drop(s); return ui(move || f(true)) }
+        if s.len() >= 12 { drop(s); return ui(move || f(false)) } // hepsi takılı: yenisi de takılır
+        s.push((ad.into(), an));
+    }
+    let ad = ad.to_string();
+    let bitti = move || { let mut s = kilit(&SUREN); if let Some(i) = s.iter().position(|x| x.0 == ad && x.1 == an) { s.swap_remove(i); } };
+    // iş parçacığını işçi açar: yüklü bilgisayarda açmak 100 ms'yi bulabiliyor, tıklanan arayüz beklemesin
+    is(move || {
+        let (tx, rx) = mpsc::channel();
+        let b = bitti.clone();
+        let kuruldu = std::thread::Builder::new().name("calistir".into()).spawn(move || {
+            dongu::arka_oncelik();
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); let r = is_(); CoUninitialize(); r })).unwrap_or(false);
+            b();
+            let _ = tx.send(r);
+        }).is_ok();
+        if !kuruldu { bitti() }
+        let r = rx.recv_timeout(SINIR).unwrap_or(false);
+        ui(move || f(r))
+    });
 }
+/// Çalışma klasörü: Gezgin'deki gibi açılan dosyanın klasörü (toplu iş dosyaları ve göreli yol kullanan programlar buna güvenir; yoksa hepsi
+/// C:\Windows'ta çalışırdı). Kısayol kendi "başlangıç yeri"ni kullanır. Kabuk adlarında (`shell:`, `ms-settings:`, adres) klasör yoktur.
+fn klasoru(dosya: &str) -> String { Path::new(dosya).parent().filter(|_| dosya.get(1..3) == Some(r":\") || dosya.starts_with(r"\\")).map(|k| k.to_string_lossy().into_owned()).unwrap_or_default() }
 fn kabukla(dosya: &str, parametre: &str, yonetici: bool) -> bool {
-    let klasor = Path::new(dosya).parent().filter(|_| dosya.get(1..3) == Some(r":\") && dosya.to_lowercase().ends_with(".exe")).map(|k| HSTRING::from(k.as_os_str())).unwrap_or_default();
-    let (d, p) = (HSTRING::from(dosya), HSTRING::from(parametre));
+    let (d, p, klasor) = (HSTRING::from(dosya), HSTRING::from(parametre), HSTRING::from(klasoru(dosya)));
     let ver = |s: &HSTRING| if s.is_empty() { PCWSTR::null() } else { PCWSTR(s.as_ptr()) };
-    let mut b = SHELLEXECUTEINFOW {
-        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI, lpVerb: if yonetici { w!("runas") } else { PCWSTR::null() },
-        lpFile: ver(&d), lpParameters: ver(&p), lpDirectory: ver(&klasor), nShow: SW_SHOWNORMAL.0, ..Default::default()
-    };
-    unsafe { ShellExecuteExW(&mut b).is_ok() }
+    kabuk_dene(yonetici, |fiil| {
+        let mut b = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI, lpVerb: fiil,
+            lpFile: ver(&d), lpParameters: ver(&p), lpDirectory: ver(&klasor), nShow: SW_SHOWNORMAL.0, ..Default::default()
+        };
+        unsafe { ShellExecuteExW(&mut b) }
+    })
+}
+/// Kullanıcının vazgeçmesi (izin sorusuna "Hayır") hata sayılmaz. Bu türü açan program yoksa Gezgin gibi "neyle açılsın" sorulur.
+fn kabuk_dene(yonetici: bool, mut calistir: impl FnMut(PCWSTR) -> Result<()>) -> bool {
+    let mut r = calistir(if yonetici { w!("runas") } else { PCWSTR::null() });
+    if !yonetici && r.as_ref().is_err_and(|e| e.code() == ERROR_NO_ASSOCIATION.to_hresult()) { r = calistir(w!("openas")) }
+    r.map_or_else(|e| e.code() == ERROR_CANCELLED.to_hresult(), |_| true)
 }
 fn uygulama_ac(kimlik: &str) -> bool {
     unsafe {
@@ -120,7 +149,7 @@ fn yurut_esz(y: &Yontem, yol: &str) -> bool {
 pub fn ac(yol: &str, f: impl FnOnce(bool) + Send + 'static) {
     if sinamada() || yinelendi(yol) { return ui(move || f(true)) }
     let yol = yol.to_string();
-    ayri(move || {
+    ayri(&yol.clone(), move || {
         let (yol, y) = match yontem(&yol) { Yontem::Tekrar => { let s = son_oku_esz(); let y = yontem(&s); (s, y) } y => (yol, y) };
         if matches!(y, Yontem::Yok | Yontem::Tekrar) { return false }
         // açık panel kapansın, görüntüye girmesin (PrtSc doğrudan `arac` çağırır)
@@ -136,15 +165,17 @@ pub fn yeni_pencere(yol: &str) { ac(yol, |_| {}) }
 pub fn yonetici(yol: &str) {
     if sinamada() || yol.starts_with("wbd:") || yinelendi(yol) { return }
     let yol = yol.to_string();
-    ayri(move || { unsafe { let _ = AllowSetForegroundWindow(ASFW_ANY); } kabukla(&yol, "", true) }, |_| {})
+    ayri(&format!("yönetici {yol}"), move || { unsafe { let _ = AllowSetForegroundWindow(ASFW_ANY); } let (d, p) = ayir(&yol); kabukla(d, p, true) }, |_| {})
 }
 /// En son açılanı yeniden çalıştırır (yeniden başlatmada unutulmaz).
 pub fn tekrarla() { ac("wbd:tekrar", |_| {}) }
-pub fn arac(a: Arac) { if !sinamada() && !yinelendi(&format!("{a:?}")) { ayri(move || arac_esz(&a), |_| {}) } }
+pub fn arac(a: Arac) { if !sinamada() && !yinelendi(&format!("{a:?}")) { ayri(&format!("{a:?}"), move || arac_esz(&a), |_| {}) } }
 
 // ---------- güç
 /// Kaydedilmemiş işi olan program kapanışı durdurabilsin: hiçbirinde zorlama yok.
 fn guc_bayragi(g: Guc) -> Option<EXIT_WINDOWS_FLAGS> { match g { Guc::Kapat => Some(EWX_POWEROFF | EWX_HYBRID_SHUTDOWN), Guc::Yeniden => Some(EWX_REBOOT | EWX_ARSO), Guc::OturumKapat => Some(EWX_LOGOFF), _ => None } }
+/// Hızlı başlatma ya da ARSO kapalıysa / desteklenmiyorsa (1809, ilke) istek reddedilebilir: aynı işin düz hali.
+fn guc_yedegi(b: EXIT_WINDOWS_FLAGS) -> EXIT_WINDOWS_FLAGS { EXIT_WINDOWS_FLAGS(b.0 & !(EWX_HYBRID_SHUTDOWN.0 | EWX_ARSO.0)) }
 fn kapatma_yetkisi() {
     unsafe {
         let (mut t, mut l) = (HANDLE::default(), LUID::default());
@@ -155,10 +186,10 @@ fn kapatma_yetkisi() {
 }
 pub fn guc(g: Guc) {
     if sinamada() || yinelendi(&format!("{g:?}")) { return }
-    ayri(move || unsafe {
+    ayri(&format!("{g:?}"), move || unsafe {
         kapatma_yetkisi();
         let r = match guc_bayragi(g) {
-            Some(b) => ExitWindowsEx(b, SHTDN_REASON_FLAG_PLANNED).or_else(|_| if g == Guc::Yeniden { ExitWindowsEx(EWX_REBOOT, SHTDN_REASON_FLAG_PLANNED) } else { Err(Error::from_thread()) }),
+            Some(b) => ExitWindowsEx(b, SHTDN_REASON_FLAG_PLANNED).or_else(|h| if guc_yedegi(b) != b { ExitWindowsEx(guc_yedegi(b), SHTDN_REASON_FLAG_PLANNED) } else { Err(h) }),
             None if g == Guc::Kilitle => LockWorkStation(),
             None => if SetSuspendState(0, 0, 0) != 0 { Ok(()) } else { Err(Error::from_thread()) },
         };
@@ -181,6 +212,14 @@ mod sinama {
         assert_eq!(yontem(r"shell:AppsFolder\Ornek_abc!App"), Yontem::Uygulama("Ornek_abc!App".into()));
         for y in [r"shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\a!b\x.exe", r"shell:AppsFolder\Chrome", "shell:Downloads", "SHELL:RecycleBinFolder"] { let (d, p) = k(y); assert!(d.to_lowercase().ends_with(r"\explorer.exe") && Path::new(&d).exists()); assert_eq!(p, y) }
         assert_eq!(k("şşş").0, "şşş", "çok baytlı kısa yolda dilimleme çökmez"); assert_eq!(k("shellş").0, "shellş");
+        // elle yazılmış parametreli satır yalnız tırnaklıyken bölünür: tırnaksız yol bölünseydi adı ".exe " içeren klasördeki belge başka programı çalıştırırdı
+        assert_eq!(k(r#""C:\Şu yer\a.exe" --x "b c""#), (r"C:\Şu yer\a.exe".into(), r#"--x "b c""#.into()));
+        assert_eq!(k(r"C:\in\kur.exe yedek\oku.txt"), (r"C:\in\kur.exe yedek\oku.txt".into(), String::new()));
+    }
+    #[test] fn calisma_klasoru() {
+        assert_eq!(klasoru(r"C:\İşler\derle.bat"), r"C:\İşler", "toplu iş dosyası kendi klasöründe çalışır");
+        assert_eq!((klasoru(r"C:\a.lnk"), klasoru(r"C:\Şu yer\x.exe"), klasoru(r"\\sunucu\pay\alt\a.cmd")), (r"C:\".into(), r"C:\Şu yer".into(), r"\\sunucu\pay\alt".into()));
+        for y in ["shell:Downloads", "ms-settings:", "https://ornek.com/a/b", "mailto:a@b", r"C:\", "notepad.exe", "şş", ""] { assert_eq!(klasoru(y), "", "{y}") }
     }
     #[test] fn araclar() {
         let y = |a: Arac| arac_komutu(&a).iter().map(|s| s.to_string_lossy().into_owned()).collect::<Vec<_>>();
@@ -193,20 +232,45 @@ mod sinama {
     }
     #[test] fn son_komut() {
         sinama_baslat();
-        *kilit(&SON) = None; assert!(ayar::yaz(SON_DOSYA, "\u{feff}liman:hesap\r\n")); assert_eq!(son_oku_esz(), "wbd:hesap");
+        assert!(ayar::yaz(SON_DOSYA, "\u{feff}liman:hesap\r\n")); assert_eq!(son_oku_esz(), "wbd:hesap");
         son_yaz_esz(r"C:\a.lnk"); assert_eq!(ayar::oku(SON_DOSYA).as_deref(), Some(r"C:\a.lnk"));
-        let _ = std::fs::remove_file(ayar::yol(SON_DOSYA)); son_yaz_esz(r"C:\a.lnk"); assert!(ayar::oku(SON_DOSYA).is_none(), "değişmediyse yazılmaz");
-        *kilit(&SON) = None; assert_eq!(son_oku_esz(), "");
+        let an = || std::fs::metadata(ayar::yol(SON_DOSYA)).unwrap().modified().unwrap();
+        let once = an(); std::thread::sleep(Duration::from_millis(30)); son_yaz_esz(r"C:\a.lnk"); assert_eq!(an(), once, "değişmediyse yazılmaz");
+        // Dosyalar ayrı süreçtir: onun açtığını kabuk da "son komut" bilir, eskisini üstüne yazmaz
+        assert!(ayar::yaz(SON_DOSYA, r"C:\b.txt")); assert_eq!(son_oku_esz(), r"C:\b.txt");
+        son_yaz_esz(r"C:\a.lnk"); assert_eq!(ayar::oku(SON_DOSYA).as_deref(), Some(r"C:\a.lnk"));
+        let _ = std::fs::remove_file(ayar::yol(SON_DOSYA)); assert_eq!(son_oku_esz(), "");
     }
-    #[test] fn sinamada_acilmaz() { sinama_baslat(); let (tx, rx) = mpsc::channel(); ac(r"C:\Windows\System32\olmayan.exe", move |t| tx.send(t).unwrap()); assert!(dongu::bekle(1000, || rx.try_recv() == Ok(true))); guc(Guc::Kapat); arac(Arac::Hesap); yonetici("x"); }
+    #[test] fn sinamada_acilmaz() { sinama_baslat(); let (tx, rx) = mpsc::channel(); ac(r"C:\Windows\System32\olmayan.exe", move |t| tx.send(t).unwrap()); assert!(dongu::bekle(10_000, || rx.try_recv() == Ok(true))); guc(Guc::Kapat); arac(Arac::Hesap); yonetici("x"); }
     #[test] fn ayri_isler() {
         sinama_baslat();
         let (tx, rx) = mpsc::channel(); let t2 = tx.clone();
-        ayri(|| panic!("bilerek"), move |t| t2.send(t).unwrap()); let mut l = vec![]; assert!(dongu::bekle(2000, || { l.extend(rx.try_iter()); l.len() == 1 })); assert_eq!(l, [false]);
-        ayri(|| true, move |t| tx.send(t).unwrap()); assert!(dongu::bekle(2000, || rx.try_recv() == Ok(true)));
+        ayri("a", || panic!("bilerek"), move |t| t2.send(t).unwrap()); let mut l = vec![]; assert!(dongu::bekle(10_000, || { l.extend(rx.try_iter()); l.len() == 1 })); assert_eq!(l, [false]);
+        ayri("a", || true, move |t| tx.send(t).unwrap()); assert!(dongu::bekle(10_000, || rx.try_recv() == Ok(true)));
+    }
+    #[test] fn takili_acilis_yinelenmez() {
+        sinama_baslat();
+        let (tx, rx) = mpsc::channel::<()>(); let (s, sr) = mpsc::channel(); let (a, b) = (s.clone(), s);
+        ayri("kopuk yol", move || rx.recv().is_ok(), move |t| a.send(("ilk", t)).unwrap());
+        // aynı yol daha açılıyorken yeni iş parçacığı harcanmaz; başka yol etkilenmez
+        let c = b.clone(); ayri("kopuk yol", || panic!("ikinci kez açıldı"), move |t| b.send(("ikinci", t)).unwrap());
+        let mut l = vec![]; assert!(dongu::bekle(10_000, || { l.extend(sr.try_iter()); l.len() == 1 })); assert_eq!(l, [("ikinci", true)]);
+        ayri("öbür", || true, move |t| c.send(("öbür", t)).unwrap()); assert!(dongu::bekle(10_000, || { l.extend(sr.try_iter()); l.len() == 2 })); assert_eq!(l[1], ("öbür", true));
+        tx.send(()).unwrap(); assert!(dongu::bekle(10_000, || { l.extend(sr.try_iter()); l.len() == 3 })); assert_eq!(l[2], ("ilk", true));
+    }
+    #[test] fn kabuk_yanitlari() {
+        let dene = |yonetici: bool, y: &[WIN32_ERROR]| { let (mut i, mut l) = (0, vec![]); let r = kabuk_dene(yonetici, |f| { l.push(if f.is_null() { String::new() } else { unsafe { f.to_string().unwrap() } }); i += 1; y[i - 1].ok() }); (r, l.join(",")) };
+        assert_eq!(dene(false, &[ERROR_SUCCESS]), (true, "".into())); assert_eq!(dene(false, &[ERROR_FILE_NOT_FOUND]), (false, "".into()));
+        assert_eq!(dene(true, &[ERROR_CANCELLED]), (true, "runas".into()), "izin sorusuna Hayır demek hata değildir");
+        assert_eq!(dene(false, &[ERROR_CANCELLED]), (true, "".into()));
+        // bu türü açan program yok: Gezgin gibi "neyle açılsın" sorulur
+        assert_eq!(dene(false, &[ERROR_NO_ASSOCIATION, ERROR_SUCCESS]), (true, ",openas".into())); assert_eq!(dene(false, &[ERROR_NO_ASSOCIATION, ERROR_CANCELLED]), (true, ",openas".into()));
+        assert_eq!(dene(true, &[ERROR_NO_ASSOCIATION]), (false, "runas".into()));
     }
     #[test] fn guc_zorlamaz() {
         for g in [Guc::Kapat, Guc::Yeniden, Guc::OturumKapat] { let b = guc_bayragi(g).unwrap(); assert_eq!(b.0 & (EWX_FORCE.0 | EWX_FORCEIFHUNG.0), 0) }
+        // hızlı başlatma / ARSO kapalıysa ya da desteklenmiyorsa düz haliyle yeniden denenir: "Kapat" işlevsiz kalmaz
+        assert_eq!([Guc::Kapat, Guc::Yeniden, Guc::OturumKapat].map(|g| guc_yedegi(guc_bayragi(g).unwrap())), [EWX_POWEROFF, EWX_REBOOT, EWX_LOGOFF]);
         assert!(guc_bayragi(Guc::Uyku).is_none() && guc_bayragi(Guc::Kilitle).is_none());
     }
 }

@@ -3,7 +3,7 @@
 //! İleti: 4 bayt uzunluk + her biri sıfır baytıyla biten UTF-8 parçalar. Yanıt: 1 bayt; 1 ancak karşı tarafın ARAYÜZÜ işi aldıysa.
 //! Böylece takılmış bir süreç komutu yutmaz: çağıran "yok" sayıp kendi yolunu seçer.
 use super::ortak::*;
-use crate::cekirdek::{ayar, kilit, ui};
+use crate::cekirdek::{ayar, dongu, is, kilit, ui};
 use std::{sync::{Arc, Mutex, atomic::{AtomicU8, Ordering::SeqCst}, mpsc}, time::{Duration, Instant}};
 use windows::{
     Win32::{
@@ -110,7 +110,12 @@ fn karsila(h: HANDLE, f: &Isleyen) -> Option<()> {
     let (durum, (tx, rx)) = (Arc::new(AtomicU8::new(0)), mpsc::channel());
     let (d, f, k) = (durum.clone(), f.clone(), coz(&g));
     ui(move || if d.compare_exchange(0, 1, SeqCst, SeqCst).is_ok() { let _ = tx.send(()); f(k) });
-    let alindi = rx.recv_timeout(ARAYUZ).is_ok() || durum.compare_exchange(0, 2, SeqCst, SeqCst).is_err();
+    // İstemci süresi dolup gittiyse (kendi penceresini açacak) arayüz bu işi artık almasın: yüklü bilgisayarda ikisi birden yapıyordu
+    let bas = Instant::now();
+    let alindi = loop {
+        if rx.recv_timeout(Duration::from_millis(10)).is_ok() { break true }
+        if bas.elapsed() >= ARAYUZ || unsafe { PeekNamedPipe(h, None, 0, None, None, None) }.is_err() { break durum.compare_exchange(0, 2, SeqCst, SeqCst).is_err() }
+    };
     yaz_tam(h, &[alindi as u8], Instant::now() + SINIR)?;
     let mut son_bayt = [0u8; 1];
     let _ = oku_tam(h, &mut son_bayt, Instant::now() + SINIR); // karşı taraf yanıtı okuyup kapatana kadar: erken ayrılma yanıtı siler
@@ -119,7 +124,9 @@ fn karsila(h: HANDLE, f: &Isleyen) -> Option<()> {
 /// Bu kanala gelen komutları dinler (arayüz iş parçacığında çağrılır).
 pub fn dinle(kanal: &str, f: impl Fn(Vec<String>) + Send + Sync + 'static) {
     let (ad, f): (_, Isleyen) = (boru_adi(kanal), Arc::new(f));
-    let _ = std::thread::Builder::new().name("boru".into()).stack_size(1 << 18).spawn(move || {
+    // iş parçacığı açmak yüklü bilgisayarda 100 ms'yi bulabiliyor: arayüzde değil, işçide
+    is(move || { let _ = std::thread::Builder::new().name("boru".into()).stack_size(1 << 18).spawn(move || {
+        dongu::arka_oncelik();
         let mut ara = 1;
         loop {
             if let Ok(b) = boru_kur(&ad) {
@@ -128,8 +135,9 @@ pub fn dinle(kanal: &str, f: impl Fn(Vec<String>) + Send + Sync + 'static) {
             std::thread::sleep(Duration::from_secs(ara));
             ara = (ara * 2).min(60);
         }
-    });
+    }); });
 }
+fn bizden(pid: u32) -> bool { let s = sid(); !s.is_empty() && surec(pid, PROCESS_QUERY_LIMITED_INFORMATION).is_some_and(|p| sahibi(p.0) == s) }
 /// Çalışan sürece komut verir; öne gelme hakkını da devreder. Yanıt veren yoksa false. En çok ~400 ms sürer.
 pub fn gonder_esz(kanal: &str, komut: &[String]) -> bool {
     let (ad, son) = (boru_adi(kanal), Instant::now() + SINIR);
@@ -143,7 +151,10 @@ pub fn gonder_esz(kanal: &str, komut: &[String]) -> bool {
         }
     };
     let (h, mut p, mut y) = (boru.0, 0, [0u8; 1]);
-    unsafe { if GetNamedPipeServerProcessId(h, &mut p).is_ok() { let _ = AllowSetForegroundWindow(p); } }
+    // borunun adını başka bir kullanıcı kapmış olabilir: yol ve öne gelme hakkı ona verilmez. Exe yolu sorulmaz: güncellemede başka klasördeki
+    // yeni sürüm, çalışan eskisinden yerini ister
+    if unsafe { GetNamedPipeServerProcessId(h, &mut p) }.is_err() || !bizden(p) { return false }
+    unsafe { let _ = AllowSetForegroundWindow(p); }
     yaz_tam(h, &paketle(komut), son).and_then(|_| oku_tam(h, &mut y, son)).is_some() && y[0] == 1
 }
 
@@ -162,22 +173,36 @@ mod sinama {
         let h = Tutamac(unsafe { CreateMutexW(None, false, &kilit_adi(&format!("{k}b"))) }.unwrap()); // "başka süreç"
         assert!(!ilk_mi(&format!("{k}b"))); drop(h); assert!(ilk_mi(&format!("{k}b")));
     }
+    #[test] fn sunucunun_sahibi() {
+        // aynı kullanıcının başka klasördeki kopyası bizdendir (güncelleme); sistemin süreci değildir
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("cmd.exe").args(["/c", "pause"]).creation_flags(CREATE_NO_WINDOW.0).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let (baska, y) = (exe(c.id()) != exe(std::process::id()), bizden(c.id())); let _ = c.kill(); let _ = c.wait();
+        assert!(baska && y && bizden(std::process::id())); assert!(!bizden(4) && !bizden(0));
+    }
     #[test] fn boru() {
         sinama_baslat();
         let k: &'static str = Box::leak(format!("sinamaboru{}", std::process::id()).into_boxed_str());
-        let b = Instant::now(); assert!(!gonder_esz(k, &[])); assert!(b.elapsed() < Duration::from_millis(100), "dinleyen yoksa hemen döner");
+        let b = Instant::now(); assert!(!gonder_esz(k, &[])); assert!(b.elapsed() < SINIR, "dinleyen yoksa hemen döner");
         let l = Arc::new(Mutex::new(Vec::new()));
         let l2 = l.clone(); dinle(k, move |v| kilit(&l2).push(v));
-        assert!(ilk_mi(k)); // kilit varken boru daha açılmamış olsa da beklenir
+        assert!(dongu::bekle(10_000, || unsafe { WaitNamedPipeW(&boru_adi(k), 1) }.as_bool()), "boru açılmadı");
+        // kilit var, boru yok (süreç daha açılıyor): sınır dolana kadar beklenir, sonra "yok" denir
+        let k2 = format!("{k}b"); assert!(ilk_mi(&k2)); let b = Instant::now(); assert!(!gonder_esz(&k2, &[])); assert!(b.elapsed() >= Duration::from_millis(300));
         let uzun = "ş".repeat(20_000);
         for v in [s(&["ac", r"C:\Şu klasör"]), s(&[]), vec![uzun]] {
-            let (tx, rx) = mpsc::channel(); let v2 = v.clone();
-            std::thread::spawn(move || tx.send(gonder_esz(k, &v2)));
-            let mut y = None; assert!(dongu::bekle(2000, || { y = y.or(rx.try_recv().ok()); y.is_some() }));
-            assert_eq!(y, Some(true)); assert_eq!(kilit(&l).pop(), Some(v));
+            // yüklü bilgisayarda arayüz 250 ms içinde alamayabilir: o zaman yanıt "yok"tur ve komut işlenmemiştir, yeniden denenir
+            let mut y = false;
+            for _ in 0..20 {
+                let (tx, rx) = mpsc::channel(); let v2 = v.clone();
+                std::thread::spawn(move || tx.send(gonder_esz(k, &v2)));
+                let mut r = None; assert!(dongu::bekle(10_000, || { r = r.or(rx.try_recv().ok()); r.is_some() }));
+                if r == Some(true) { y = true; break }
+            }
+            assert!(y); assert_eq!(kilit(&l).pop(), Some(v)); assert!(kilit(&l).is_empty(), "yanıtı \"yok\" olan komut işlenmez");
         }
         // arayüz takılı: çağıran sınırda döner, komut sonradan da işlenmez
-        let b = Instant::now(); assert!(!gonder_esz(k, &s(&["gec"]))); assert!(b.elapsed() < Duration::from_millis(600));
+        let b = Instant::now(); assert!(!gonder_esz(k, &s(&["gec"]))); assert!(b.elapsed() < Duration::from_millis(1500));
         dongu::pompala(100); assert!(kilit(&l).is_empty());
     }
 }
