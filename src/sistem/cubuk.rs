@@ -63,6 +63,8 @@ const SINDIR: u64 = 100;
 /// Çubukları gösterir, asıl ayarı geri koyar. Kaç kez, hangi süreçten çağrılırsa çağrılsın zararsız. false: Explorer yok ya da direniyor (kayıt durur).
 fn geri(d: &mut impl Dunya, hatira: Option<u32>, sil: bool) -> bool {
     let k = d.kayit();
+    if k == Some(OKUNAMADI) && hatira.is_none() { for h in d.cubuklar() { d.goster(h) } return false } // asıl ayar bilinmiyor: yalnız göster, sonra yeniden dene
+    let kimin = k.as_ref().map(|k| (k.pid, k.bas));
     let Some(asil) = k.as_ref().filter(|k| k.pid != 0).map(|k| k.durum).or(hatira).or(k.as_ref().map(|k| k.durum)) else { return true };
     if let Some(k) = k.filter(|k| !k.takildi) { d.kayit_yaz(&Kayit { takildi: true, ..k }); } // çalışan koruyucu gösterileni geri gizlemesin
     for ms in [200, 400, 800] {
@@ -70,6 +72,7 @@ fn geri(d: &mut impl Dunya, hatira: Option<u32>, sil: bool) -> bool {
         for h in &l { d.goster(*h) }
         if !l.is_empty() && d.durum() != asil { d.durum_kur(asil) }
         d.uyu(ms); // yolda kalmış bir gizleme isteği sonradan yetişebilir
+        if d.kayit().is_some_and(|y| y.pid != 0 && Some((y.pid, y.bas)) != kimin) { return true } // o arada açılan yeni kopya kaydı üstlendi: çubuk da ayar da artık onun
         let l = d.cubuklar();
         if !l.is_empty() && l.iter().all(|h| d.gorunur(*h)) { if sil { d.kayit_sil() } return true }
     }
@@ -178,7 +181,7 @@ impl Cubuk {
 #[derive(Debug, PartialEq)]
 enum NabizIs { Yok, Goster, Gizle, /** bir dakikadan uzun süredir donuk: bitir, yeniden başlat */ Bitir }
 #[derive(Default)]
-struct Nabiz { kayip: u8, gosterildi: bool }
+struct Nabiz { kayip: u8, gosterildi: bool, /** son yanıtına kadar geçen ömrü */ sag: Duration }
 impl Nabiz {
     fn vur(&mut self, yanit: bool) -> NabizIs {
         if yanit { self.kayip = 0; return if std::mem::take(&mut self.gosterildi) { NabizIs::Gizle } else { NabizIs::Yok } }
@@ -186,6 +189,8 @@ impl Nabiz {
         if self.kayip == 20 { return NabizIs::Bitir }
         if self.kayip >= 4 && !self.gosterildi { self.gosterildi = true; NabizIs::Goster } else { NabizIs::Yok }
     }
+    /// Çöküş sayacı için ömür. Takılan süreç bir dakikadan sonra bitirilir: o bekleyiş "bir dakika yaşadı" sayılsaydı her açılışta takılan program sonsuza dek yeniden başlatılırdı.
+    fn yasam(&self, gecen: Duration) -> Duration { if self.kayip >= 20 { self.sag } else { gecen } }
 }
 fn nabiz_isle(d: &mut impl Dunya, is: NabizIs, pid: u32) {
     let Some(k) = d.kayit().filter(|k| bizimki(k, pid)) else { return };
@@ -200,6 +205,8 @@ fn nabiz_isle(d: &mut impl Dunya, is: NabizIs, pid: u32) {
 fn cokme(kod: u32) -> bool { kod == 101 || kod >= 0x8000_0000 && kod != u32::MAX }
 /// Kaçıncı üst üste çöküş: kaç sn sonra yeniden başlatılsın. Bir dakika yaşayan kopya sayacı sıfırlar.
 fn yeniden(n: u32, yasam: Duration) -> Option<(u32, u64)> { let n = if yasam > Duration::from_secs(60) { 0 } else { n }; [1, 5, 15].get(n as usize).map(|b| (n + 1, *b)) }
+/// Art arda üçüncü çöküşten sonra çubuk görünür kalır: kullanıcı masasız kalmasın. Kopya bir dakika yaşadıysa isteğine uyulur.
+fn gizlenebilir(n: u32, z: u64) -> bool { n < 3 || z > 60_000 }
 
 // ---------- gerçek Windows
 #[derive(Default)]
@@ -348,8 +355,7 @@ fn koru_dongu(zil: HANDLE) {
             vakit = Some(z);
             match e {
                 Emir::Bekci => { ayakta(&mut bekci); }
-                // art arda üçüncü çöküşten sonra çubuk görünür kalır: kullanıcı masasız kalmasın
-                Emir::Gizle => if deneme_no() < 3 && ayakta(&mut bekci) { c.gizle(z) } else { red = true; ayar::kaydet_satir("hata.txt", "görev çubuğu güvenlik için gizlenmedi") },
+                Emir::Gizle => if gizlenebilir(deneme_no(), z) && ayakta(&mut bekci) { c.gizle(z) } else { red = true; ayar::kaydet_satir("hata.txt", "görev çubuğu güvenlik için gizlenmedi") },
                 Emir::Goster => c.goster(),
                 Emir::Kullan => if let Some(h) = d.cubuklar().first().copied().filter(|_| c.evre == Evre::Gizli) { d.goster(h); c.dinlen = z + 1500; unsafe { let _ = SetForegroundWindow(w(h)); } }
                 Emir::Haber => c.haber(z),
@@ -390,16 +396,17 @@ pub fn kabuk_bekle_esz() -> bool {
 }
 /// 2.x kopyası zorla kapatıldı: gizlediği çubuğu gösterir, kendiliğinden gizlenmeyi kapatır.
 pub fn eskiden_kalani_goster_esz() { if !sinamada() { geri(&mut Win::default(), Some(0), true); } }
-/// Eşzamanlı geri yükleme: `--geri`, çöküş ve çıkış yolu. Explorer donmuşsa en çok 3 sn bekletir (`--geri` 15 sn); kalanını bekçi tamamlar.
-pub fn geri_yukle_esz() {
-    if sinamada() { return }
+/// Eşzamanlı geri yükleme: `--geri`, çöküş ve çıkış yolu. Explorer donmuşsa en çok 3 sn bekletir (`--geri` 15 sn); kalanını bekçi tamamlar. false: çubuk daha gelmedi, kaydı duruyor.
+pub fn geri_yukle_esz() -> bool {
+    if sinamada() { return true }
     BITTI.store(true, SeqCst);
     let zorla = std::env::args().any(|a| a == "--geri" || a == "--kaldir");
     let hatira = Some(HATIRA.swap(u32::MAX, SeqCst)).filter(|h| *h != u32::MAX);
     let (tx, rx) = mpsc::channel();
-    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { let mut d = Win::default(); let h = hatira.or_else(|| zorla.then(|| zorla_hatira(&d))); geri(&mut d, h, true); let _ = tx.send(()); });
-    let _ = rx.recv_timeout(Duration::from_secs(if zorla { 15 } else { 3 }));
+    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { let mut d = Win::default(); let h = hatira.or_else(|| zorla.then(|| zorla_hatira(&d))); let _ = tx.send(geri(&mut d, h, true)); });
+    let oldu = rx.recv_timeout(Duration::from_secs(if zorla { 15 } else { 3 })) == Ok(true);
     GIZLI.store(false, SeqCst);
+    oldu || Win::default().kayit().is_none()
 }
 /// Yanıt gelmeyen yoklamalar arası (ms). Takılı pencerede yoklama beklemeden döner: 4 kayıp ≈ 15 sn (çubuk gösterilir), 20 kayıp ≈ 1 dk (yeniden başlatılır).
 const KAYIP_ARA: u32 = 3000;
@@ -417,6 +424,7 @@ pub fn bekci(pid: u32) -> ! {
             son = Instant::now();
             if uyudu { nabiz.kayip = 0; continue }
             let y = sirayla(w!("WinBarDesktop.Dongu")).find(|h| pencere_pid(*h) == pid).is_none_or(|h| !unsafe { IsHungAppWindow(h) }.as_bool() || yanit(h, 3000)); // boştaki süreci uyandırmadan sorar
+            if y { nabiz.sag = dogum.elapsed() }
             let i = nabiz.vur(y);
             if i == NabizIs::Bitir { dondu = tek::bitir_esz(pid); if dondu { ayar::kaydet_satir("hata.txt", "program bir dakikadan uzun süre yanıt vermedi; kapatılıp yeniden başlatılıyor") } }
             nabiz_isle(&mut d, i, pid);
@@ -427,9 +435,13 @@ pub fn bekci(pid: u32) -> ! {
     let bizim = |d: &Win| !kapaniyor() && d.kayit().is_some_and(|k| bizimki(&k, pid));
     for _ in 0..300 { if !bizim(&d) || geri(&mut d, None, true) { break } std::thread::sleep(Duration::from_secs(2)); }
     if (dondu || cokme(kod)) && !kapaniyor() {
-        if let Some((n, bekle)) = yeniden(deneme_no(), dogum.elapsed()) {
+        if let Some((n, bekle)) = yeniden(deneme_no(), nabiz.yasam(dogum.elapsed())) {
             std::thread::sleep(Duration::from_secs(bekle));
             if !tek::var_mi("kabuk") && !kapaniyor() { let _ = surec_baslat(&["--yeniden".into(), n.to_string()]); }
+        } else if !tek::var_mi("kabuk") {
+            ayar::kaydet_satir("hata.txt", "program art arda dört kez düştü ya da takıldı; yeniden başlatılmadı, görev çubuğu görünür bırakıldı");
+            ayar::kayit_bosalt();
+            crate::kabuk::soyle(&format!("Win Bar Desktop art arda dört kez beklenmedik biçimde kapandı ve yeniden başlatılmadı. Windows görev çubuğu yerinde.\n\nYeniden denemek için programı aç. Yine olursa nedeni şu dosyada yazar:\n{}", ayar::yol("hata.txt").display()));
         }
     }
     dongu::bitir(0)
@@ -532,6 +544,20 @@ mod sinama {
         assert_eq!((d.kayit.clone().unwrap(), d.gizleme), (Kayit { durum: 0, pid: 8, bas: 80, takildi: false }, once));
         c.goster(); kos(&mut c, &mut d, 0, 9000); assert!(d.hepsi(true) && d.durum == 0);
     }
+    #[test] fn yeni_kopya_kaydi_silinmez() {
+        // bekçi (ya da `--geri`) çubuğu geri getirirken kullanıcı programı yeniden açtı: kaydı artık yeni kopyanındır. Silinseydi yeni kopya kendini
+        // "geri alındı" sanıp bırakır, kullanıcının asıl ayarı kaybolur, kendiliğinden gizlenme açık kalırdı
+        let (_, mut d) = gizlenmis(0); let mut c = Cubuk::yeni(8, 80); c.gizle(400_000); d.koruyucu = Some(Box::new(c));
+        assert!(geri(&mut d, None, true)); assert_eq!(d.kayit, Some(Kayit { durum: 0, pid: 8, bas: 80, takildi: false }));
+        let mut c = *d.koruyucu.take().unwrap(); kos(&mut c, &mut d, 600_000, 700_000); assert!(d.hepsi(false) && c.evre == Evre::Gizli, "yeni kopya gizli tutar");
+        c.goster(); kos(&mut c, &mut d, 700_001, 800_000); assert!(d.hepsi(true) && d.durum == 0 && d.kayit.is_none());
+    }
+    #[test] fn okunamayan_kayitla_ayar_degismez() {
+        // zorla kapatılmış kopyanın kaydını virüs koruması tutuyor: kullanıcının kendi "otomatik gizle" ayarı kapatılmaz, kayıt durur, sonra yeniden denenir
+        let (_, mut d) = gizlenmis(1); let k = d.kayit.replace(OKUNAMADI);
+        assert!(!geri(&mut d, None, true)); assert!(d.hepsi(true), "çubuk yine de hemen görünür"); assert_eq!((d.durum, d.kayit.clone()), (1, Some(OKUNAMADI)));
+        d.kayit = k; assert!(geri(&mut d, None, true)); assert_eq!((d.durum, d.kayit), (1, None));
+    }
     #[test] fn eski_surumden_kalan() {
         // 2.x zorla kapatılmış: kayıt yok, çubuk gizli, otomatik gizlenme açık. Bu, kullanıcının ayarı sayılmaz
         let mut d = Sahte { l: vec![(1, false)], ..Sahte::yeni(1) };
@@ -607,6 +633,11 @@ mod sinama {
     #[test] fn yeniden_baslatma() {
         let mut n = Nabiz::default(); let l: Vec<_> = (0..25).map(|_| n.vur(false)).collect(); assert_eq!((l.iter().position(|x| *x == NabizIs::Goster), l.iter().filter(|x| **x == NabizIs::Bitir).count(), &l[19]), (Some(3), 1, &NabizIs::Bitir));
         assert!(cokme(101) && cokme(0xC0000005) && cokme(0xC0000409) && cokme(0xCFFFFFFF) && !cokme(0) && !cokme(1) && !cokme(u32::MAX));
+        // her açılışta takılan kopya: ömrü son yanıtına kadardır, dördüncüde vazgeçilir. Bir saat çalışıp takılan ise yeniden başlatılır
+        n.sag = Duration::from_secs(5); assert_eq!(yeniden(3, n.yasam(Duration::from_secs(80))), None, "takılıp duran program sonsuza dek yeniden başlatılıyor");
+        n.sag = Duration::from_secs(3600); assert_eq!(yeniden(3, n.yasam(Duration::from_secs(3700))), Some((1, 1)));
+        assert_eq!(yeniden(3, Nabiz::default().yasam(Duration::from_secs(80))), Some((1, 1)), "takılmadan düşenin ömrü bütündür");
+        assert!(gizlenebilir(2, 0) && !gizlenebilir(3, 5000) && gizlenebilir(3, 61_000), "dört dakika sağlam çalışan kopyada düğme işler");
         assert!(KAYIP_ARA as u64 * 20 >= 60_000, "takılan program bir dakika dolmadan öldürülmez");
         let s = Duration::from_secs;
         assert_eq!([yeniden(0, s(3)), yeniden(1, s(3)), yeniden(2, s(3)), yeniden(3, s(3)), yeniden(3, s(90))], [Some((1, 1)), Some((2, 5)), Some((3, 15)), None, Some((1, 1))]);

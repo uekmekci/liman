@@ -431,7 +431,7 @@ const PRTSC_SORULDU: &str = "prtsc-sorusu.txt";
 /// Windows'un evet / hayır kutusu: kendi penceremiz henüz yokken.
 fn sor(m: &str) -> bool { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &windows::core::HSTRING::from(m), windows::core::w!("Win Bar Desktop"), windows::Win32::UI::WindowsAndMessaging::MB_YESNO | windows::Win32::UI::WindowsAndMessaging::MB_ICONQUESTION | windows::Win32::UI::WindowsAndMessaging::MB_SETFOREGROUND) == windows::Win32::UI::WindowsAndMessaging::IDYES } }
 /// Kendi pencerelerimiz çizilemiyorsa Windows'un ileti kutusu.
-fn soyle(m: &str) { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &windows::core::HSTRING::from(m), windows::core::w!("Win Bar Desktop"), windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION); } }
+pub fn soyle(m: &str) { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &windows::core::HSTRING::from(m), windows::core::w!("Win Bar Desktop"), windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION); } }
 /// Pencere bu sürecin mi?
 fn bizim(h: isize) -> bool { let mut p = 0; unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(HWND(h as _), Some(&mut p)); } p == std::process::id() }
 /// 2.x sürümleri her güncellemede %TEMP%\.net altına ~145 MB açardı ve silmezdi; o klasörler yalnız bizimdir.
@@ -510,8 +510,9 @@ pub fn calistir(acilista: &[String]) -> ! {
     if tasinacak { ayar::tasin_esz(&onceki.or_else(acilis::kayitli_exe_esz).filter(|e| !e.starts_with(r"\\")).unwrap_or_default()) } // ölü ağ yeri açılışı bekletmesin
     cubuk::kabuk_bekle_esz(); // oturum açılışında Gezgin hazır olmadan pencere açmak onu çökertebiliyor
     aygit::kabuk_sureci();
-    dongu::baslat();
+    // döngüden önce: çizim aygıtı ilk açılışta 1 sn sürebiliyor (yazılımsal çizimde), o sırada penceremiz olsaydı herkese ileti yollayan programlar da beklerdi
     if let Err(h) = aygit::dene() { soyle(&format!("Win Bar Desktop bu bilgisayarda çizim yapamıyor, bu yüzden açılamadı.\n\n{}\n\nWindows görev çubuğuna dokunulmadı.", h.message())); dongu::bitir(0) }
+    dongu::baslat();
     // bir kurulum ya da Windows Update dosyalarımız için bizi kapatırsa sonra yeniden açsın (çökme ve takılma bekçinin işi)
     unsafe { let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(windows::core::w!("--yeniden"), windows::Win32::System::Recovery::RESTART_NO_CRASH | windows::Win32::System::Recovery::RESTART_NO_HANG | windows::Win32::System::Recovery::RESTART_NO_REBOOT); }
     ayarlar::yukle();
@@ -554,7 +555,7 @@ pub fn calistir(acilista: &[String]) -> ! {
         SistemOlay::Saat => { ayarlar::uygula() }
         SistemOlay::BizimAyar => ayarlar::yenile(),
         SistemOlay::Ayar => { ile(|k| k.yerlestir()); } // çalışma alanı değişmiş olabilir
-        SistemOlay::Kapaniyor => { ayarlar::bosalt_esz(); cubuk::geri_yukle_esz() }
+        SistemOlay::Kapaniyor => { ayarlar::bosalt_esz(); cubuk::geri_yukle_esz(); }
         _ => {}
     });
     fn gun() { sonra(240_000, || { if dongu::ekran_acik() { ayarlar::uygula() } gun() }); } // gün ilerledikçe ışığın tonu
@@ -582,7 +583,8 @@ pub fn kaldir() {
     let mut l = Vec::new();
     tek::gonder_esz("kabuk", &["cik".into()]); // kabuk kendi yoluyla çıkar
     if tek::kapat_hepsini_esz(Duration::from_secs(10)) { return soyle("Win Bar Desktop'ın bir penceresi hâlâ açık (ör. süren bir kopyalama).\n\nO iş bitince pencereyi kapatıp yeniden dene. Henüz bir şey değiştirilmedi.") }
-    cubuk::geri_yukle_esz();
+    // kaydı silersek kullanıcının asıl ayarı da gider
+    if !cubuk::geri_yukle_esz() { return soyle("Windows Gezgini yanıt vermediği için Windows görev çubuğu geri getirilemedi.\n\nGörev Yöneticisi'nden Windows Gezgini'ni yeniden başlatıp yeniden dene. Başka bir şey değiştirilmedi.") }
     l.push("Windows görev çubuğu yerinde.");
     let (acilis, gezgin) = acilis::kaldir_esz();
     if acilis { l.push("Windows ile birlikte açılmıyor.") }

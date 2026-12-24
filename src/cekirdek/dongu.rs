@@ -393,7 +393,8 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_HOTKEY => if let Some(f) = KISAYOL.with(|k| k.borrow().get(&(w.0 as i32)).map(|x| x.f.clone())) { birazdan(move || if let Ok(mut f) = f.try_borrow_mut() { f() }) },
         WM_CLOSE => {} // "bütün pencereleri kapat" kuyruğumuzu yok etmesin
         WM_QUERYENDSESSION => return LRESULT(1),
-        WM_ENDSESSION => if w.0 != 0 { sistem_yay(SistemOlay::Kapaniyor) },
+        // kaydedip çıkılır: kurulum programı (Restart Manager) da böyle kapatır; sürseydik görev çubuğu geri verilmiş, yarım bir kopya kalırdı
+        WM_ENDSESSION => if w.0 != 0 { sistem_yay(SistemOlay::Kapaniyor); cik() },
         WM_DISPLAYCHANGE => yay(SistemOlay::Ekran),
         WM_SETTINGCHANGE => { yay(SistemOlay::Ayar); is(|| if pencere::yazi_olcegi_oku().1 { ui(|| sistem_yay(SistemOlay::Ayar)) }) }
         WM_THEMECHANGED | WM_SYSCOLORCHANGE => yay(SistemOlay::Tema),
@@ -511,8 +512,7 @@ pub fn baslat() {
         etiket("açılış"); mesgul_ol(); // döngü başlayana kadar
         ac("kare", 1 << 18, false, kare_dongusu);
         ac("gozcu", 1 << 18, false, gozcu);
-        birazdan(|| is(super::erisim::isit)); // ilk pencere çiziciye verildikten sonra, ilk soran ekran okuyucudan önce
-        sonra(2000, || is(super::aygit::yazi_isit)); // ilk kare ekrana çıktıktan sonra
+        sonra(2000, || is(|| { super::aygit::yazi_isit(); super::erisim::isit() })); // ilk kare ekrana çıktıktan sonra
     }
     uyandir();
 }
@@ -646,6 +646,15 @@ mod sinama {
         kullanici_burada(); assert!(!oturum_kilitli() && ekran_acik(), "pencereler sonsuza dek donuk kalırdı");
         ilet(WTS_REMOTE_DISCONNECT); ilet(WTS_SESSION_UNLOCK); assert!(!oturum_kilitli());
         pompala(5);
+    }
+    /// Oturum kapanırken (ya da bir kurulum programı dosyamızı güncellerken) her şey kaydedildikten sonra süreç biter; vazgeçilen kapanışta (w = 0) sürer.
+    #[test] fn oturum_kapanisi() {
+        sinama_baslat();
+        let n = Rc::new(Cell::new(0)); let n2 = n.clone(); sistem_dinle(move |o| if o == SistemOlay::Kapaniyor { n2.set(n2.get() + 1) });
+        let cikiyor = || unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { if m.message == WM_QUIT { return true } dagit(&m) } false }; // WM_QUIT kuyruk boşalınca gelir
+        assert_eq!(unsafe { SendMessageW(ana(), WM_QUERYENDSESSION, Some(WPARAM(0)), Some(LPARAM(0))) }.0, 1);
+        unsafe { SendMessageW(ana(), WM_ENDSESSION, Some(WPARAM(0)), Some(LPARAM(0))); } assert!(n.get() == 0 && !cikiyor());
+        unsafe { SendMessageW(ana(), WM_ENDSESSION, Some(WPARAM(1)), Some(LPARAM(1))); } assert_eq!(n.get(), 1); assert!(cikiyor(), "görev çubuğu geri verildi ama program çalışmayı sürdürüyor");
     }
     #[test] fn yazi_isinir() {
         sinama_baslat();
