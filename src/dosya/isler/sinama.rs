@@ -165,3 +165,212 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     assert!(s.tamam); assert_eq!(agac(&birlestir(&k, "k")), agac(&format!(r"{k}\h\k"))); eprintln!("1000 küçük dosya: {ms} ms");
     assert_eq!(kopya::kalici_sil(&Is::default(), &[k]).0, 1);
 }
+/// Kimlik karşılaştırması dosya sisteminin kurallarıyla: ı / I, i / İ, ß / SS ayrı adlardır ve birbirinin yerine geçmez.
+#[test] fn harf_kurallari() {
+    let _t = tek();
+    for (a, b, ayni_ad) in [("ı", "I", false), ("i", "İ", false), ("ß", "SS", false), ("ǆ", "ǅ", false), ("ſ", "S", false), ("i", "I", true), ("ş", "Ş", true), ("ǆ", "Ǆ", true), ("çğö", "ÇĞÖ", true), ("", "", true)] { assert_eq!(anahtar(a) == anahtar(b), ayni_ad, "{a} {b}"); assert_eq!(ayni(&format!(r"C:\{a}"), &format!(r"C:\{b}\")), ayni_ad) }
+    let k = alan("harf"); yaz(&format!(r"{k}\1\ısı.txt"), "noktasız"); yaz(&format!(r"{k}\2\ISI.txt"), "büyük"); yaz(&format!(r"{k}\h\isi.txt"), "noktalı"); let h = birlestir(&k, "h");
+    // "ısı" ayrı dosyadır: soru sorulmaz, "isi"nin üzerine yazılmaz. "ISI" ise "isi" ile aynı addır: sorulur
+    let (s, _) = bekle(|b| kopyala(vec![format!(r"{k}\1\ısı.txt")], h.clone(), false, b)); assert!(s.tamam, "{s:?}"); assert!(sorular().is_empty());
+    let a = agac(&h); assert_eq!(a.len(), 2, "{:?}", a.keys()); assert_eq!(a.get("ısı.txt"), Some(&Some("noktasız".as_bytes().to_vec()))); assert_eq!(a.get("isi.txt"), Some(&Some("noktalı".as_bytes().to_vec())));
+    yanitla(vec![(CakismaYanit::Atla, false)]); let (s, _) = bekle(|b| kopyala(vec![format!(r"{k}\2\ISI.txt")], h.clone(), false, b)); assert_eq!(s.ileti, "Hiçbir öğe kopyalanmadı"); assert_eq!(sorular().len(), 1); assert_eq!(agac(&h), a);
+    // toplu adlandırma: "ı" ile "I" iki ayrı ad
+    for a in ["x", "y"] { yaz(&birlestir(&k, a), a) }
+    let (s, _) = bekle(|b| toplu_adlandir(vec![(birlestir(&k, "x"), "ı".into()), (birlestir(&k, "y"), "I".into())], b)); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&k, "ı")), b"x"); assert_eq!(oku(&birlestir(&k, "I")), b"y");
+    // kutuya giden iki dosya geri alınınca kendi adına döner
+    let (s, _) = bekle(|b| sil(y(&k, &["ı", "I"]), false, b)); assert!(s.tamam, "{s:?}"); let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&k, "ı")), b"x"); assert_eq!(oku(&birlestir(&k, "I")), b"y");
+    assert_eq!(ad_temizle(&format!("{}.. ", "ç".repeat(300))).encode_utf16().count(), 255); assert_eq!(ad_temizle(&format!("{}. ç", "a".repeat(253))), format!("{}__", "a".repeat(253))); let b0 = Instant::now(); assert_eq!(ad_temizle(&"x".repeat(4 << 20)).len(), 255); assert!(b0.elapsed() < Duration::from_millis(500), "megabaytlık ad takılmaz");
+}
+/// Kutuya sığmayan öğe: kabuk gizli bir soru penceresinde sonsuza dek beklerdi. İş biter, hiçbir şey kalıcı silinmez, neden söylenir.
+#[test] fn kutuya_sigmayan() {
+    use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::FSCTL_SET_SPARSE}}; use std::os::windows::io::AsRawHandle;
+    let _t = tek(); sinama_baslat();
+    let k = alan("sigmayan"); let dev = birlestir(&k, "dev.bin"); let kucuk = birlestir(&k, "küçük.txt"); yaz(&kucuk, "x");
+    // seyrek dosya: diskte yer tutmaz, boyu diskin tamamından büyük
+    let f = std::fs::File::create(uzun(&dev)).unwrap(); let (mut n, mut top) = (0u32, 0u64);
+    if unsafe { DeviceIoControl(HANDLE(f.as_raw_handle()), FSCTL_SET_SPARSE, None, 0, None, 0, Some(&mut n), None) }.is_err() { return } // NTFS değil
+    unsafe { GetDiskFreeSpaceExW(&windows::core::HSTRING::from(birim_koku(&k)), None, Some(&mut top), None).unwrap() }; f.set_len(top + (1 << 30)).unwrap(); drop(f);
+    let (s, _) = bekle(|b| sil(vec![kucuk.clone(), dev.clone()], false, b)); assert!(!s.tamam && s.ileti.contains("sığmıyor") && s.ileti.contains("Shift+Del"), "{s:?}"); assert!(var(&dev) && var(&kucuk));
+    // ön denetim atlansa bile (boy yanlış hesaplandı, dosya bu arada büyüdü): kabuğun gizli sorusu kapatılır
+    let b0 = Instant::now(); let (d2, k2) = (dev.clone(), kucuk.clone());
+    let (s, _) = bekle(move |b| yurut(b, move |i| { let (a, h) = kutu::at(i, &[k2, d2]); Sonuc { tamam: h.is_empty(), ileti: h.join("|"), yeni: a.into_iter().map(|k| k.yol).collect() } }));
+    assert!(b0.elapsed() < Duration::from_secs(20), "iş takıldı"); assert!(s.ileti.contains("sığmıyor"), "{s:?}"); assert!(var(&dev), "kalıcı silinmedi"); assert!(s.yeni.iter().all(|y| !var(y)) && (var(&kucuk) || s.yeni == [kucuk.clone()]), "{s:?}");
+    std::fs::remove_file(uzun(&dev)).unwrap();
+    // okunamayan alt klasör toplamı sıfırlamaz: geri kalanı sayılır (kutu denetimi ve "klasör boyutu" buna dayanır)
+    yaz(&format!(r"{k}\ağaç\a.bin"), vec![1u8; 5000]); yaz(&format!(r"{k}\ağaç\kilitli\b.bin"), vec![1u8; 700]); yaz(&format!(r"{k}\ağaç\alt\c.bin"), vec![1u8; 30]);
+    let kilit_ = std::fs::OpenOptions::new().read(true).share_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(uzun(&format!(r"{k}\ağaç\kilitli"))).unwrap();
+    assert!(listele(&format!(r"{k}\ağaç\kilitli"), &mut |_| true).is_err(), "sınamanın varsayımı: klasör okunamıyor");
+    let z = iz(&birlestir(&k, "ağaç"), u64::MAX, &Iptal::default()).unwrap(); assert_eq!((z.adet, z.boyut), (5, 5030));
+    let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); toplam_boyut(vec![birlestir(&k, "ağaç"), kucuk.clone()], Iptal::default(), move |b| *kilit(&t2) = Some(b)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); assert_eq!(*kilit(&t), Some(5031));
+    drop(kilit_); assert!(iz(&format!(r"{k}\yok"), u64::MAX, &Iptal::default()).is_err());
+}
+/// Sürücüler arası klasör taşıması yarıda kaldı (bir dosya kilitliydi): geri alma, gidenleri geri getirir; kaynakta kalan durur, hiçbir şey kaybolmaz.
+#[test] fn yarim_tasima_geri_alinir() {
+    let _t = tek();
+    let k = alan("yarim"); for a in ["a.txt", "b.txt", r"alt\c.txt"] { yaz(&format!(r"{k}\F\{a}"), a) } std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap(); let h = birlestir(&k, "h"); let once = agac(&birlestir(&k, "F"));
+    let f = std::fs::OpenOptions::new().read(true).share_mode(0).open(uzun(&format!(r"{k}\F\b.txt"))).unwrap();
+    let (k2, h2) = (k.clone(), h.clone());
+    let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: true, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &y(&k2, &["F"]), &h2, true)));
+    drop(f);
+    assert!(!s.tamam && s.ileti.contains("b.txt"), "{s:?}"); assert_eq!(agac(&birlestir(&k, "F")).keys().cloned().collect::<Vec<_>>(), ["b.txt"]); assert_eq!(agac(&birlestir(&h, "F")).len(), 3);
+    assert_eq!(geri_adi().as_deref(), Some("taşıma (1 öğe)")); let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&birlestir(&k, "F")), once); assert!(!var(&birlestir(&h, "F")));
+    // yinele bu kez hepsini taşır; ortasında durdurulan taşıma da aynı yoldan geri alınır
+    let (s, _) = bekle(yinele); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&birlestir(&h, "F")), once); assert!(!var(&birlestir(&k, "F"))); assert!(bekle(geri_al).0.tamam); assert_eq!(agac(&birlestir(&k, "F")), once);
+    // yerinde dosya varsa (klasör değil) yine dokunulmaz
+    yaz(&birlestir(&k, "tek"), "1"); let (s, _) = bekle(|b| kopyala(y(&k, &["tek"]), h.clone(), true, b)); assert!(s.tamam); yaz(&birlestir(&k, "tek"), "2"); let (s, _) = bekle(geri_al); assert!(s.ileti.contains("zaten var"), "{s:?}"); assert_eq!(oku(&birlestir(&k, "tek")), b"2"); assert_eq!(oku(&birlestir(&h, "tek")), b"1");
+}
+/// Sürücüler arası taşımada kavşak: bağlantının kendisi taşınır, hedefinin içine hiç dokunulmaz.
+#[test] fn kavsak_tasinirken_hedefi_durur() {
+    let _t = tek();
+    let k = alan("kavsak"); let dis = birlestir(&k, "dış"); yaz(&birlestir(&dis, "koru.txt"), "koru"); yaz(&format!(r"{k}\F\a.txt"), "a"); std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap(); let h = birlestir(&k, "h");
+    assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J", &format!(r"{k}\F\kavşak"), &dis]).output().unwrap().status.success());
+    for ayri in [true, false] {
+        let (k2, h2) = (k.clone(), h.clone());
+        let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: ayri, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &y(&k2, &["F"]), &h2, true)));
+        assert!(s.tamam, "{ayri}: {s:?}"); assert!(!var(&birlestir(&k, "F"))); assert!(bilgi(&format!(r"{h}\F\kavşak")).unwrap().baglanti); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru"); assert_eq!(oku(&format!(r"{h}\F\kavşak\koru.txt")), b"koru");
+        let (s, _) = bekle(geri_al); assert!(s.tamam, "{ayri}: {s:?}"); assert!(bilgi(&format!(r"{k}\F\kavşak")).unwrap().baglanti && !var(&birlestir(&h, "F"))); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru");
+    }
+    // kutuya giden kavşak da hedefini götürmez; geri gelince yine kavşaktır
+    let (s, _) = bekle(|b| sil(y(&k, &["F"]), false, b)); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru"); assert!(bekle(geri_al).0.tamam); assert!(bilgi(&format!(r"{k}\F\kavşak")).unwrap().baglanti);
+    let (s, _) = bekle(|b| sil(y(&k, &["F"]), true, b)); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru");
+}
+/// Pencerenin henüz çağırmadığı sözleşme işlevleri de çalışır durumda.
+#[test] fn sozlesmenin_geri_kalani() {
+    let _t = tek(); sinama_baslat();
+    let k = alan("sozlesme"); yaz(&birlestir(&k, "a.txt"), "a");
+    let sor = |l: Vec<String>| { let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); silme_engeli(l, move |e| *kilit(&t2) = Some(e)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); kilit(&t).take().unwrap() };
+    assert_eq!(sor(y(&k, &["a.txt"])), None); assert!(sor(vec!["ftp://s/a".into()]).unwrap().contains("Sunucuda")); assert!(sor(vec![r"\\yok-boyle-pc\pay\a".into()]).unwrap().contains("kutusu yok")); assert!(sor(vec![format!(r"{k}\nokta.")]).unwrap().contains("uygun değil")); assert_eq!(sor(vec!["C:\\".into()]), None, "silinemeyeni sil() kendisi söyler");
+    // ağ oturumu sınamada pencere açmaz: yanıt "olmadı" olarak döner, arayüz beklemez
+    let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); ag_oturumu(r"\\yok-boyle-pc\pay".into(), move |r| *kilit(&t2) = Some(r)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); assert_eq!(*kilit(&t), Some(false));
+    // sunucu listesi: hatırla → bilgi → unut
+    let _ = std::fs::remove_file(ayar::yol("ag.txt")); ag_hatirla(r"\\UĞUR-pc\ortak\alt".into()); assert!(dongu::bekle(10_000, || ayar::oku("ag.txt").is_some_and(|m| m.contains("UĞUR-pc")))); ag_hatirla(r"\\uğur-PC".into());
+    let bilgi_ = |yol: &str| { let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); ag_bilgisi(yol.into(), move |r| *kilit(&t2) = Some(r)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); kilit(&t).take().unwrap() };
+    assert_eq!(bilgi_(r"\\UĞUR-pc"), (true, None)); assert_eq!(bilgi_(r"\\uğur-PC\"), (true, None)); assert_eq!(bilgi_(r"\\UĞUR-pc\ortak"), (false, None)); assert_eq!(bilgi_(r"\\baska"), (false, None)); assert_eq!(ayar::oku("ag.txt").unwrap().lines().count(), 1, "Türkçe harfli ad da bir kez yazılır");
+    let t = Arc::new(Mutex::new(false)); let t2 = t.clone(); ag_unut(r"\\uğur-pc".into(), move || *kilit(&t2) = true); assert!(dongu::bekle(10_000, || *kilit(&t))); assert_eq!(ayar::oku("ag.txt").as_deref(), Some("")); let _ = std::fs::remove_file(ayar::yol("ag.txt"));
+    // geçici kopyalar
+    let g = pano::gecici_klasor().unwrap(); yaz(&birlestir(&g, "x"), "x"); gecici_temizle(); assert!(dongu::bekle(10_000, || !var(&pano::gecici_kok())));
+    // başka bir çalışan süreç (burada: bizi başlatan) o klasörü kullanıyor olabilir; bitmiş sürecinki gider
+    let olu = birlestir(&pano::gecici_kok(), "fffffff0-1-0");
+    let baskasi = birlestir(&pano::gecici_kok(), "4-1-0"); for y in [&baskasi, &olu] { yaz(&birlestir(y, "x"), "x") } gecici_temizle(); assert!(dongu::bekle(10_000, || !var(&olu))); assert!(var(&baskasi)); let _ = std::fs::remove_dir_all(pano::gecici_kok());
+    assert_eq!(ara_taranan(), arama::taranan()); assert!(son_hatalar().len() < 1000);
+}
+/// Aynı klasöre iki yoldan bakılıyor (yerel yol ile kendi paylaşımımız): "taşı, üzerine yaz" tek kopyayı silerdi.
+#[test] fn ayni_dosya_iki_yoldan() {
+    let _t = tek();
+    let k = alan("iki-yol"); let u = format!(r"\\localhost\{}${}", &k[..1], &k[2..]);
+    yaz(&format!(r"{k}\F\a.txt"), "tek kopya"); std::fs::create_dir(uzun(&format!(r"{k}\F\alt"))).unwrap();
+    if !var(&birlestir(&u, "F")) { return eprintln!("yönetim paylaşımı kapalı: sınanamadı") }
+    for (kay, hedef) in [(format!(r"{k}\F\a.txt"), birlestir(&u, "F")), (format!(r"{u}\F\a.txt"), birlestir(&k, "F")), (birlestir(&k, "F"), u.clone())] {
+        yanitla(vec![(CakismaYanit::UzerineYaz, true)]);
+        let (s, _) = bekle(|b| kopyala(vec![kay.clone()], hedef.clone(), true, b)); assert!(s.ileti.contains("zaten bu klasörde"), "{s:?}"); assert_eq!(oku(&format!(r"{k}\F\a.txt")), b"tek kopya");
+    }
+    let (s, _) = bekle(|b| kopyala(vec![birlestir(&k, "F")], format!(r"{u}\F\alt"), true, b)); assert!(s.ileti.contains("kendi içine"), "{s:?}"); assert_eq!(oku(&format!(r"{k}\F\a.txt")), b"tek kopya");
+    // son güvence: denetimi aşan bir plan bile dosyayı kendi üzerine taşıyıp silemez
+    yanitla(vec![(CakismaYanit::UzerineYaz, true)]);
+    let (a, b2) = (format!(r"{k}\F\a.txt"), format!(r"{u}\F\a.txt")); bekle(move |b| yurut_ile(Deneme { ayri_birim: true, bos_yer: None }, b, move |i| { let o = kopya::kos(i, vec![(a, b2)], true); oldu("", o.hatalar) }));
+    assert_eq!(oku(&format!(r"{k}\F\a.txt")), b"tek kopya"); adet_olur(&birlestir(&k, "F"), 2);
+    // kopya: aynı klasör sayılır, " - Kopya" adını alır
+    let (s, _) = bekle(|b| kopyala(vec![format!(r"{k}\F\a.txt")], birlestir(&u, "F"), false, b)); assert!(s.tamam, "{s:?}"); assert!(var(&format!(r"{k}\F\a - Kopya.txt")));
+}
+/// Birbirine dolaşan adlandırma ortasında bozulursa hepsi eski adına döner: hiçbiri gizli geçici adla kalmaz.
+#[test] fn dolasik_adlandirma_geri_doner() {
+    let k = alan("dolasik"); for a in ["a", "b", "c"] { yaz(&birlestir(&k, a), a) } let once = agac(&k); let p = |a: &str| birlestir(&k, a);
+    let r = kopya::adlandir(&[(p("a"), p("b")), (p("b"), p("c")), (p("c"), p(r"yok\d"))]); let (b, s) = r.unwrap_err(); assert!(b.is_empty() && s.starts_with("c: "), "{b:?} {s}"); assert_eq!(agac(&k), once);
+    kopya::adlandir(&[(p("a"), p("b")), (p("b"), p("c")), (p("c"), p("a"))]).unwrap(); assert_eq!(["a", "b", "c"].map(|a| oku(&p(a))), [b"c", b"a", b"b"]);
+    // yalnız harf büyüklüğü
+    kopya::adlandir(&[(p("a"), p("A"))]).unwrap(); assert!(agac(&k).contains_key("A"));
+}
+/// Simgesi değiştirilmiş (salt okunur) klasör de sürücüler arası taşınır, özelliğini korur, kaynağı kalmaz.
+#[test] fn salt_okunur_klasor_tasinir() {
+    let _t = tek();
+    let k = alan("saltklasor"); yaz(&format!(r"{k}\F\alt\a.txt"), "a"); yaz(&format!(r"{k}\F\b.txt"), "b"); for a in ["F", r"F\alt"] { salt_okunur(&birlestir(&k, a)) }
+    std::fs::create_dir_all(uzun(&format!(r"{k}\h\F\alt"))).unwrap(); let once = agac(&birlestir(&k, "F")); let h = birlestir(&k, "h");
+    let (s, _) = bekle(|b| kopyala(y(&k, &["F"]), h.clone(), true, b)); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&birlestir(&h, "F")), once); assert!(!var(&birlestir(&k, "F")), "birleşen klasör boşaldı ama kaldı");
+    salt_okunur(&birlestir(&h, "F")); std::fs::create_dir(uzun(&birlestir(&k, "h2"))).unwrap(); let (k2, h2) = (k.clone(), birlestir(&k, "h2"));
+    let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: true, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &[format!(r"{k2}\h\F")], &h2, true)));
+    assert!(s.tamam, "{s:?}"); assert!(!var(&format!(r"{k}\h\F"))); assert_eq!(oznitelik(&format!(r"{k}\h2\F")).unwrap() & 1, 1); assert_eq!(agac(&format!(r"{k}\h2\F")), once);
+    // boşalmayan salt okunur klasör özelliğini yitirmez
+    let y2 = format!(r"{k}\h2\F"); kopya::bosu_sil(&y2).unwrap_err(); assert_eq!(oznitelik(&y2).unwrap() & 1, 1);
+}
+/// Silinen dosyanın adını bu arada yeni bir dosya aldı: geri alınca ikisi de durur, hangisinin hangisi olduğu söylenir.
+#[test] fn adi_dolu_geri_alma() {
+    let _t = tek();
+    let k = alan("adi-dolu"); let d = birlestir(&k, "a.txt"); yaz(&d, "eski"); assert!(bekle(|b| sil(vec![d.clone()], false, b)).0.tamam);
+    yaz(&d, "yeni"); let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(s.ileti, "Geri alındı: silme (1 öğe). “a.txt” adı dolu olduğundan “a (2).txt” adını aldı"); assert_eq!(s.yeni, [birlestir(&k, "a (2).txt")]);
+    assert_eq!((oku(&d), oku(&birlestir(&k, "a (2).txt"))), (b"yeni".to_vec(), b"eski".to_vec()));
+    // yinele, geri gelen dosyayı siler; öbürüne dokunmaz
+    let (s, _) = bekle(yinele); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&k).keys().cloned().collect::<Vec<_>>(), ["a.txt"]); assert_eq!(oku(&d), b"yeni"); assert!(bekle(geri_al).0.tamam); assert_eq!(oku(&birlestir(&k, "a (2).txt")), b"eski");
+}
+/// Üst üste iki Ctrl+Z: ikinci, birincinin bitmesini bekler (yeni klasörün içine kopya: ters sırayla geri alınabilir).
+#[test] fn ust_uste_geri_al() {
+    let _t = tek();
+    let k = alan("ustuste"); let h = birlestir(&k, "yeni"); for n in 0..60 { yaz(&format!(r"{k}\F\{n}.txt"), "x") }
+    for _ in 0..3 {
+        assert!(bekle(|b| klasor_yap(k.clone(), "yeni".into(), b)).0.tamam); assert!(bekle(|b| kopyala(y(&k, &["F"]), h.clone(), false, b)).0.tamam);
+        let l = Arc::new(Mutex::new(Vec::new())); for _ in 0..2 { let l2 = l.clone(); geri_al(Arc::new(move |d| if let IsDurum::Bitti(s) = d { kilit(&l2).push(s) })); }
+        assert!(dongu::bekle(30_000, || kilit(&l).len() == 2)); assert!(kilit(&l).iter().all(|s| s.tamam), "{:?}", kilit(&l)); assert!(!var(&h));
+    }
+}
+/// Durdurulan geri alma yığından düşmez: kalanı yeniden Ctrl+Z ile geri alınır.
+#[test] fn durdurulan_geri_alma_surer() {
+    let _t = tek();
+    let k = alan("durgeri"); let l: Vec<(String, String)> = (0..300).map(|n| (format!(r"{k}\{n}.txt"), format!(r"{k}\h\{n}.txt"))).collect(); for x in &l { yaz(&x.1, "x") } geri::ekle("taşıma (300 öğe)".into(), geri::Adim::Tasi(l.clone()));
+    let (s, _) = bekle(|b| { let i = geri_al(b); i.et(); i }); assert!(!s.tamam, "{s:?}"); assert_eq!(geri_adi().as_deref(), Some("taşıma (300 öğe)"));
+    let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert!(l.iter().all(|x| var(&x.0) && !var(&x.1)));
+}
+/// İçinde dosya açık olan klasör: neden doğru söylenir, hiçbir şey taşınmaz.
+#[test] fn acik_dosyali_klasor() {
+    let _t = tek();
+    let k = alan("acik"); yaz(&format!(r"{k}\F\a.txt"), "a"); std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap(); let f = std::fs::OpenOptions::new().read(true).share_mode(3).open(uzun(&format!(r"{k}\F\a.txt"))).unwrap();
+    let (s, _) = bekle(|b| adlandir(birlestir(&k, "F"), "G".into(), b)); assert_eq!(s.ileti, "F: içinde açık bir dosya var; kullanan programı kapatıp yeniden dene"); let (s, _) = bekle(|b| kopyala(y(&k, &["F"]), birlestir(&k, "h"), true, b)); assert!(s.ileti.contains("açık bir dosya"), "{s:?}");
+    drop(f); assert_eq!(oku(&format!(r"{k}\F\a.txt")), b"a"); assert!(bekle(|b| adlandir(birlestir(&k, "F"), "G".into(), b)).0.tamam);
+}
+/// Soru açıkken (ilk bayttan önce) kaynak değişir, silinir, çoğalır: değişen dosyanın özgünü silinmez, yeni gelen yerinde kalır.
+#[test] fn kaynak_bu_arada_degisir() {
+    let _t = tek();
+    let k = alan("degisen"); for a in ["1.txt", "2.txt", "3.txt", "soru.txt"] { yaz(&format!(r"{k}\F\{a}"), a) } yaz(&format!(r"{k}\h\F\soru.txt"), "eski");
+    let k2 = k.clone(); cakisma_soran(Arc::new(move |_, f| { yaz(&format!(r"{k2}\F\1.txt"), "bu arada değişti"); std::fs::remove_file(uzun(&format!(r"{k2}\F\2.txt"))).unwrap(); yaz(&format!(r"{k2}\F\yeni.txt"), "yeni"); f(CakismaYanit::UzerineYaz, true) }));
+    let k2 = k.clone(); let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: true, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &y(&k2, &["F"]), &birlestir(&k2, "h"), true)));
+    assert!(!s.tamam, "{s:?}"); let h = son_hatalar(); assert!(h.iter().any(|x| x.starts_with("1.txt: kopyalanırken değişti")) && h.iter().any(|x| x.starts_with("2.txt: bulunamadı")), "{h:?}");
+    assert_eq!(agac(&birlestir(&k, "F")).into_iter().map(|(a, v)| (a, String::from_utf8(v.unwrap()).unwrap())).collect::<Vec<_>>(), [("1.txt".to_string(), "bu arada değişti".to_string()), ("yeni.txt".into(), "yeni".into())]);
+    assert_eq!(oku(&format!(r"{k}\h\F\soru.txt")), b"soru.txt"); assert_eq!(oku(&format!(r"{k}\h\F\3.txt")), b"3.txt"); assert!(!var(&format!(r"{k}\h\F\2.txt")));
+}
+/// Dosyanın ortası okunamıyor (disk hatası yerine kilitli bölge): yarım kopya kalmaz, taşımada özgün durur, üzerine yazılacak dosya bozulmaz.
+#[test] fn ortasi_okunamayan_dosya() {
+    use std::os::windows::io::AsRawHandle; use windows::Win32::{Foundation::HANDLE, Storage::FileSystem::*, System::IO::OVERLAPPED};
+    let _t = tek();
+    let k = alan("okunamaz"); let h = birlestir(&k, "h"); std::fs::create_dir(uzun(&h)).unwrap(); let v: Vec<u8> = (0..4_000_000u32).map(|i| (i / 9) as u8).collect(); for a in ["buyuk.bin", "kucuk.bin"] { yaz(&birlestir(&k, a), &v[..if a == "buyuk.bin" { v.len() } else { 300_000 }]) } yaz(&birlestir(&h, "kucuk.bin"), "eski");
+    let f = ["buyuk.bin", "kucuk.bin"].map(|a| std::fs::File::options().read(true).write(true).open(uzun(&birlestir(&k, a))).unwrap()); for f in &f { let mut o = OVERLAPPED::default(); o.Anonymous.Anonymous.Offset = 200_000; unsafe { LockFileEx(HANDLE(f.as_raw_handle()), LOCKFILE_EXCLUSIVE_LOCK, None, 10, 0, &mut o) }.unwrap() }
+    for tasi in [false, true] {
+        yanitla(vec![(CakismaYanit::UzerineYaz, true)]); let (k2, h2) = (k.clone(), h.clone());
+        let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: true, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &y(&k2, &["buyuk.bin", "kucuk.bin"]), &h2, tasi)));
+        assert!(!s.tamam && s.ileti.starts_with("Hiçbir öğe"), "{s:?}"); assert_eq!(son_hatalar().len(), 2); adet_olur(&h, 1); assert_eq!(oku(&birlestir(&h, "kucuk.bin")), b"eski"); assert!(geri_adi().is_none());
+    }
+    drop(f); assert_eq!(oku(&birlestir(&k, "buyuk.bin")), v);
+}
+/// Gizli / sistem özelliği, ek akış (indirilen dosyanın işareti) ve tarih sürücüler arası taşımada korunur.
+#[test] fn ozellikler_tasinir() {
+    use windows::Win32::Storage::FileSystem::*;
+    let _t = tek();
+    let k = alan("ozellik"); let a = format!(r"{k}\F\a.exe"); yaz(&a, vec![3u8; 2_000_000]); yaz(&format!("{a}:Zone.Identifier"), "ZoneId=3"); yaz(&format!(r"{k}\F\küçük. "), "k"); std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap();
+    let t = |y: &str| bilgi(y).unwrap().oge.tarih; let once = t(&a); unsafe { for (y, o) in [(&a, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_READONLY), (&birlestir(&k, "F"), FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)] { SetFileAttributesW(&w(y), o).unwrap() } }
+    let k2 = k.clone(); let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: true, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &y(&k2, &["F"]), &birlestir(&k2, "h"), true))); assert!(s.tamam, "{s:?}");
+    let y2 = format!(r"{k}\h\F\a.exe"); assert_eq!(oznitelik(&y2).unwrap() & 7, 3); assert_eq!(oznitelik(&format!(r"{k}\h\F")).unwrap() & 7, 6); assert_eq!(t(&y2), once); assert_eq!(oku(&format!("{y2}:Zone.Identifier")), b"ZoneId=3"); assert_eq!(oku(&format!(r"{k}\h\F\küçük. ")), b"k"); assert!(!var(&birlestir(&k, "F")));
+}
+/// Pencere soru açıkken kapanır (yanıt hiç gelmez): iş durur, hiçbir bayt yazılmaz. İki iş aynı hedefe yazarsa dosyalar bozulmaz.
+#[test] fn yanitsiz_soru_ve_iki_is() {
+    let _t = tek();
+    let k = alan("ikiis"); for n in 0..200 { yaz(&format!(r"{k}\F\{n}.txt"), format!("{n}").repeat(500)) } yaz(&format!(r"{k}\h\F\0.txt"), "eski"); let h = birlestir(&k, "h");
+    cakisma_soran(Arc::new(|_, f| drop(f))); let (s, _) = bekle(|b| kopyala(y(&k, &["F"]), h.clone(), false, b)); assert_eq!(s.ileti, "Durduruldu"); assert_eq!(agac(&h).len(), 2); std::fs::remove_dir_all(uzun(&birlestir(&h, "F"))).unwrap();
+    cakisma_soran(Arc::new(|_, f| f(CakismaYanit::Atla, true)));
+    let l = Arc::new(Mutex::new(Vec::new())); for _ in 0..3 { let l2 = l.clone(); kopyala(y(&k, &["F"]), h.clone(), false, Arc::new(move |d| if let IsDurum::Bitti(s) = d { kilit(&l2).push(s) })); }
+    assert!(dongu::bekle(60_000, || kilit(&l).len() == 3)); adet_olur(&birlestir(&h, "F"), 200); assert_eq!(agac(&birlestir(&h, "F")), agac(&birlestir(&k, "F")), "{:?}", kilit(&l));
+}
+/// Kalıcı silme: açık dosya kalır ve söylenir, gerisi gider; durdurulunca hemen biter.
+#[test] fn kalici_silme_arizalari() {
+    let _t = tek();
+    let k = alan("kalici"); for n in 0..400 { yaz(&format!(r"{k}\F\{}\{n}.txt", n % 7), "x") } let f = std::fs::OpenOptions::new().read(true).share_mode(1).open(uzun(&format!(r"{k}\F\3\3.txt"))).unwrap();
+    let (s, _) = bekle_iken(|b| sil(y(&k, &["F"]), true, b), |_, i| i.et()); assert!(s.ileti.starts_with("Durduruldu"), "{s:?}");
+    let (s, _) = bekle(|b| sil(y(&k, &["F"]), true, b)); assert!(!s.tamam && s.ileti.starts_with("3.txt: "), "{s:?}"); assert_eq!(agac(&birlestir(&k, "F")).keys().cloned().collect::<Vec<_>>(), ["3", r"3\3.txt"]); drop(f);
+    assert!(bekle(|b| sil(y(&k, &["F"]), true, b)).0.tamam); assert!(!var(&birlestir(&k, "F")));
+}

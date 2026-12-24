@@ -5,7 +5,7 @@ use std::{cell::RefCell, sync::{Mutex, atomic::{AtomicUsize, Ordering::*}, mpsc:
 use windows::{
     Win32::{
         Foundation::*, Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY,
-        System::{Com::{StructuredStorage::StgCreateDocfile, *}, DataExchange::*, Memory::*, Ole::*, SystemServices::*},
+        System::{Com::{StructuredStorage::StgCreateDocfile, *}, DataExchange::*, Memory::*, Ole::*, SystemServices::*, Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}},
         UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON}, Shell::*},
     },
     core::*,
@@ -129,20 +129,32 @@ fn sunuyor(d: &IDataObject, b: u16) -> bool { unsafe { d.QueryGetData(&istek(b, 
 /// Nesnedeki yollar: önce kendi FTP biçimimiz, sonra dosya listesi.
 fn yollari(d: &IDataObject) -> Vec<String> { if sunuyor(d, ftp_bicimi()) && let Some(v) = veri_al(d, ftp_bicimi()) { return hdrop_coz(&v) } if sunuyor(d, HDROP_) { veri_al(d, HDROP_).map(|v| hdrop_coz(&v)).unwrap_or_default() } else { vec![] } }
 
-/// Geçici dosyalarımızın kökü; gezgin açılırken `gecici_temizle` boşaltır.
+/// Geçici dosyalarımızın kökü; bitmiş süreçlerden kalanlar ilk kullanımda, bizimkiler gezgin açılırken `gecici_temizle` ile gider.
 pub fn gecici_kok() -> String { format!(r"{}\WinBarDesktop-ftp", if sinamada() { concat!(env!("CARGO_MANIFEST_DIR"), r"\target\sinama-gecici").replace('/', "\\") } else { std::env::temp_dir().to_string_lossy().trim_end_matches('\\').to_string() }) }
+/// Klasör adı sürecin numarasıyla başlar: çalışan başka bir sürecinkine dokunulmaz.
+pub fn gecicileri_sil(bizimkiler: bool) {
+    let suruyor = |n: u32| unsafe { match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, n) { Ok(h) => { let mut k = 0; let r = GetExitCodeProcess(h, &mut k); let _ = CloseHandle(h); r.is_err() || k == STILL_ACTIVE.0 as u32 } Err(e) => kod(&e) == ERROR_ACCESS_DENIED.0 } };
+    let _ = listele(&gecici_kok(), &mut |x| { let no = x.oge.ad.split('-').next().and_then(|n| u32::from_str_radix(n, 16).ok()); if no.is_none_or(|n| if n == std::process::id() { bizimkiler } else { !suruyor(n) }) { let _ = std::fs::remove_dir_all(uzun(&x.oge.yol)); } true });
+    if bizimkiler { let _ = std::fs::remove_dir(uzun(&gecici_kok())); }
+}
 pub fn gecici_klasor() -> std::result::Result<String, String> {
     static N: AtomicUsize = AtomicUsize::new(0);
+    static ILK: std::sync::Once = std::sync::Once::new();
+    ILK.call_once(|| is(|| gecicileri_sil(false)));
     let k = format!(r"{}\{:x}-{:x}-{:x}", gecici_kok(), std::process::id(), simdi(), N.fetch_add(1, Relaxed));
     std::fs::create_dir_all(uzun(&k)).map(|_| k).map_err(|e| format!("geçici klasör açılamadı; {}", hata_metni(iok(&e))))
 }
 /// Sanal dosyaları (posta eki, uzak masaüstü panosu, tarayıcı resmi) geçici klasöre yazar; en üst düzeydeki yollar döner.
 fn sanal_cikar(i: &Is, d: &IDataObject) -> std::result::Result<Vec<String>, String> {
+    let k = gecici_klasor()?;
+    sanal_yaz(i, d, &k).inspect_err(|_| { i.temizlik.store(true, Relaxed); let _ = std::fs::remove_dir_all(uzun(&k)); }) // yarım kalan ekler geçici klasörde birikmesin
+}
+fn sanal_yaz(i: &Is, d: &IDataObject, k: &str) -> std::result::Result<Vec<String>, String> {
     let v = veri_al(d, bicim(CFSTR_FILEDESCRIPTORW)).unwrap_or_default();
     let boy = size_of::<FILEDESCRIPTORW>();
     let n = if v.len() < 4 { 0 } else { (u32::from_le_bytes(v[..4].try_into().unwrap()) as usize).min((v.len() - 4) / boy) };
     if n == 0 { return Err("alınacak dosya yok".into()) }
-    let (k, icerik) = (gecici_klasor()?, bicim(CFSTR_FILECONTENTS));
+    let icerik = bicim(CFSTR_FILECONTENTS);
     let mut ust: Vec<String> = Vec::new();
     for j in 0..n {
         if i.dur() { return Err("durduruldu".into()) }
@@ -150,27 +162,29 @@ fn sanal_cikar(i: &Is, d: &IDataObject) -> std::result::Result<Vec<String>, Stri
         let ad = { let a = t.cFileName; String::from_utf16_lossy(&a[..a.iter().position(|c| *c == 0).unwrap_or(260)]) };
         let Some(g) = zip_is::guvenli_yol(&ad.replace(':', "_")) else { continue };
         let ilk = g.split('\\').next().unwrap_or("").to_string();
-        let mut y = birlestir(&k, &g);
+        let mut y = birlestir(k, &g);
         i.yaz("Alınıyor", j as f32 / n as f32, ad);
         if t.dwFlags & FD_ATTRIBUTES.0 as u32 != 0 && t.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 { let _ = std::fs::create_dir_all(uzun(&y)); } else {
             let u = ust_klasor(&y).to_string();
             let _ = std::fs::create_dir_all(uzun(&u));
             if var(&y) { y = birlestir(&u, &bos_ad(son_ad(&y), false, |a| var(&birlestir(&u, a)))) } // aynı adlı iki ek
-            icerik_yaz(i, d, icerik, j as i32, &y)?;
+            let boy = if t.dwFlags & FD_FILESIZE.0 as u32 != 0 { ((t.nFileSizeHigh as u64) << 32 | t.nFileSizeLow as u64) as usize } else { usize::MAX };
+            icerik_yaz(i, d, icerik, j as i32, boy, &y)?;
             if t.dwFlags & FD_WRITESTIME.0 as u32 != 0 && let Ok(f) = std::fs::OpenOptions::new().write(true).open(uzun(&y)) { zip_is::tarih_ver(&f, ft(t.ftLastWriteTime)) }
         }
-        let y = if g.contains('\\') { birlestir(&k, &ilk) } else { y };
+        let y = if g.contains('\\') { birlestir(k, &ilk) } else { y };
         if !ust.contains(&y) { ust.push(y) }
     }
     if ust.is_empty() { Err("alınacak dosya yok".into()) } else { Ok(ust) }
 }
-fn icerik_yaz(i: &Is, d: &IDataObject, b: u16, j: i32, y: &str) -> std::result::Result<(), String> {
+/// `boy`: bildirilen boy. Bellekte gelen içerik ayrılan yere yuvarlanmış olabilir, fazlası dosyaya yazılmaz.
+fn icerik_yaz(i: &Is, d: &IDataObject, b: u16, j: i32, boy: usize, y: &str) -> std::result::Result<(), String> {
     let hata = |e: &Error| format!("{}: {}", son_ad(y), hata_metni(kod(e)));
     let io = |e: std::io::Error| format!("{}: {}", son_ad(y), hata_metni(iok(&e)));
     unsafe {
         let mut m = d.GetData(&istek(b, j, TYMED(TYMED_ISTREAM.0 | TYMED_HGLOBAL.0 | TYMED_ISTORAGE.0))).map_err(|e| hata(&e))?;
         let r = (|| match TYMED(m.tymed as i32) {
-            TYMED_HGLOBAL => std::fs::write(uzun(y), hglobal(m.u.hGlobal)).map_err(io),
+            TYMED_HGLOBAL => { let v = hglobal(m.u.hGlobal); std::fs::write(uzun(y), &v[..v.len().min(boy)]).map_err(io) }
             TYMED_ISTREAM => {
                 let s = (*m.u.pstm).clone().ok_or("içerik gelmedi")?;
                 let mut f = std::fs::File::create(uzun(y)).map_err(io)?;
@@ -200,8 +214,13 @@ pub fn surukle(p: &Pencere, yollar: Vec<String>) {
     if let Err(e) = r { crate::cekirdek::ayar::kaydet_satir("hata.txt", &format!("sürükleme başlatılamadı: {:#x}", e.code().0)) }
 }
 fn veri_nesnesi(yollar: &[String]) -> Result<IDataObject> {
+    // Eşzamansız değilse Gezgin kopyayı `Drop` çağrısının İÇİNDE yapar: o bitene dek sürükleme döngümüz dönmez, penceremiz tıklamaya yanıt vermez.
+    // Kabuğun nesnesi bunu ancak OLUŞURKEN iş parçacığının başvurusu varsa kabul eder; sayaç süreç boyunca yaşar (nesne sürüklemeden sonra da ona dokunur).
+    thread_local! { static BASVURU: std::cell::OnceCell<Option<IUnknown>> = const { std::cell::OnceCell::new() }; }
+    BASVURU.with(|b| { b.get_or_init(|| unsafe { let mut p = None; SHCreateThreadRef(Box::leak(Box::new(0i32)), &mut p).ok().and(p).inspect(|p| { let _ = SHSetThreadRef(p); }) }); });
     let d: IDataObject = unsafe { SHCreateDataObject(None, None, None)? };
     veri_koy(&d, if ftp_mu(&yollar[0]) { ftp_bicimi() } else { HDROP_ }, &hdrop_yap(yollar))?;
+    if let Ok(a) = d.cast::<IDataObjectAsyncCapability>() { unsafe { let _ = a.SetAsyncMode(true); } }
     Ok(d)
 }
 
@@ -329,6 +348,7 @@ mod sinama {
         }
         dongu::pompala(5); assert_eq!(olay.borrow()[2], r#"Birakildi(["C:\\k\\a.txt", "C:\\k\\b"], true, 10.0, 20.0)"#); assert_eq!(veri_al(&d, bicim(CFSTR_PERFORMEDDROPEFFECT)), Some(vec![0; 4]));
         let f = veri_nesnesi(&["ftp://s/a/ç x".into()]).unwrap(); assert!(!sunuyor(&f, HDROP_)); assert_eq!(yollari(&f), ["ftp://s/a/ç x"]);
+        assert!(unsafe { d.cast::<IDataObjectAsyncCapability>().unwrap().GetAsyncMode() }.unwrap().as_bool(), "sürüklenen nesne eşzamansız: Gezgin kopyalarken penceremiz donmaz");
         // sanal dosyalar: iki ek, biri kaçmaya çalışan adla
         let v: IDataObject = unsafe { SHCreateDataObject(None, None, None).unwrap() }; let ads = [r"ekler\fatura.pdf", "fatura.pdf", r"..\kacak.txt"]; let mut b = 3u32.to_le_bytes().to_vec();
         for a in ads { let mut z = FILEDESCRIPTORW::default(); let mut u = [0u16; 260]; for (h, c) in u.iter_mut().zip(a.encode_utf16()) { *h = c } z.cFileName = u; b.extend(unsafe { std::slice::from_raw_parts(&z as *const _ as *const u8, size_of::<FILEDESCRIPTORW>()) }) }

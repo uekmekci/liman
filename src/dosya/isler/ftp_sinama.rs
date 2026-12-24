@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, io::{BufRead, BufReader, Read, Write}, net::{Tc
 
 type Dosyalar = BTreeMap<String, Option<Vec<u8>>>;
 #[derive(Default)]
-struct Ortak { d: Mutex<Dosyalar>, /** MLSD, REST, UTF8 yok; adlar Windows-1254 */ eski: AtomicBool, epsv: AtomicBool, /** bu kadar bayttan sonra veri ve kontrol bağlantısı bir kez kopar (0: kapalı) */ kop: AtomicI64, dolu: AtomicBool, /** hiç yanıt verme */ sus: AtomicBool, /** veri 16 KB'ta bir beklesin */ agir: AtomicBool, komutlar: Mutex<Vec<String>>, baglanti: AtomicUsize, rest_yok: AtomicBool }
+struct Ortak { d: Mutex<Dosyalar>, /** MLSD, REST, UTF8 yok; adlar Windows-1254 */ eski: AtomicBool, epsv: AtomicBool, /** bu kadar bayttan sonra veri ve kontrol bağlantısı bir kez kopar (0: kapalı) */ kop: AtomicI64, dolu: AtomicBool, /** hiç yanıt verme */ sus: AtomicBool, /** veri 16 KB'ta bir beklesin */ agir: AtomicBool, komutlar: Mutex<Vec<String>>, baglanti: AtomicUsize, rest_yok: AtomicBool, /** RNTO var olanın üzerine yazar (Unix sunucuları böyledir) */ ezer: AtomicBool, /** STOR'u reddet, ama o anda dosyayı başkası oluşturmuş olsun */ kapti: AtomicBool, /** 1: selamlama hiç bitmeyen çok satırlı yanıt, 2: satır sonu olmayan dev satır, 3: liste hiç bitmez */ dusman: AtomicUsize, /** LIST / MLSD yerine bu baytlar */ ham_liste: Mutex<Option<Vec<u8>>> }
 pub struct Sunucu { o: Arc<Ortak>, kapi: u16 }
 impl Sunucu {
     fn ac(d: &[(&str, Option<&[u8]>)]) -> Sunucu {
@@ -26,6 +26,7 @@ fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
     let coz = |v: &[u8]| if eski { v.iter().map(|b| match b { 0xFE => 'ş', 0xF0 => 'ğ', 0xFD => 'ı', 0xDD => 'İ', b => *b as char }).collect() } else { String::from_utf8_lossy(v).to_string() };
     let (mut w, mut r) = (s.try_clone()?, BufReader::new(s));
     let (mut kim, mut giris, mut yer, mut nereden, mut kl, mut veri) = (String::new(), false, 0usize, String::new(), "/ev".to_string(), None::<TcpListener>);
+    match o.dusman.load(SeqCst) { 1 => loop { w.write_all(b"220-daha var\r\n")? }, 2 => loop { w.write_all(&[b'x'; 4096])? }, _ => {} }
     w.write_all(b"220-Merhaba\r\n220 hazir\r\n")?;
     loop {
         let mut v = Vec::new();
@@ -47,6 +48,8 @@ fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
             "MLSD" | "LIST" => {
                 if eski && k == "MLSD" { y("500 bilinmiyor")?; continue }
                 y("150 liste")?; let on = format!("{kl}/"); let mut c = Vec::new(); if k == "MLSD" { c.extend(b"type=cdir; .\r\n") }
+                if o.dusman.load(SeqCst) == 3 { if let Some(mut s) = ver(&mut veri) { let t = vec![b'a'; 1 << 16]; while s.write_all(&t).is_ok() {} } continue }
+                if let Some(h) = kilit(&o.ham_liste).clone() { if let Some(mut s) = ver(&mut veri) { s.write_all(&h)?; } y("226 tamam")?; continue }
                 for (ad, v) in kilit(&o.d).iter().filter_map(|(y, v)| y.strip_prefix(&on).filter(|a| !a.contains('/')).map(|a| (a, v))) { let n = v.as_ref().map_or(0, |v| v.len()); let bag = ad.starts_with("bag"); c.extend(kod(&if k == "MLSD" { format!("type={};size={n};modify=20240309081507; {ad}\r\n", if bag { "OS.unix=slink:/ev/a" } else if v.is_none() { "dir" } else { "file" }) } else { format!("{}rw-r--r-- 1 ali grup {n} Mar 09 2024 {ad}\r\n", if v.is_none() { 'd' } else { '-' }) })) }
                 if let Some(mut s) = ver(&mut veri) { s.write_all(&c)?; } y("226 tamam")?
             }
@@ -59,6 +62,7 @@ fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
                 drop(s); y("226 tamam")?
             }
             "STOR" | "APPE" => {
+                if o.kapti.load(SeqCst) { kilit(&o.d).insert(yol, Some(b"baskasinin".to_vec())); y("553 Izin yok")?; continue }
                 if o.dolu.load(SeqCst) { y("552 Disk full")?; continue }
                 y("150 yolla")?; let Some(mut s) = ver(&mut veri) else { continue };
                 if k == "STOR" { kilit(&o.d).insert(yol.clone(), Some(vec![])); }
@@ -70,7 +74,7 @@ fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
             "DELE" => { let mut d = kilit(&o.d); if matches!(d.get(&yol), Some(Some(_))) || yol.contains("/bag") { d.remove(&yol); y("250 silindi")? } else { y("550 Silinemedi")? } }
             "RMD" => { let mut d = kilit(&o.d); let on = format!("{yol}/"); if d.keys().any(|k| k.starts_with(&on)) { y("550 Bos degil")? } else { d.remove(&yol); y("250 silindi")? } }
             "RNFR" => { nereden = yol.clone(); if kilit(&o.d).contains_key(&yol) { y("350 nereye")? } else { y("550 yok")? } }
-            "RNTO" => { let mut d = kilit(&o.d); if d.contains_key(&yol) { y("553 Var olan ad")? } else { let l: Vec<String> = d.keys().filter(|k| **k == nereden || k.starts_with(&format!("{nereden}/"))).cloned().collect(); for e in l { let v = d.remove(&e).unwrap(); d.insert(e.replacen(&nereden, &yol, 1), v); } y("250 tamam")? } }
+            "RNTO" => { let mut d = kilit(&o.d); if d.contains_key(&yol) && !o.ezer.load(SeqCst) { y("553 Var olan ad")? } else if yol.ends_with("yasak") { y("553 Bu ad olmaz")? } else { let l: Vec<String> = d.keys().filter(|k| **k == nereden || k.starts_with(&format!("{nereden}/"))).cloned().collect(); for e in l { let v = d.remove(&e).unwrap(); d.insert(e.replacen(&nereden, &yol, 1), v); } y("250 tamam")? } }
             _ => y("500 bilinmiyor")?,
         }
     }
@@ -172,4 +176,52 @@ const BIR_MB: usize = 1 << 20;
     let d = alan("ftps"); let v: Vec<u8> = (0..5 * BIR_MB).map(|i| (i * 31 / 7) as u8).collect(); yaz(&birlestir(&d, "tls.bin"), &v);
     let (r, _) = bekle(|b| kopyala(vec![birlestir(&d, "tls.bin")], kok.clone(), false, b)); assert!(r.tamam, "{r:?}"); let l = liste(&kok).unwrap(); assert!(l.iter().any(|o| o.ad == "tls.bin" && o.boyut == v.len() as u64), "{l:?}");
     std::fs::create_dir(uzun(&birlestir(&d, "in"))).unwrap(); let (r, _) = bekle(|b| kopyala(vec![format!("{kok}/tls.bin")], birlestir(&d, "in"), true, b)); assert!(r.tamam, "{r:?}"); assert_eq!(oku(&format!(r"{d}\in\tls.bin")), v); tls::DENETIMSIZ.store(false, SeqCst);
+}
+/// Düşman sunucu: yanıtları, listeleri ve adları saldırı sayılır. Hiçbiri takmaz, belleği doldurmaz, hedef klasörün dışına yazdırmaz.
+#[test] fn dusman_sunucu() {
+    let _t = tek(); let k = alan("ftp-dusman"); giris(vec![]);
+    // sonu gelmeyen çok satırlı selamlama; satır sonu olmayan dev satır
+    for kip in [1, 2] { let s = Sunucu::ac(&[]); oturum_koy(&s.kok(), "ali", "gizli ş"); s.o.dusman.store(kip, SeqCst); let b0 = Instant::now(); let e = liste(&s.kok()).unwrap_err(); assert!(e.contains("FTP sunucusu değil"), "{kip}: {e}"); assert!(b0.elapsed() < Duration::from_secs(15), "{kip}: {:?}", b0.elapsed()) }
+    // hiç bitmeyen liste: sınırda kesilir
+    let s = Sunucu::ac(&[("a", None)]); oturum_koy(&s.kok(), "ali", "gizli ş"); s.o.dusman.store(3, SeqCst); let b0 = Instant::now(); let e = liste(&s.kok()).unwrap_err(); assert!(e.contains("kadar büyük"), "{e}"); assert!(b0.elapsed() < Duration::from_secs(30)); s.o.dusman.store(0, SeqCst);
+    // ... ve iptal, veri durmadan akarken de hemen keser
+    s.o.dusman.store(3, SeqCst); let (i, bitti) = (Iptal::default(), Arc::new(AtomicBool::new(false))); let (i2, b2) = (i.clone(), bitti.clone()); let kok = s.kok();
+    std::thread::spawn(move || { let _ = ftp_is::listele(&kok, &i2); b2.store(true, SeqCst) }); std::thread::sleep(Duration::from_millis(150)); i.et(); let b0 = Instant::now(); while !bitti.load(SeqCst) && b0.elapsed() < Duration::from_secs(5) { std::thread::sleep(Duration::from_millis(10)) } assert!(bitti.load(SeqCst), "iptal akan veriyi kesmedi"); s.o.dusman.store(0, SeqCst);
+    // listedeki adlar hedefin dışını gösteriyor: hepsi hedef klasörün İÇİNE, temizlenmiş adla iner
+    let s = Sunucu::ac(&[("a", None), ("a/..\\..\\kacak.txt", Some(b"1")), ("a/C:\\Windows\\x.txt", Some(b"2")), ("a/nul", Some(b"3")), ("a/son..", Some(b"4")), ("Not.txt", Some(b"kucuk")), ("NOT.TXT", Some(b"BUYUK"))]); oturum_koy(&s.kok(), "ali", "gizli ş");
+    *kilit(&s.o.ham_liste) = None; std::fs::create_dir(uzun(&birlestir(&k, "in"))).unwrap(); let h = birlestir(&k, "in");
+    let (r, _) = bekle(|b| kopyala(vec![s.y("a")], h.clone(), false, b)); assert!(r.tamam, "{r:?}"); let a = agac(&k); assert_eq!(a.keys().cloned().collect::<Vec<_>>(), ["in", r"in\a", r"in\a\.._.._kacak.txt", r"in\a\C__Windows_x.txt", r"in\a\_nul", r"in\a\son__"], "{:?}", a.keys());
+    // sunucuda yalnız harfi farklı iki dosya: ikisi de iner, biri ötekinin üzerine yazılmaz
+    let (r, _) = bekle(|b| kopyala(vec![s.y("NOT.TXT"), s.y("Not.txt")], h.clone(), false, b)); assert!(r.tamam, "{r:?}"); assert!(sorular().is_empty()); assert_eq!(oku(&birlestir(&h, "NOT.TXT")), b"BUYUK"); assert_eq!(oku(&birlestir(&h, "Not (2).txt")), b"kucuk");
+    // "." ve ".." satırları, mutlak ve üst klasörlü adlar listede: gezinilecek öğe olmaz ya da olduğu gibi kalır, çökme yok
+    *kilit(&s.o.ham_liste) = Some(b"type=dir; ..\r\ntype=dir; .\r\ntype=file;size=1; ../../x\r\ntype=file;size=1; /etc/passwd\r\n\xff\xfe\x00garip\r\ntype=file;size=99999999999999999999999; tasan\r\n".to_vec()); havuzu_bosalt(&s.kok());
+    let l = liste(&s.kok()).unwrap(); assert_eq!(l.iter().map(|o| o.ad.as_str()).collect::<Vec<_>>(), ["../../x", "/etc/passwd", "tasan"], "{l:?}");
+    // komuta satır sonu sokan ad
+    assert!(!bekle(|b| adlandir(s.y("Not.txt"), "x\r\nDELE NOT.TXT".into(), b)).0.tamam); assert!(s.var("NOT.TXT") && s.var("Not.txt")); assert_eq!(s.say("DELE"), 0);
+    let _ = std::fs::remove_dir_all(pano::gecici_kok());
+}
+/// Sunucudaki dosyalar kendi aralarında da korunur: toplu adlandırma ezmez, başarısız yükleme başkasının dosyasını silmez.
+#[test] fn sunucudaki_dosya_kaybolmaz() {
+    let _t = tek(); let k = alan("ftp-koru"); let s = Sunucu::ac(&[("a.txt", Some(b"A")), ("b.txt", Some(b"B")), ("c.txt", Some(b"C"))]); oturum_koy(&s.kok(), "ali", "gizli ş"); giris(vec![]); s.o.ezer.store(true, SeqCst);
+    let hepsi = || ["a.txt", "b.txt", "c.txt"].map(|a| s.al(a).map(|v| v[0] as char).unwrap_or('-')).iter().collect::<String>();
+    let ad = |l: &[(&str, &str)]| { let l = l.iter().map(|(e, y)| (s.y(e), y.to_string())).collect(); bekle(|b| toplu_adlandir(l, b)).0 };
+    let r = ad(&[("a.txt", "b.txt")]); assert!(!r.tamam && r.ileti.contains("zaten var"), "{r:?}"); assert_eq!(hepsi(), "ABC");
+    let r = ad(&[("a.txt", "x"), ("b.txt", "x")]); assert!(!r.tamam && r.ileti.contains("aynı ad"), "{r:?}"); assert_eq!(hepsi(), "ABC");
+    let r = ad(&[("a.txt", "b.txt"), ("b.txt", "c.txt"), ("c.txt", "a.txt")]); assert!(r.tamam, "{r:?}"); assert_eq!(hepsi(), "CAB"); assert_eq!(r.yeni.len(), 3);
+    let r = ad(&[("a.txt", "b.txt"), ("b.txt", "yasak")]); assert!(!r.tamam && r.ileti.contains("Bu ad olmaz"), "{r:?}"); assert_eq!(hepsi(), "CAB", "dolaşık adlandırma yarıda kalınca geri döner"); assert_eq!(kilit(&s.o.d).len(), 4);
+    let r = ad(&[("a.txt", "A.TXT")]); assert!(r.tamam, "{r:?}"); assert!(ad(&[("A.TXT", "a.txt")]).tamam);
+    // yükleme daha başlamadan reddedildi: o adla duran dosya bizim değil, silinmez
+    yaz(&birlestir(&k, "yeni.txt"), "yeni"); s.o.kapti.store(true, SeqCst); let (r, _) = bekle(|b| kopyala(vec![birlestir(&k, "yeni.txt")], s.kok(), false, b)); s.o.kapti.store(false, SeqCst); assert!(!r.tamam, "{r:?}"); assert_eq!(s.al("yeni.txt").as_deref(), Some(&b"baskasinin"[..])); assert_eq!(s.say("DELE"), 0);
+    // inerken aynı adla yeni bir dosya belirdi: sorulmadığı için ezilmez
+    let v = vec![1u8; BIR_MB]; kilit(&s.o.d).insert("/ev/buyuk".into(), Some(v)); let h = birlestir(&k, "in"); std::fs::create_dir(uzun(&h)).unwrap(); s.o.agir.store(true, SeqCst); let h2 = birlestir(&h, "buyuk");
+    let (r, _) = bekle_iken(|b| kopyala(vec![s.y("buyuk")], h.clone(), false, b), |d, _| if d.oran > 0.02 && !var(&h2) { yaz(&h2, "araya giren") }); assert!(!r.tamam && r.ileti.contains("zaten var"), "{r:?}"); assert_eq!(oku(&h2), "araya giren".as_bytes()); adet_olur(&h, 1);
+}
+/// UTF-8 sunucuda tek bir eski adlı dosya ya da 1254'lü karşılama yazısı, öbür Türkçe adları bozmaz.
+#[test] fn karisik_kodlama() {
+    let _t = tek(); let s = Sunucu::ac(&[("a", None), ("a/çğş.txt", Some(b"1"))]); oturum_koy(&s.kok(), "ali", "gizli ş"); giris(vec![]);
+    let satir = |ad: &[u8]| [b"type=file;size=5; ".to_vec(), ad.to_vec(), b"\r\n".to_vec()].concat();
+    *kilit(&s.o.ham_liste) = Some([satir("ışık.txt".as_bytes()), satir(b"\xFE\xF0.txt")].concat()); kilit(&s.o.d).insert("/ev/ışık.txt".into(), Some(b"tamam".to_vec()));
+    let l = liste(&s.kok()); *kilit(&s.o.ham_liste) = None;
+    let l = l.unwrap(); assert_eq!(l.iter().map(|o| o.ad.as_str()).collect::<Vec<_>>(), ["ışık.txt", "şğ.txt"]);
+    assert_eq!(liste(&s.y("a")).unwrap()[0].ad, "çğş.txt"); let (r, _) = bekle(|b| uzak_indir(s.y("ışık.txt"), b)); assert!(r.tamam, "{r:?}"); assert_eq!(oku(&r.yeni[0]), b"tamam"); let _ = std::fs::remove_dir_all(pano::gecici_kok());
 }

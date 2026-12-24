@@ -29,7 +29,7 @@ fn poll(s: &TcpStream, yaz: bool, iptal: &Iptal, sure: Duration) -> Result<()> {
     loop {
         if iptal.edildi() { return Err(durdu()) }
         let mut p = WSAPOLLFD { fd: SOCKET(s.as_raw_socket() as _), events: if yaz { POLLWRNORM } else { POLLRDNORM }, revents: Default::default() };
-        if unsafe { WSAPoll(&mut p, 1, 100) } != 0 { return Ok(()) } // hazır ya da koptu: gerçek neden sıradaki çağrıda görünür
+        match unsafe { WSAPoll(&mut p, 1, 100) } { 0 => {} 1.. => return Ok(()), _ => return Err(Error::last_os_error()) } // hazır ya da koptu: gerçek neden sıradaki çağrıda görünür. Hata: beklemeden dönüp işlemciyi yakmasın
         if b.elapsed() > sure { return Err(Error::new(ErrorKind::TimedOut, "sunucu yanıt vermiyor")) }
     }
 }
@@ -46,8 +46,9 @@ fn baglan_iptalli(a: &std::net::SocketAddr, iptal: &Iptal) -> Result<Soket> {
         }
     }
 }
-impl Read for Soket { fn read(&mut self, v: &mut [u8]) -> Result<usize> { loop { match self.s.read(v) { Err(e) if e.kind() == ErrorKind::WouldBlock => self.bekle(false)?, r => return r } } } }
-impl Write for Soket { fn write(&mut self, v: &[u8]) -> Result<usize> { loop { match self.s.write(v) { Err(e) if e.kind() == ErrorKind::WouldBlock => self.bekle(true)?, r => return r } } } fn flush(&mut self) -> Result<()> { Ok(()) } }
+// iptal her okumada / yazmada sorulur: durmadan veri yollayan sunucu "hazır" soketle iptali atlatamaz
+impl Read for Soket { fn read(&mut self, v: &mut [u8]) -> Result<usize> { loop { if self.iptal.edildi() { return Err(durdu()) } match self.s.read(v) { Err(e) if e.kind() == ErrorKind::WouldBlock => self.bekle(false)?, r => return r } } } }
+impl Write for Soket { fn write(&mut self, v: &[u8]) -> Result<usize> { loop { if self.iptal.edildi() { return Err(durdu()) } match self.s.write(v) { Err(e) if e.kind() == ErrorKind::WouldBlock => self.bekle(true)?, r => return r } } } fn flush(&mut self) -> Result<()> { Ok(()) } }
 
 /// Şifresiz ya da TLS'li akış.
 pub enum Akis { Duz(Soket), Tls(Box<Tls>) }
@@ -56,7 +57,7 @@ impl Akis {
     pub fn sifrele(self, sunucu: &str) -> Result<Akis> { match self { Akis::Duz(s) => Ok(Akis::Tls(Box::new(Tls::kur(s, sunucu)?))), t => Ok(t) } }
     /// Gönderme bitti: karşı taraf dosyanın sonunu görsün.
     /// Okunmamış bayt (TLS 1.3 biletleri) varken kapatılan soket RST yollar ve yoldaki veriyi yok eder: karşı taraf kapatana dek boşaltılır.
-    pub fn bitir(mut self) { if let Akis::Tls(t) = &mut self { t.kapat() } let s = self.soket(); s.yazmayi_kapat(); s.sure = Duration::from_secs(10); let mut t = [0; 4096]; while matches!(s.read(&mut t), Ok(1..)) {} }
+    pub fn bitir(mut self) { if let Akis::Tls(t) = &mut self { t.kapat() } let s = self.soket(); s.yazmayi_kapat(); s.sure = Duration::from_secs(10); let (b, mut t) = (Instant::now(), [0; 4096]); while b.elapsed() < Duration::from_secs(10) && matches!(s.read(&mut t), Ok(1..)) {} }
 }
 impl Read for Akis { fn read(&mut self, v: &mut [u8]) -> Result<usize> { match self { Akis::Duz(s) => s.read(v), Akis::Tls(t) => t.read(v) } } }
 impl Write for Akis { fn write(&mut self, v: &[u8]) -> Result<usize> { match self { Akis::Duz(s) => s.write(v), Akis::Tls(t) => t.write(v) } } fn flush(&mut self) -> Result<()> { Ok(()) } }

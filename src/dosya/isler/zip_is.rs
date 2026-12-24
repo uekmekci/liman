@@ -71,7 +71,7 @@ fn yaz_zip(i: &Is, yollar: &[String], hedef: &str, sinir: u64, hatalar: &mut Vec
         let mut y = vec![(oge, ad, baglanti)];
         while let Some((o, ad, b)) = y.pop() {
             if i.dur() { return Err(durdu()) }
-            if o.klasor { if b { continue } if let Err(k) = listele(&o.yol, &mut |x| { if !ayni(&x.oge.yol, hedef) { let a = format!("{ad}/{}", x.oge.ad); y.push((x.oge, a, x.baglanti)) } true }) { hatalar.push(hata_satiri(&o.yol, k)) } }
+            if o.klasor { if b { hatalar.push(format!("{}: klasör bağlantısı; zip'e konmadı", o.ad)); continue } if let Err(k) = listele(&o.yol, &mut |x| { if !ayni(&x.oge.yol, hedef) { let a = format!("{ad}/{}", x.oge.ad); y.push((x.oge, a, x.baglanti)) } true }) { hatalar.push(hata_satiri(&o.yol, k)) } }
             l.push((o, ad));
         }
         i.yaz("Sıkıştırılıyor", -1.0, format!("hazırlanıyor  ·  {} öğe", l.len()));
@@ -103,7 +103,7 @@ fn yaz_zip(i: &Is, yollar: &[String], hedef: &str, sinir: u64, hatalar: &mut Vec
             if g.yontem == 0 { f.write_all(&t[sozluk..])?; g.sikisik += n as u64 } else {
                 let p = n.div_ceil(PARCA);
                 let sik = |j: usize| { let (b, e) = (sozluk + j * PARCA, sozluk + n.min((j + 1) * PARCA)); let d = b.saturating_sub(deflate::PENCERE); deflate::sikistir(&t[d..e], b - d, kalan == 0 && j + 1 == p) };
-                let c: Vec<Vec<u8>> = if p == 1 { vec![sik(0)] } else { std::thread::scope(|s| { let h: Vec<_> = (0..p).map(|j| s.spawn({ let sik = &sik; move || sik(j) })).collect(); h.into_iter().map(|h| h.join().unwrap_or_default()).collect() }) };
+                let c: Vec<Vec<u8>> = if p == 1 { vec![sik(0)] } else { std::thread::scope(|s| { let h: Vec<_> = (0..p).map(|j| s.spawn({ let sik = &sik; move || { dongu::arka_oncelik(); sik(j) } })).collect(); h.into_iter().map(|h| h.join().unwrap_or_default()).collect() }) };
                 for c in c { if c.is_empty() { return Err(ErrorKind::OutOfMemory.into()) } f.write_all(&c)?; g.sikisik += c.len() as u64 }
             }
             if kalan == 0 { break Ok(()) }
@@ -131,7 +131,7 @@ pub fn yap_is(i: &Is, yollar: &[String], hedef: &str) -> Sonuc {
     let mut hatalar = Vec::new();
     if let Err(e) = yaz_zip(i, yollar, &h, SINIR, &mut hatalar) {
         let _ = std::fs::remove_file(uzun(&h));
-        return olmadi(if i.dur() { "Durduruldu".into() } else { format!("Sıkıştırılamadı: {}", hatalar.into_iter().next().unwrap_or_else(|| hata_metni(iok(&e)))) });
+        return olmadi(if i.dur() { "Durduruldu".into() } else { format!("Sıkıştırılamadı: {}", hatalar.into_iter().next().filter(|_| e.raw_os_error().is_none()).unwrap_or_else(|| hata_metni(iok(&e)))) }); // asıl neden: dolu diskte, önce atlanan bir dosyanınki söylenmesin
     }
     geri::ekle("zip".into(), geri::Adim::Yeni(geri::izle(&[(String::new(), h.clone())])));
     let n = hatalar.len();
@@ -185,12 +185,12 @@ pub fn dizin(f: &mut (impl Read + Seek)) -> Result<Vec<Oku>> {
         let (h, ad, ek) = (&d[i..i + 46], &d[i + 46..i + 46 + an], &d[i + 46 + an..i + 46 + an + en]);
         let mut o = Oku { ad: ad_coz(ad, u16_(h, 8), ek), bayrak: u16_(h, 8), yontem: u16_(h, 10), zaman: u32_(h, 12), crc: u32_(h, 16), sikisik: u32_(h, 20) as u64, boyut: u32_(h, 24) as u64, yer: u32_(h, 42) as u64, klasor: false };
         if let Some(z) = ek_bul(ek, 1) { let mut j = 0; for a in [&mut o.boyut, &mut o.sikisik, &mut o.yer] { if *a == SINIR && j + 8 <= z.len() { *a = u64_(z, j); j += 8 } } }
-        o.yer += kay;
+        o.yer = o.yer.saturating_add(kay);
         o.klasor = o.ad.ends_with(['/', '\\']) || (h[5] == 0 && u32_(h, 38) & KLASOR != 0 && o.boyut == 0);
         l.push(o);
         i += 46 + an + en + yn;
     }
-    if l.len() as u64 != adet { return bozuk("zip dosyasının içindekiler listesi bozuk") }
+    if (l.len() as u64 ^ adet) & 0xFFFF != 0 { return bozuk("zip dosyasının içindekiler listesi bozuk") } // eski araçlar 65.535'ten çok öğenin sayısını kırparak yazar
     Ok(l)
 }
 /// Zip içindeki adın güvenli göreli yolu; klasörün dışına çıkmaya çalışıyorsa None.
@@ -238,19 +238,21 @@ pub fn ac_is(i: &Is, zip: &str, hedef: &str) -> Sonuc {
         if i.dur() { break }
         let Some(y) = guvenli_yol(&o.ad) else { hatalar.push(format!("{}: klasörün dışına çıkmaya çalışan yol; atlandı", o.ad)); continue };
         let mut y = birlestir(&h, &y);
-        if o.klasor { let _ = std::fs::create_dir_all(uzun(&y)); klasorler.insert(y, o.zaman); continue }
+        if y.encode_utf16().count() > 32_000 || y.matches('\\').count() > 1000 { hatalar.push(format!("{}…: yol çok uzun; atlandı", o.ad.chars().take(60).collect::<String>())); continue } // on binlerce iç içe klasör yığını taşırırdı
+        if o.klasor { match std::fs::create_dir_all(uzun(&y)) { Ok(()) => { klasorler.insert(y, o.zaman); } Err(e) => hatalar.push(format!("{}: {}", o.ad, neden(&e))) } continue }
         let k = ust_klasor(&y).to_string();
         if acik.insert(k.clone()) { if let Err(e) = std::fs::create_dir_all(uzun(&k)) { hatalar.push(format!("{}: {}", o.ad, neden(&e))); continue } }
         if var(&y) { y = birlestir(&k, &bos_ad(son_ad(&y), false, |a| var(&birlestir(&k, a)))) } // yalnız harf büyüklüğü farklı iki ad
         let ad = son_ad(&y).to_string();
         let mut f = match File::options().write(true).create_new(true).open(uzun(&y)) { Ok(f) => f, Err(e) => { hatalar.push(format!("{ad}: {}", neden(&e))); continue } };
+        s.yaz(i, &ad);
         let r = cikar(&mut z, o, &mut f, |n| { s.bayt.fetch_add(n, Relaxed); s.yaz(i, &ad); !i.dur() });
         s.dosya.fetch_add(1, Relaxed);
         if let Err(e) = r { drop(f); let _ = std::fs::remove_file(uzun(&y)); if !i.dur() { hatalar.push(format!("{ad}: {}", neden(&e))) } if matches!(e.raw_os_error(), Some(112 | 39)) { break } continue }
         if let Some(m) = &isaret { let _ = std::fs::write(uzun(&format!("{y}:Zone.Identifier")), m); }
         tarih_ver(&f, dosdan(o.zaman));
     }
-    if i.dur() { let _ = std::fs::remove_dir_all(uzun(&h)); return olmadi("Durduruldu") } // klasörü biz açtık, yarımı bırakma
+    if i.dur() { i.temizlik.store(true, Relaxed); i.yaz("Durduruluyor", -1.0, "çıkarılanlar siliniyor"); let _ = std::fs::remove_dir_all(uzun(&h)); return olmadi("Durduruldu") } // klasörü biz açtık, yarımı bırakma
     for (k, t) in klasorler { if let Ok(f) = { use std::os::windows::fs::OpenOptionsExt; File::options().access_mode(FILE_WRITE_ATTRIBUTES.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(uzun(&k)) } { tarih_ver(&f, dosdan(t)) } }
     geri::ekle("zip çıkarma".into(), geri::Adim::Yeni(geri::izle(&[(String::new(), h.clone())])));
     if hatalar.is_empty() { return oldu(format!("Çıkarıldı: {}", son_ad(&h)), vec![h]) }
@@ -300,6 +302,16 @@ mod sinama {
         for (ad, bayrak, ic, boy) in l { let mut o = Girdi { ad: ad.to_vec(), yontem: 0, zaman: 0x5821_0000, crc: deflate::crc32(0, ic), sikisik: ic.len() as u64, boyut: *boy as u64, yer: v.len() as u64, oznitelik: 0 }; let mut y = yerel(&o, false); y[6..8].copy_from_slice(&bayrak.to_le_bytes()); v.extend(y); v.extend(*ic); o.yontem = 0; g.push(o) }
         let mut m = merkez(&g, v.len() as u64, SINIR); let mut i = 0; for (ad, bayrak, ..) in l { m[i + 8..i + 10].copy_from_slice(&bayrak.to_le_bytes()); i += 46 + ad.len() } v.extend(m); v
     }
+    /// Bozulmuş, kırpılmış, uydurma zip: çökmez, belleği doldurmaz; ya hata verir ya girdileri.
+    #[test] fn bozuk_zip_cokmez() {
+        let v = elle(&[(b"a.txt", 0, b"icerik", 6), (b"k/b.txt", 0x800, b"x", 1), (b"\x9f.txt", 0, b"", 0)]); let mut t = 0x9E37_79B9_7F4A_7C15u64; let mut zar = || { t ^= t << 13; t ^= t >> 7; t ^= t << 17; (t >> 16) as usize };
+        assert_eq!(dizin(&mut std::io::Cursor::new(v.clone())).unwrap().len(), 3);
+        for _ in 0..20_000 { let mut b = v.clone(); for _ in 0..1 + zar() % 4 { let i = zar() % b.len(); b[i] = if zar() % 3 == 0 { 0xFF } else { zar() as u8 } } let _ = dizin(&mut std::io::Cursor::new(b)); }
+        for n in 0..v.len() { assert!(dizin(&mut std::io::Cursor::new(v[..n].to_vec())).is_err(), "{n}") }
+        // zip64 kayıtları uydurma: dev sayılar, dosyanın dışını gösteren yerler
+        let mut z = vec![]; yaz_zip_bellek(&mut z); for _ in 0..20_000 { let mut b = z.clone(); let n = b.len(); for _ in 0..1 + zar() % 6 { let i = n - 1 - zar() % 200.min(n); b[i] = if zar() % 2 == 0 { 0xFF } else { zar() as u8 } } let _ = dizin(&mut std::io::Cursor::new(b)); }
+    }
+    fn yaz_zip_bellek(z: &mut Vec<u8>) { let g = Girdi { ad: b"a".to_vec(), yontem: 0, zaman: 0, crc: 0, sikisik: 0, boyut: 0, yer: 0, oznitelik: 0 }; z.extend(yerel(&g, false)); let m = merkez(&[g], z.len() as u64, 0); z.extend(m) }
     #[test] fn guvenlik() {
         let _t = tek();
         assert_eq!(guvenli_yol("a/b.txt").as_deref(), Some(r"a\b.txt")); assert_eq!(guvenli_yol("./a//con/x:y.").as_deref(), Some(r"a\_con\x_y_")); for k in ["../a", "a/../../b", "/etc/x", r"\\pc\x", "C:/x", r"a\..\b", "", "/"] { assert!(guvenli_yol(k).is_none(), "{k}") }
@@ -307,6 +319,23 @@ mod sinama {
         yaz(&y, elle(&[(b"../kacak.txt", 0, b"x", 1), (b"iyi.txt", 0, b"iyi", 3), (b"IYI.TXT", 0, b"iki", 3), (b"bomba.bin", 0, b"0123456789", 2), (b"parola.txt", 1, b"xx", 2), (b"\x9f\xa7\x87.txt", 0, b"oem", 3)]));
         let (s, _) = bekle(|b| zip_ac(y, String::new(), b)); assert!(!s.tamam && s.ileti.contains("3 öğe çıkarılamadı"), "{s:?}"); let h = son_hatalar(); assert!(h[0].contains("dışına") && h[1].contains("bildirilenden") && h[2].contains("parola"), "{h:?}");
         assert!(!var(&birlestir(&k, "kacak.txt"))); let a = agac(&birlestir(&k, "k")); assert_eq!(a.len(), 3); assert_eq!(oku(&format!(r"{k}\k\IYI (2).TXT")), b"iki"); assert_eq!(sayfadan(857, b"\x9f\xa7\x87.txt"), "şğç.txt");
+    }
+    /// Boş dosyalarla dolu zip de ilerler, durdurulunca yarım klasör kalmaz.
+    #[test] fn durdurulunca_temizler() {
+        let _t = tek();
+        let k = alan("zip-temiz"); let y = birlestir(&k, "k.zip"); let adlar: Vec<String> = (0..6000).map(|n| format!("{}/{n}.txt", n % 40)).collect(); yaz(&y, elle(&adlar.iter().map(|a| (a.as_bytes(), 0, &b""[..], 0)).collect::<Vec<_>>()));
+        let (s, _) = bekle_iken(|b| zip_ac(y.clone(), String::new(), b), |d, i| if d.oran > 0.0 { i.et() }); assert_eq!(s.ileti, "Durduruldu"); assert!(!var(&birlestir(&k, "k")));
+    }
+    /// On binlerce iç içe klasör, kırpılmış öğe sayısı, bağlantı: hiçbiri çökertmez, sessiz de kalmaz.
+    #[test] fn asiri_ic_ice() {
+        let _t = tek();
+        let k = alan("zip-derin"); let y = birlestir(&k, "k.zip"); let derin = [b"a/".repeat(15_900), b"x.txt".to_vec()].concat(); let dk = b"b/".repeat(16_000);
+        yaz(&y, elle(&[(&derin, 0, b"x", 1), (&dk, 0, b"", 0), (b"iyi.txt", 0, b"iyi", 3), (b"iyi.txt/alt/", 0, b"", 0)])); let (s, _) = bekle(|b| zip_ac(y, String::new(), b)); assert!(s.ileti.contains("3 öğe çıkarılamadı") && s.ileti.contains("yol çok uzun"), "{s:?} {:?}", son_hatalar()); assert_eq!(agac(&birlestir(&k, "k")).len(), 1);
+        // 65.536 + 2 öğe, sayı alanı zip64'süz: 2
+        let g: Vec<Girdi> = (0..65_538).map(|n| Girdi { ad: n.to_string().into_bytes(), yontem: 0, zaman: 0, crc: 0, sikisik: 0, boyut: 0, yer: 0, oznitelik: 0 }).collect(); let mut m = merkez(&g, 0, SINIR); let n = m.len(); m.drain(n - 98..n - 22); let n = m.len(); m[n - 14..n - 10].copy_from_slice(&[2, 0, 2, 0]); assert_eq!(dizin(&mut std::io::Cursor::new(m)).unwrap().len(), 65_538);
+        // bağlantının içi zip'e girmez ama söylenir
+        yaz(&format!(r"{k}\dış\a.txt"), "a"); yaz(&format!(r"{k}\F\b.txt"), "b"); assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J", &format!(r"{k}\F\kavşak"), &birlestir(&k, "dış")]).output().unwrap().status.success());
+        let (s, _) = bekle(|b| super::super::zip(vec![birlestir(&k, "F")], String::new(), b)); assert!(!s.tamam && s.ileti.contains("kavşak: klasör bağlantısı"), "{s:?}"); assert_eq!(oku(&format!(r"{k}\dış\a.txt")), b"a");
     }
     #[test] fn durdur_ve_hiz() {
         let _t = tek();

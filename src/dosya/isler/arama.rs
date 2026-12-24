@@ -107,7 +107,7 @@ pub fn ara(kok: String, a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sy
         let iplik = if a.icerik { d.iplik } else { d.iplik.max(2) };
         let o = Arc::new(Ortak { desen: Desen::yeni(&a.metin), a, iptal, kuyruk: Mutex::new((VecDeque::from([Gorev::Klasor(kok.clone())]), 0)), zil: Condvar::new(), bulunan: Default::default(), sayi: 0.into(), kok_hatasi: Default::default() });
         let bosalt = || { let l = std::mem::take(&mut *kilit(&o.bulunan)); if !l.is_empty() { ver(Parca::Ogeler(l)) } };
-        let isciler: Vec<_> = (0..iplik).filter_map(|_| { let (o, k) = (o.clone(), kok.clone()); std::thread::Builder::new().name("arama".into()).spawn(move || o.calis(&k)).ok() }).collect();
+        let isciler: Vec<_> = (0..iplik).filter_map(|_| { let (o, k) = (o.clone(), kok.clone()); std::thread::Builder::new().name("arama".into()).spawn(move || { dongu::arka_oncelik(); o.calis(&k) }).ok() }).collect();
         if isciler.is_empty() { return ver(Parca::Hata(hata_metni(8))) }
         let bas = Instant::now();
         while !isciler.iter().all(|h| h.is_finished()) {
@@ -121,7 +121,8 @@ pub fn ara(kok: String, a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sy
         if o.sayi.load(Relaxed) >= EN_COK { return ver(Parca::Hata("Çok fazla sonuç var; ilk 20.000'i gösteriliyor. Aramayı daralt".into())) }
         ver(Parca::Bitti)
     };
-    if std::thread::Builder::new().name("arama yöneticisi".into()).stack_size(1 << 18).spawn(yonet).is_err() { v2(Parca::Hata(hata_metni(8))) }
+    // iş parçacığını arayüz açmaz (yüklü bilgisayarda 100 ms'yi aşabiliyor): işçi açar
+    is(move || if std::thread::Builder::new().name("arama yöneticisi".into()).stack_size(1 << 18).spawn(yonet).is_err() { v2(Parca::Hata(hata_metni(8))) });
 }
 
 #[cfg(test)]
@@ -153,6 +154,13 @@ mod sinama {
         assert_eq!(bul(&k, "rapor", false, false).0, [r"Rapor.txt", r"alt\rapor eski.TXT"]); assert_eq!(bul(&k, "rapor", false, true).0.len(), 3); assert_eq!(bul(&k, "*.txt", false, false).0.len(), 3); assert_eq!(bul(&k, "derin", false, false).0, [r"alt\derin"]); assert!(bul(&k, "", false, false).0.is_empty());
         assert_eq!(bul(&k, "istanbul", true, false).0, [r"alt\derin\not.md"]); assert_eq!(super::super::ek_bilgi(&format!(r"{k}\alt\derin\not.md")).as_deref(), Some("2: Buluşma İSTANBUL'da")); assert!(taranan() >= 4); assert_eq!(bul(&k, "GÜNEŞ", true, false).0, [r"alt\1254.txt"]);
         assert_eq!(bul(&format!("{k}\\yok"), "a", false, false).1.as_deref(), Some("Aranamadı: bulunamadı")); assert!(bul("ftp://s/a", "x", false, false).1.unwrap().starts_with("Alt klasör araması"));
+    }
+    /// Kendine dönen kavşakta dönüp durmaz; okunamayan klasör ve paylaşıma kapalı dosya aramayı bozmaz, gerisi bulunur.
+    #[test] fn dongu_ve_kilit() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let k = alan("ara-dongu"); for a in [r"alt\bul.txt", r"kilitli\bul.txt", "bul.txt", "kapalı.txt"] { yaz(&birlestir(&k, a), "aranan söz") } assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J", &format!(r"{k}\alt\bul kavşak"), &k]).output().unwrap().status.success());
+        let ac = |y: &str| std::fs::OpenOptions::new().read(true).share_mode(0).custom_flags(0x0200_0000).open(uzun(&birlestir(&k, y))).unwrap(); let _t = (ac("kilitli"), ac("kapalı.txt"));
+        assert_eq!(bul(&k, "bul", false, false), (vec![r"alt\bul kavşak".into(), r"alt\bul.txt".into(), "bul.txt".into()], None)); assert_eq!(bul(&k, "SÖZ", true, false), (vec![r"alt\bul.txt".into(), "bul.txt".into()], None));
     }
     #[test] fn durdur() {
         sinama_baslat();

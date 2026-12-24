@@ -53,12 +53,12 @@ pub fn adres_coz(m: &str) -> String {
 
 // ---------- bilinen sunucular
 fn bilinen() -> Vec<String> { ayar::oku(DOSYA).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect() }
-fn degistir(f: impl FnOnce(&mut Vec<String>) -> bool) { static TEK: Mutex<()> = Mutex::new(()); let _t = kilit(&TEK); let mut l = bilinen(); if f(&mut l) { ayar::yaz(DOSYA, &l.iter().map(|s| format!("{s}\r\n")).collect::<String>()); } }
+fn degistir(f: impl FnOnce(&mut Vec<String>) -> bool) { static TEK: Mutex<()> = Mutex::new(()); let _t = kilit(&TEK); let mut l = bilinen(); if f(&mut l) && !ayar::yaz(DOSYA, &l.iter().map(|s| format!("{s}\r\n")).collect::<String>()) { static BIR: std::sync::Once = std::sync::Once::new(); BIR.call_once(|| ayar::kaydet_satir("hata.txt", "ag.txt yazılamadı: sunucu listesi güncellenemedi")) } }
 fn koku(y: &str) -> Option<String> { if ftp::ftp_mu(y) { Some(ftp::bol(y).0.into()) } else { y.strip_prefix(r"\\").and_then(|s| s.split('\\').next()).filter(|s| !s.is_empty() && !matches!(*s, "?" | ".")).map(|s| format!(r"\\{s}")) } }
 /// Başarıyla açılan sunucu listeye girer (bir kez).
-pub fn hatirla(y: &str) { if let Some(k) = koku(y) { degistir(|l| { let yeni = !l.iter().any(|x| x.eq_ignore_ascii_case(&k)); if yeni { l.push(k) } yeni }) } }
-pub fn unut(y: &str) { if let Some(k) = koku(y) { degistir(|l| { let n = l.len(); l.retain(|x| !x.eq_ignore_ascii_case(&k)); l.len() < n }); if ftp::ftp_mu(&k) { ftp::unut(&k) } } }
-pub fn hatirlaniyor(y: &str) -> bool { koku(y).is_some_and(|k| bilinen().iter().any(|x| x.eq_ignore_ascii_case(&k) && x.trim_end_matches('/').eq_ignore_ascii_case(y.trim_end_matches(['/', '\\'])))) }
+pub fn hatirla(y: &str) { if let Some(k) = koku(y) { degistir(|l| { let yeni = !l.iter().any(|x| anahtar(x) == anahtar(&k)); if yeni { l.push(k) } yeni }) } }
+pub fn unut(y: &str) { if let Some(k) = koku(y) { degistir(|l| { let n = l.len(); l.retain(|x| anahtar(x) != anahtar(&k)); l.len() < n }); if ftp::ftp_mu(&k) { ftp::unut(&k) } } }
+pub fn hatirlaniyor(y: &str) -> bool { koku(y).is_some_and(|k| anahtar(&k) == anahtar(y.trim_end_matches(['/', '\\'])) && bilinen().iter().any(|x| anahtar(x) == anahtar(&k))) }
 
 /// (ad, yol, ayrıntı)
 type Yer = (String, String, String);
@@ -74,7 +74,7 @@ fn suruculer() -> Vec<Yer> {
 /// Süreli iş: sonucu kanaldan; süresi dolunca beklenmez.
 fn ayri<T: Send + 'static>(ad: &str, f: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
     let (g, a) = channel();
-    let _ = std::thread::Builder::new().name(ad.into()).spawn(move || unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); let s = f(); let _ = g.send(s); CoUninitialize() });
+    let _ = std::thread::Builder::new().name(ad.into()).spawn(move || unsafe { dongu::arka_oncelik(); let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE); let s = f(); let _ = g.send(s); CoUninitialize() });
     a
 }
 /// Windows'ta "ağ konumu ekle" ile yapılmış kısayollar.
@@ -158,9 +158,10 @@ fn kesfet_esz(iptal: &Iptal) -> Vec<Yer> {
     if let Some((z, l)) = kilit(&SON).as_ref() && z.elapsed() < Duration::from_secs(60) { return l.clone() }
     let (b, a) = (Instant::now(), [ayri("ağ keşfi", wnet), ayri("ağ klasörü", ag_klasoru)]);
     let mut l = Vec::new();
-    for a in a { loop { match a.recv_timeout(Duration::from_millis(100)) { Ok(x) => { l.extend(x); break } Err(RecvTimeoutError::Timeout) if b.elapsed() < Duration::from_secs(10) && !iptal.edildi() => {}, _ => break } } }
+    for a in a { loop { match a.recv_timeout(Duration::from_millis(100)) { Ok(x) => { l.extend(x); break } Err(RecvTimeoutError::Timeout) if b.elapsed() < Duration::from_secs(10) => {}, _ => break } } }
+    // iptal beklemeyi kesmez: yarıda bırakılan keşfin iş parçacıkları 40 sn yaşar, her yeni ziyaret iki tane daha açardı. Sonuç saklanır, sıradaki onu kullanır
     let l = tekil(l, &[]);
-    if !iptal.edildi() { *kilit(&SON) = Some((Instant::now(), l.clone())) }
+    *kilit(&SON) = Some((Instant::now(), l.clone()));
     l
 }
 
@@ -216,13 +217,15 @@ fn oturum_esz(yol: &str, pencere: isize) -> u32 {
 }
 fn pencere() -> isize { unsafe { GetActiveWindow().0 as isize } }
 /// `\\pc\pay` için oturum açtırır; `f(true)`: yeniden denenebilir.
-pub fn oturum_ac(yol: String, f: impl FnOnce(bool) + Send + 'static) { let p = pencere(); let _ = ayri("ağ oturumu", move || { let r = oturum_esz(&yol, p) == 0; ui(move || f(r)) }); }
+pub fn oturum_ac(yol: String, f: impl FnOnce(bool) + Send + 'static) { let p = pencere(); is(move || { let _ = ayri("ağ oturumu", move || { let r = oturum_esz(&yol, p) == 0; ui(move || f(r)) }); }) }
 
 /// `ftp://…`, `wbd:ag`, `\\bilgisayar`.
 pub fn uzak_listele(yol: String, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sync>) {
     let (p, i2) = (pencere(), iptal.clone());
     let ver = move |p: Parca| { let (f, i) = (f.clone(), i2.clone()); ui(move || if !i.edildi() { f(p) }) };
-    let _ = ayri("uzak liste", move || {
+    let v2 = ver.clone();
+    // kendi iş parçacığında (ölü sunucu işçi havuzunu tutmasın); onu da arayüz değil işçi açar. Açılamazsa pencere "yükleniyor"da kalmasın
+    is(move || if matches!(ayri("uzak liste", move || {
         if yol == AG {
             let l = yerler_esz();
             ver(Parca::Ogeler(ogeler(&l)));
@@ -237,7 +240,7 @@ pub fn uzak_listele(yol: String, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Syn
             r.map_err(|k| format!("{}: {}", yol.trim_matches('\\'), hata_metni(k)))
         } else { Err("Bu yer açılamıyor".into()) };
         match r { Ok(l) => { ver(Parca::Ogeler(l)); ver(Parca::Bitti) } Err(e) => ver(Parca::Hata(e)) }
-    });
+    }).try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected)) { v2(Parca::Hata(hata_metni(8))) });
 }
 
 // ---------- ağ sürücüsü
