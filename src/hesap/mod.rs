@@ -1,6 +1,5 @@
 //! Hesap makinesi (kendi süreci).
-//! İSKELET: `calistir` sözleşmedir.
 use crate::cekirdek::*;
-pub mod motor;
+mod birim; pub mod motor; mod ondalik;
 /// `--hesap`
 pub fn calistir() -> ! { dongu::bitir(0) }
