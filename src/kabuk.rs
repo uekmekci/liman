@@ -332,7 +332,8 @@ pub fn calistir(acilista: &[String]) -> ! {
     sonra(600, || { ile(|k| { if k.baslatici.is_none() { k.baslatici = Some(bagla::<BaslaticiIcerik>(baslatici::kur())) } }); sonra(300, || { ile(|k| if k.denetim.is_none() { k.denetim = Some(bagla::<DenetimIcerik>(denetim::kur())) }); }); });
     sonra(15_000, || { acilis::onar(); is(eski_artik) });
     if acilista.iter().any(|x| x == "--sure") { eprintln!("ilk kare: {:.0} ms", dongu::surec_ms()) }
-    let _ = gok::simdi();
+    // tanıtım ve gözle denetim: `--goster baslatici|denetim`
+    if let Some(t) = acilista.iter().position(|x| x == "--goster").and_then(|i| acilista.get(i + 1)) { let t = if t == "denetim" { PanelTur::Denetim } else { PanelTur::Baslatici }; sonra(1200, move || { ile(|k| { let u = k.bar_yeri().uzun; k.panel_ac(t, if t == PanelTur::Denetim { u - 41.0 } else { 33.0 }) }); }); }
     dongu::calistir();
     cubuk::geri_yukle_esz();
     dongu::bitir(0)
