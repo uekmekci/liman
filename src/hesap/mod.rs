@@ -323,12 +323,15 @@ impl Gorunum for Hesap {
             self.gecmis_ciz(c, g, true);
         }
         let satir = 2.0 * (self.bilim as u8 as f32) + 1.0;
-        let sabit = 34.0 + 72.0 + 40.0 + satir * 40.0 + 14.0; // ifade, sonuç, araçlar, küçük tuşlar, alt boşluk
+        let sabit = 34.0 + 72.0 + 40.0 + 14.0; // ifade, sonuç, araçlar, alt boşluk
+        // kısa pencerede küçük tuşlar da büyüklerle birlikte kısalır
+        let ks = ((a.h - sabit) / (satir + 5.0)).clamp(28.0, 40.0);
+        let sabit = sabit + satir * ks;
         let bos = a.h - sabit;
         // şerit en az iki satır gösteremiyorsa yerini tuşlara bırakır
         let serit = self.serit && !genis && bos >= 5.0 * 40.0 + 100.0;
         let tus = if serit { ((bos - 150.0) / 5.0).clamp(40.0, 58.0) } else { (bos / 5.0).min(78.0) } - 6.0;
-        let mut alt = a.alt(40.0 + satir * 40.0 + 5.0 * (tus + 6.0) + 8.0);
+        let mut alt = a.alt(40.0 + satir * ks + 5.0 * (tus + 6.0) + 8.0);
         let cizgi = c.px(alt.y);
         c.dolgu(alt, 0.0, zemin_alti(&t));
         let mut sonuc = a.alt(34.0 + 72.0).ic2(20.0, 0.0);
@@ -352,8 +355,8 @@ impl Gorunum for Hesap {
         let k = alt.ust(34.0);
         self.arac_ciz(c, k.ic2(10.0, 0.0), d);
         let mut alt = alt.ic2(12.0, 0.0);
-        if self.bilim { let k = alt.ust(80.0); self.tuslar_ciz(c, &BILIM, 6, k, 34.0, false) }
-        let k = alt.ust(40.0); self.tuslar_ciz(c, &YARDIMCI, 6, k, 34.0, false);
+        if self.bilim { let k = alt.ust(2.0 * ks); self.tuslar_ciz(c, &BILIM, 6, k, ks - 6.0, false) }
+        let k = alt.ust(ks); self.tuslar_ciz(c, &YARDIMCI, 6, k, ks - 6.0, false);
         self.tuslar_ciz(c, &ANA, 4, alt, tus, true);
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
@@ -524,6 +527,15 @@ mod sinama {
             let b = std::time::Instant::now(); assert_eq!(motor::hesapla(&m), None); assert!(b.elapsed().as_millis() < 500, "başlatıcı {:?}", b.elapsed());
         }
         s.p.kapat(); s.durul();
+    }
+    /// En küçük pencerede de bilimsel ve ana tuşlar tıklanacak boydadır.
+    #[test] fn kucuk_pencerede_tuslar() {
+        sinama_baslat();
+        for (w, h) in [(320.0, 440.0), (392.0, 480.0), (392.0, 680.0)] {
+            let s = ac(Hesap::yeni(Vec::new(), "bilim=1"), w, h);
+            for l in [&BILIM[..], &YARDIMCI[..], &ANA[..]] { for (_, ad, _) in l { let k = s.bul(ad).unwrap(); assert!(k.h >= 22.0 && k.alt_y() <= h, "{w}x{h} {ad}: {k:?}") } }
+            s.p.kapat(); s.durul();
+        }
     }
     #[test] fn kopyalanamadi_denir() {
         sinama_baslat();
