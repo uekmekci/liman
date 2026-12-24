@@ -22,7 +22,7 @@ pub fn ciz(v: &mut DenetimIcerik, s: Sayfa, c: &mut Ciz, k: Kutu) {
         let mut acik = r == Radyo::Acik;
         if c.anahtar(sag.sag(40.0), &format!("{ad} açık"), &mut acik) { radyo_degis(s == Sayfa::Wifi, acik) }
         sag.sag(8.0);
-    }
+    } else { sag.w += 7.0 } // simgenin kendisi kenara otursun
     if !ayar.is_empty() && simgecik(c, kimlik("win-ayar"), sag.sag(32.0), simge::DIS_BAG, "Windows ayarlarında aç", 17.0, t().soluk).tik { v.windows_ayari(ayar) }
     if s == Sayfa::Wifi && d.ag.radyo == Radyo::Acik && !d.ag.araniyor && simgecik(c, kimlik("yenile"), sag.sag(32.0), simge::YENILE, "Ağları yenile", 17.0, t().soluk).tik { tara() }
     c.yazi(sag, ad, yz(20.0).baslik().kalin(500).renk(t().yazi));
@@ -239,7 +239,7 @@ fn ses(v: &mut DenetimIcerik, c: &mut Ciz, a: Kutu, d: &Durum) {
             if let Some(r) = &u.simge { c.resim(h.ortala(20.0, 20.0), r, if u.sessiz { 0.4 } else { 1.0 }) }
             if e.tik { let (id, y) = (u.id.clone(), !u.sessiz); yerinde_degistir(move |d| if let Some(u) = d.ses.uygulamalar.iter_mut().find(|u| u.id == id) { u.sessiz = y }); iste(Istek::UygSessiz(u.id.clone(), y)) }
             deger_yazisi(c, b, &u.ad, &if u.sessiz { "Sessiz".into() } else { yuzde(u.duzey) }, u.sessiz);
-            v.cizgili(c, Ayarlanan::Uyg(u.id.clone()), kutu(b.x + 32.0, b.y + 24.0, b.w - 32.0, 26.0), b.y + 38.0, &format!("{} sesi, yüzde {}", u.ad, yuzde(u.duzey)), if u.sessiz { Renk::BEYAZ.alfa(0.38) } else { t().vurgu });
+            v.cizgili(c, Ayarlanan::Uyg(u.id.clone()), kutu(b.x + 32.0, b.y + 24.0, b.w - 32.0, 26.0), b.y + 38.0, &format!("{} sesi, yüzde {}", u.ad, yuzde(u.duzey)), if u.sessiz { cizgi::sonuk() } else { t().vurgu });
         }
     });
 }

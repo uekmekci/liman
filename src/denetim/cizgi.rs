@@ -17,6 +17,8 @@ pub fn olcek(c: &Ciz, x: f32, y: f32, w: f32, v: f32, dolu: Renk) {
     c.dolgu(kutu(x, y, w, KALIN), KALIN / 2.0, Renk::BEYAZ.alfa(0.17));
     if d > 0.5 { c.dolgu(kutu(x, y, d, KALIN), KALIN / 2.0, dolu) }
 }
+/// Sessizdeki kaydırıcının rengi (opak: kabarma çizginin üstüne binince koyulaşmaz).
+pub fn sonuk() -> Renk { t().panel.karis(Renk::BEYAZ, 0.45) }
 /// Bekleme: çizginin üstünde soldan sağa koşan ışık. Yalnız sonu belli bir iş sürerken çağrılır.
 pub fn kosan_isik(c: &mut Ciz, x: f32, y: f32, w: f32) {
     olcek(c, x, y, w, 0.0, Renk::YOK);

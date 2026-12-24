@@ -146,7 +146,7 @@ impl DenetimIcerik {
         c.dolgu(kp, 12.0, t.kart);
         match &m.kapak { Some(r) => c.resim_kapla(kp, 12.0, r, 1.0), None => c.simge(kp.ortala(22.0, 22.0), simge::MUZIK, t.soluk) }
         let mut a = kutu(kp.sag_x() + 14.0, k.y, k.sag_x() - kp.sag_x() - 14.0, 52.0);
-        let mut dg = a.sag(112.0);
+        let mut dg = a.sag(112.0).kay(9.0, 0.0);
         a.sag(10.0);
         c.bolge_ayrinti(kimlik("parca"), a, Imlec::Ok, false, &format!("Çalan: {} – {}", m.baslik, m.sanatci), Rol::Bilgi);
         if m.sanatci.is_empty() { c.yazi(a, &m.baslik, yz(15.0).kalin(600).renk(t.yazi)); } else {
@@ -216,7 +216,7 @@ impl DenetimIcerik {
         if satir_basi(c, k, "Ses", cikis, Some("Ses çıkışları ve uygulamalar")) { let p = c.p.clone(); self.git(Sayfa::Ses, &p) }
         if simgecik(c, kimlik("sessiz"), kutu(k.x - 6.0, k.y - 4.0, 32.0, 32.0), ses_simgesi(s), if s.sessiz { "Sesi aç" } else { "Sesi kapat" }, 20.0, if s.sessiz { t.soluk } else { t.yazi }).tik { let y = !s.sessiz; yerinde_degistir(|d| d.ses.sessiz = y); iste(Istek::Sessiz(y)) }
         if s.sessiz { c.yazi(kutu(k.sag_x() - 90.0, k.y, 90.0, 26.0), "Sessiz", yz(13.0).sona().renk(t.soluk)); } else { rakam(c, k, &yuzde(s.duzey), t.yazi) }
-        self.cizgili(c, Ayarlanan::Ses, kutu(k.x, k.y + 22.0, k.w, 28.0), k.y + 37.0, &format!("Ses düzeyi, yüzde {}{}", yuzde(s.duzey), if s.sessiz { ", sessiz" } else { "" }), if s.sessiz { Renk::BEYAZ.alfa(0.38) } else { t.vurgu });
+        self.cizgili(c, Ayarlanan::Ses, kutu(k.x, k.y + 22.0, k.w, 28.0), k.y + 37.0, &format!("Ses düzeyi, yüzde {}{}", yuzde(s.duzey), if s.sessiz { ", sessiz" } else { "" }), if s.sessiz { cizgi::sonuk() } else { t.vurgu });
     }
 
     fn pil(&mut self, c: &mut Ciz, k: Kutu, d: &Durum) {
