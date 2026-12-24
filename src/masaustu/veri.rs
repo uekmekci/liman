@@ -198,6 +198,8 @@ thread_local! { static D: RefCell<Durum> = RefCell::default(); }
 fn ile<R>(f: impl FnOnce(&mut Durum) -> R) -> R { D.with(|d| f(&mut d.borrow_mut())) }
 /// Elde ne varsa: (veri, son hata, şu an indiriliyor mu).
 pub fn al() -> (Option<Rc<Hava>>, Option<Hata>, bool) { ile(|d| (d.hava.clone(), d.hata, d.suruyor)) }
+/// Şehir yazılmamışken gösterilen yer ve onu Windows'un bildirip bildirmediği (bildirmiyorsa İstanbul). Ayarlar penceresi için.
+pub fn yer() -> Option<(String, bool)> { al().0.filter(|h| h.yer.kaynak.is_empty()).map(|h| (h.yer.ad.clone(), h.yer.cihaz)) }
 /// Göğe masanın saatindeki bulutu verir; değiştiyse ışık yeniden hesaplanır.
 pub fn goge_ver() { goge(!pencere::canlandirma_kapali()) }
 /// Yer değişince (ilk açılışta konum sonradan gelir) güneş ve vurgu rengi oraya sıçramaz: 400 ms'de, aradaki yerlerden geçerek varır.
