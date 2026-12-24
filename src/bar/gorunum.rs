@@ -318,8 +318,11 @@ impl Gorunum for BarGorunum {
         // bar pencerenin ortasındadır; program açılıp kapandıkça iki yana yumuşakça uzar, kısalır (pencere boyutu değişmez)
         let uz = c.yaylan(kimlik("uzun"), y.uzun, 420.0);
         // uzayan bar iki ucundan uzar: içerik (az önce tıklanan düğme de) ekranda yerinden oynamaz, kümelerin arası açılmaz
-        let ort = (uz - y.ic) / 2.0;
+        // içerik değişince (program açıldı, parça bitti) simgeler sıçramaz: sol küme sol uçla, sağ küme sağ uçla birlikte yürür
+        let ort = (uz - c.yaylan(kimlik("ic"), y.ic, 420.0)) / 2.0;
+        let sag_kay = c.yaylan(kimlik("sag-u"), y.gosterge, 420.0) - y.gosterge;
         let y = Self::kaydir(y, ort);
+        let y = Yerlesim { gosterge: y.gosterge + sag_kay, saat: y.saat + sag_kay, denetim: y.denetim + sag_kay, ..y };
         self.yon.bas = c.px((if self.yon.dikey() { c.alan.h } else { c.alan.w } - uz) / 2.0);
         let yon = self.yon;
         let (o, tk) = (y.o, KALIN * y.o);
@@ -505,7 +508,7 @@ impl Gorunum for BarGorunum {
         if !self.ogeler.is_empty() { ayrac(c, y.ogeler + b(HUCRE * self.ogeler.len() as f32 + 6.5)) }
 
         // ---------- çalan parça
-        if let Some(md) = self.medya.clone() {
+        if let Some(md) = self.medya.clone() { c.icinde(kut(y.medya - 8.0, -PAY, (y.gosterge - y.medya + 8.0).max(0.0), tk + PAY + KENAR), |c| { // sağ küme yer açarken altından taşmasın
             let dar = y.medya_en < b(250.0) - 1.0;
             let k = yon.kutu(tk, y.medya, 0.0, y.medya_en, tk).kay(kay.x, kay.y);
             let e = c.bolge_ayrinti(kimlik("medya"), k, Imlec::Ok, false, &format!("Çalan: {} – {}", md.baslik, md.sanatci), Rol::Bilgi);
@@ -536,7 +539,7 @@ impl Gorunum for BarGorunum {
                 for (s, ad, x) in [(simge::ONCEKI, "Önceki", -1), (if md.caliyor { simge::DURAKLAT } else { simge::OYNAT }, if md.caliyor { "Duraklat" } else { "Oynat" }, 0), (simge::SONRAKI, "Sonraki", 1)] { let h = dg.sol(b(28.0)).ortala(b(28.0), b(28.0)); let e = c.simge_dugme(h, s, ad); bar_sag |= e.sag; if e.tik { self.yap(Eylem::Medya(x), &p) } }
             }
             ayrac(c, y.medya + y.medya_en + b(6.5));
-        }
+        }) }
 
         // ---------- gösterge, saat, denetim merkezi
         if let Some(gs) = self.gosterge.clone() {
@@ -555,7 +558,7 @@ impl Gorunum for BarGorunum {
             c.yazi(k, &gok::saat_yaz(gok::unix()), yz(b(if yon.dikey() { 13.0 } else { 16.0 })).baslik().kalin(500).esit().orta());
             if !dongu::oturum_kilitli() { c.sonra(1000 * (60 - gok::unix().rem_euclid(60)) as u32 + 50) }
         }
-        let en = ort + y.ic - b(8.0) - y.denetim;
+        let en = uz - ort - b(8.0) - y.denetim;
         let e = c.bolge_ayrinti(kimlik("denetim"), hucre(y.denetim, en), Imlec::El, true, "Denetim merkezi", Rol::Dugme);
         let q = c.gec(kimlik("denetim-g"), e.uzerinde);
         let ic = kut(y.denetim + b(2.0), tk * 0.5 - b(19.0), en - b(4.0), b(38.0));
@@ -741,6 +744,20 @@ pub mod sinama {
         let (k, uz) = u.2; assert!((uz - 700.0).abs() < 0.5);
         for (ad, u) in [("Uygulamalar", u.0), ("Hesap Makinesi", u.1)] { let d = s.bul(ad).unwrap(); assert!((k.x + u - d.mx()).abs() < 1.0, "{ad}: {} {}", k.x + u, d.mx()) }
         s.kaydet(Path::new("target/bar-uzamis.png"), Some((Renk::h(0x2C5F7C), Renk::h(0x9CC4E0))));
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
+    #[test] fn icerik_sicramaz() {
+        // program açılınca ya da parça bitince bar yumuşakça uzar, kısalır; simgeler de bir karede sıçramadan onunla yürür
+        sinama_baslat(); saatte(13.0, 0x2C5F7C);
+        let s = Sahne::al(Pencere::ac(Ayar::yeni(Tur::Katman, "bar", 1700.0, 100.0), ornek(|_, _| {})).unwrap());
+        let yer = |s: &Sahne| ["Uygulamalar", "Dosyalar", "Pil: %62", "Denetim merkezi"].map(|a| s.bul(a).unwrap().x);
+        let degis: [fn(&mut BarGorunum); 2] = [|v| v.medya = None, |v| { let o = v.ogeler[4].clone(); v.ogeler.push(Oge { u: Uyg::yeni("Yeni", "wbd:yeni"), ..o }) }];
+        for f in degis {
+            let mut once = yer(&s); let bas = once;
+            s.p.girdi(|g| g.sakin = false); s.p.ile::<BarGorunum, _>(|v, _| f(v)); s.p.yenile();
+            for _ in 0..60 { dongu::zaman_ileri(16.0); s.p.ciz_kare(); let y = yer(&s); for (a, b) in once.iter().zip(y) { assert!((a - b).abs() < 45.0, "{once:?} {y:?}") } once = y }
+            assert!((bas[0] - once[0]).abs() > 20.0); s.p.girdi(|g| g.sakin = true); s.durul(); for (a, b) in once.iter().zip(yer(&s)) { assert!((a - b).abs() < 1.5, "{once:?} {:?}", yer(&s)) }
+        }
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
     #[test] fn ayni_programin_iki_kisayolu() {
