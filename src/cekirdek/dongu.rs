@@ -417,6 +417,8 @@ pub fn pompala(ms: u64) {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
+/// Bekleyen iş kalmadı mı (tanı).
+pub fn bos() -> bool { kilit(&UI_KUYRUK).is_empty() && YEREL.with(|k| k.borrow().is_empty()) }
 /// Sınama: koşul sağlanana kadar bekler.
 pub fn bekle(en_cok_ms: u64, mut kosul: impl FnMut() -> bool) -> bool {
     let b = Instant::now();

@@ -566,6 +566,8 @@ pub(super) fn canlananlari_isaretle() { for p in pencereler() { if p.0.surer.get
 pub(super) fn sistem_olayi(o: SistemOlay) { for p in pencereler() { kuyruga(p.0.h, Olay::Sistem(o)) } }
 
 fn kayip(k: HRESULT) -> bool { matches!(k, DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET | DXGI_ERROR_DEVICE_HUNG | DXGI_ERROR_DRIVER_INTERNAL_ERROR | D2DERR_RECREATE_TARGET) }
+/// Tanı: aygıt kaybını taklit eder.
+pub fn aygit_kaybi_dene() { birazdan(|| aygit_kaybi(DXGI_ERROR_DEVICE_REMOVED)) }
 /// Çizim aygıtı gitti (DWM yeniden başladı, oturum değişti): her şeyi bırak, artan aralarla yeniden kur, bütün pencereleri çiz.
 fn aygit_kaybi(k: HRESULT) {
     thread_local! { static BEKLIYOR: Cell<bool> = const { Cell::new(false) }; }

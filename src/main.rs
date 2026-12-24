@@ -2,7 +2,7 @@
 //! süreçlerinde çalışır; kabuk eklentilerini yükleyen işler yardımcı süreçtedir. Biri takılırsa öbürleri etkilenmez.
 #![windows_subsystem = "windows"]
 #![allow(dead_code)] // iskelet dolana kadar
-mod ayar_pencere; mod ayarlar; mod bar; mod baslatici; mod cekirdek; mod denetim; mod dosya; mod gok; mod hesap; mod kabuk; mod masaustu; mod sistem; mod yakala;
+mod ayar_pencere; mod ayarlar; mod bar; mod baslatici; mod cekirdek; mod denetim; mod dosya; mod gok; mod hesap; mod kabuk; mod masaustu; mod sistem; mod tani; mod yakala;
 use std::path::PathBuf;
 
 /// Görev çubuğunda ve bildirimlerde her aracımız kendi adıyla dursun.
@@ -25,5 +25,6 @@ fn main() {
     if var("--hesap").is_some() { kimlik(".Hesap"); hesap::calistir() }
     if var("--yakala").is_some() { kimlik(".Yakala"); yakala::calistir() }
     kimlik("");
+    if var("--tani").is_some() { tani::calistir() }
     kabuk::calistir(&a)
 }

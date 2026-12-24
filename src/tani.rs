@@ -1,0 +1,105 @@
+//! `--tani`: programın bu bilgisayarda ne kadar akıcı olduğunu ölçer, tani.txt yazar. Ekranda bir şey açmaz (pencere ekranın dışındadır),
+//! hiçbir ayara dokunmaz; raporda kişisel bilgi yoktur (dosya, ağ ya da pencere adı yazılmaz).
+use crate::cekirdek::*;
+use std::time::{Duration, Instant};
+use windows::Win32::{Foundation::{LPARAM, WPARAM}, Graphics::Gdi::*, System::{Registry::*, SystemInformation::*}, UI::WindowsAndMessaging::*};
+
+#[derive(Default)]
+struct Olcu { kare: u32, tik: Option<Instant>, cok: bool, satir: usize }
+impl Gorunum for Olcu {
+    fn ciz(&mut self, c: &mut Ciz) {
+        self.kare += 1;
+        c.fareyi_izle();
+        c.dolgu(c.alan, 20.0, t().panel);
+        c.isik(c.alan, 20.0, n(200.0, 0.0), 300.0, 120.0, &[(0.0, Renk::BEYAZ.alfa(0.2)), (1.0, Renk::BEYAZ.alfa(0.0))]);
+        for i in 0..24 { c.yazi(kutu(20.0 + (i % 2) as f32 * 300.0, 16.0 + (i / 2) as f32 * 26.0, 280.0, 24.0), &format!("Örnek satır {}", i + self.satir), yz(13.0)); }
+        if c.bolge(kimlik("dugme"), kutu(0.0, 0.0, 100.0, 40.0)).tik { self.tik = Some(Instant::now()) }
+        if std::mem::take(&mut self.cok) { c.icinde(kutu(0.0, 0.0, 10.0, 10.0), |_| panic!("sınama: bilerek")) }
+    }
+}
+fn kayit(anahtar: windows::core::PCWSTR, ad: windows::core::PCWSTR) -> String {
+    let mut b = [0u16; 128];
+    let mut n = 256u32;
+    unsafe { let _ = RegGetValueW(HKEY_LOCAL_MACHINE, anahtar, ad, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut n)); }
+    String::from_utf16_lossy(&b[..(n as usize / 2).saturating_sub(1).min(128)]).trim().to_string()
+}
+fn ms(d: Duration) -> f64 { d.as_secs_f64() * 1e3 }
+
+/// Ölçümler: (ad, değer, tamam mı).
+fn olc() -> Vec<(String, String, bool)> {
+    let mut r = Vec::new();
+    let mut yaz = |ad: &str, d: String, tamam: bool| r.push((ad.to_string(), d, tamam));
+    let ilk = Instant::now();
+    let mut a = Ayar::yeni(Tur::Katman, "tanı", 640.0, 340.0);
+    a.yer = Some((-30_000, -30_000));
+    let Ok(p) = Pencere::ac(a, Olcu::default()) else { yaz("Pencere", "açılamadı".into(), false); return r };
+    p.goster();
+    let kare = |p: &Pencere| p.ile::<Olcu, _>(|v, _| v.kare).unwrap_or(0);
+    let d = ms(ilk.elapsed());
+    yaz("İlk kare", format!("{d:.0} ms"), kare(&p) > 0 && d < 1000.0);
+    dongu::pompala(120);
+
+    // çizim süresi
+    let (k, b) = (120, Instant::now());
+    for i in 0..k { p.ile::<Olcu, _>(|v, _| v.satir = i); p.ciz_kare(); }
+    let d = ms(b.elapsed()) / k as f64;
+    yaz("Bir karenin çizimi", format!("{d:.2} ms"), d < 12.0);
+    dongu::pompala(60);
+
+    // fare fırtınası: 1000 hareket, ekran yenilemesinden sık çizilmemeli
+    let (k0, b) = (kare(&p), Instant::now());
+    for i in 0..1000i32 { unsafe { let _ = PostMessageW(Some(p.hwnd()), WM_MOUSEMOVE, WPARAM(0), LPARAM(((i % 300 + 100) | (i % 200 + 60) << 16) as isize)); } if i % 10 == 9 { dongu::pompala(1) } }
+    let (sure, n) = (ms(b.elapsed()), kare(&p) - k0);
+    yaz("Fare fırtınası", format!("1000 harekette {n} kare, {sure:.0} ms"), (n as f64) < sure / 7.0 + 8.0);
+    dongu::pompala(60);
+
+    // yük altında tıklama: arka plandan 3000 sonuç yağarken tıklama ne kadar beklenir
+    for _ in 0..3000 { ui(|| std::thread::sleep(Duration::from_micros(300))) }
+    dongu::pompala(0);
+    let b = Instant::now();
+    for (m, w) in [(WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] { unsafe { let _ = PostMessageW(Some(p.hwnd()), m, WPARAM(w), LPARAM(20 | 20 << 16)); } }
+    dongu::bekle(4000, || p.ile::<Olcu, _>(|v, _| v.tik.is_some()).unwrap_or(false));
+    let d = p.ile::<Olcu, _>(|v, _| v.tik).flatten().map(|t| ms(t - b));
+    yaz("Yük altında tıklama", d.map_or("yanıt yok".into(), |d| format!("{d:.0} ms")), d.is_some_and(|d| d < 100.0));
+    dongu::bekle(4000, || dongu::bos());
+
+    // çöken görünüm çizim aygıtını düşürmemeli, program sürmeli
+    let nesil = aygit::nesil();
+    p.ile::<Olcu, _>(|v, _| v.cok = true);
+    p.ciz_kare();
+    let k0 = kare(&p);
+    p.ciz_kare();
+    yaz("Çöken çizimden sonra", if kare(&p) > k0 { "sürüyor" } else { "durdu" }.into(), kare(&p) > k0 && aygit::nesil() == nesil);
+
+    // çizim aygıtı kaybı: kendini yeniden kurmalı
+    let b = Instant::now();
+    pencere::aygit_kaybi_dene();
+    let tamam = dongu::bekle(5000, || aygit::nesil() > nesil && kare(&p) > k0 + 1);
+    yaz("Çizim aygıtı kaybı", if tamam { format!("{:.0} ms'de toparlandı", ms(b.elapsed())) } else { "toparlanamadı".into() }, tamam);
+
+    // boşta: hiç kare çizilmemeli (önce aygıt yenilemesinin son çizimi bitsin)
+    dongu::pompala(700);
+    let k0 = kare(&p);
+    dongu::pompala(1500);
+    yaz("Boşta çizilen kare", format!("{}", kare(&p) - k0), kare(&p) == k0);
+    p.kapat();
+    dongu::pompala(20);
+    r
+}
+
+pub fn calistir() -> ! {
+    dongu::baslat();
+    let mut m = String::from("Win Bar Desktop tanı raporu\r\n===========================\r\n");
+    let (islemci, mut si, mut b) = (kayit(windows::core::w!(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"), windows::core::w!("ProcessorNameString")), SYSTEM_INFO::default(), MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() });
+    unsafe { GetNativeSystemInfo(&mut si); let _ = GlobalMemoryStatusEx(&mut b); }
+    let (e, _) = pencere::ekran(Default::default());
+    let hz = unsafe { let d = GetDC(None); let h = GetDeviceCaps(Some(d), VREFRESH); ReleaseDC(None, d); h };
+    let olcek = unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } * 100 / 96;
+    m += &format!("Sürüm {} · Windows yapısı {} · {} · {} çekirdek · {:.0} GB bellek (%{} dolu)\r\nEkran {}×{}, %{olcek}, {hz} Hz{}\r\n\r\n", env!("CARGO_PKG_VERSION"), surum(), islemci, si.dwNumberOfProcessors, b.ullTotalPhys as f64 / (1u64 << 30) as f64, b.dwMemoryLoad, e.2, e.3, if unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 { ", uzak oturum" } else { "" });
+    let l = olc();
+    for (ad, d, tamam) in &l { m += &format!("{}  {ad:<24} {d}\r\n", if *tamam { "TAMAM" } else { "SORUN" }) }
+    m += &match ayar::oku("takilma.txt") { Some(t) => format!("\r\nKayıtlı takılmalar (son 20):\r\n{}\r\n", t.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\r\n")), None => "\r\nKayıtlı takılma yok.\r\n".into() };
+    ayar::yaz("tani.txt", &m);
+    println!("{m}");
+    dongu::bitir(l.iter().any(|x| !x.2) as u32)
+}
