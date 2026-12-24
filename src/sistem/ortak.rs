@@ -1,7 +1,8 @@
 //! `sistem` modüllerinin ortak yardımcıları: tutamaç, süreç ve pencere kimliği.
+use std::sync::OnceLock;
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS},
-    Win32::{Foundation::*, Storage::FileSystem::{GetLogicalDrives, QueryDosDeviceW}, Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser}, System::Threading::*, UI::{Accessibility::*, WindowsAndMessaging::*}},
+    Win32::{Foundation::*, Storage::FileSystem::{GetLogicalDrives, QueryDosDeviceW}, Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser}, System::{LibraryLoader::{GetModuleHandleW, GetProcAddress}, Threading::*}, UI::{Accessibility::*, WindowsAndMessaging::*}},
     core::*,
 };
 
@@ -51,6 +52,12 @@ pub fn baslangic(pid: u32) -> u64 {
 }
 pub fn pencere_pid(h: HWND) -> u32 { let mut p = 0; unsafe { GetWindowThreadProcessId(h, Some(&mut p)); } p }
 pub fn sinif(h: HWND) -> String { let mut b = [0u16; 256]; unsafe { GetClassNameW(h, &mut b); } yazi(&b) }
+type Esle = unsafe extern "system" fn(HWND) -> HWND;
+fn user32(ad: PCSTR) -> Option<Esle> { unsafe { GetProcAddress(GetModuleHandleW(w!("user32.dll")).ok()?, ad).map(|f| std::mem::transmute::<_, Esle>(f)) } }
+/// Windows'un donmuş pencerenin yerine koyduğu kopyadan ("Ghost") aslı.
+pub fn asil(kopya: HWND) -> Option<HWND> { static F: OnceLock<Option<Esle>> = OnceLock::new(); F.get_or_init(|| user32(s!("HungWindowFromGhostWindow"))).map(|f| unsafe { f(kopya) }).filter(|h| !h.is_invalid()) }
+/// Donmuş pencerenin ekrandaki kopyası.
+pub fn hayaleti(h: HWND) -> Option<HWND> { static F: OnceLock<Option<Esle>> = OnceLock::new(); F.get_or_init(|| user32(s!("GhostWindowFromHungWindow"))).map(|f| unsafe { f(h) }).filter(|h| !h.is_invalid()) }
 /// Oturum açmış kullanıcının güvenlik numarası (S-1-5-…).
 pub fn sid() -> String {
     unsafe {
@@ -75,6 +82,8 @@ mod sinama {
         assert_eq!(exe(p).to_lowercase(), std::env::current_exe().unwrap().to_string_lossy().to_lowercase());
         assert_eq!(exe_acmadan(p).to_lowercase(), exe(p).to_lowercase());
         assert!(baslangic(p) > 0 && baslangic(0) == 0 && exe(0).is_empty());
+        let m = unsafe { GetDesktopWindow() }; assert!(asil(m).is_none() && hayaleti(m).is_none() && asil(HWND::default()).is_none(), "donmamış pencerenin kopyası yok");
+        assert!(user32(s!("HungWindowFromGhostWindow")).is_some() && user32(s!("GhostWindowFromHungWindow")).is_some());
         assert!(sid().starts_with("S-1-"));
         assert_eq!((dosya_adi(r"C:\a\b.exe"), dosya_adi("b.exe"), yazi(&[65, 66, 0, 67]).as_str()), ("b.exe", "b.exe", "AB"));
     }
