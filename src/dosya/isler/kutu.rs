@@ -181,7 +181,7 @@ pub fn geri_koy(l: &[Kutuda]) -> Vec<String> {
         let Some(r) = k.yer.clone().filter(|r| var(r)).or_else(|| bul(&k.yol)) else { h.push(format!("geri dönüşüm kutusunda bulunamadı: {}", son_ad(&k.yol))); continue };
         let _ = std::fs::create_dir_all(uzun(ust_klasor(&k.yol)));
         match unsafe { MoveFileExW(&w(&r), &w(&k.yol), Default::default()) } {
-            Ok(()) => { let _ = std::fs::remove_file(uzun(&birlestir(ust_klasor(&r), &format!("$I{}", &son_ad(&r)[2..])))); duyur(ust_klasor(&k.yol)) }
+            Ok(()) => { let _ = std::fs::remove_file(uzun(&birlestir(ust_klasor(&r), &format!("$I{}", son_ad(&r).get(2..).unwrap_or(""))))); duyur(ust_klasor(&k.yol)) }
             Err(e) => h.push(hata_satiri(&k.yol, kod(&e))),
         }
     }

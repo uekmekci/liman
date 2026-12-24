@@ -219,3 +219,35 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     // yerinde dosya varsa (klasör değil) yine dokunulmaz
     yaz(&birlestir(&k, "tek"), "1"); let (s, _) = bekle(|b| kopyala(y(&k, &["tek"]), h.clone(), true, b)); assert!(s.tamam); yaz(&birlestir(&k, "tek"), "2"); let (s, _) = bekle(geri_al); assert!(s.ileti.contains("zaten var"), "{s:?}"); assert_eq!(oku(&birlestir(&k, "tek")), b"2"); assert_eq!(oku(&birlestir(&h, "tek")), b"1");
 }
+/// Sürücüler arası taşımada kavşak: bağlantının kendisi taşınır, hedefinin içine hiç dokunulmaz.
+#[test] fn kavsak_tasinirken_hedefi_durur() {
+    let _t = tek();
+    let k = alan("kavsak"); let dis = birlestir(&k, "dış"); yaz(&birlestir(&dis, "koru.txt"), "koru"); yaz(&format!(r"{k}\F\a.txt"), "a"); std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap(); let h = birlestir(&k, "h");
+    assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J", &format!(r"{k}\F\kavşak"), &dis]).output().unwrap().status.success());
+    for ayri in [true, false] {
+        let (k2, h2) = (k.clone(), h.clone());
+        let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: ayri, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &y(&k2, &["F"]), &h2, true)));
+        assert!(s.tamam, "{ayri}: {s:?}"); assert!(!var(&birlestir(&k, "F"))); assert!(bilgi(&format!(r"{h}\F\kavşak")).unwrap().baglanti); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru"); assert_eq!(oku(&format!(r"{h}\F\kavşak\koru.txt")), b"koru");
+        let (s, _) = bekle(geri_al); assert!(s.tamam, "{ayri}: {s:?}"); assert!(bilgi(&format!(r"{k}\F\kavşak")).unwrap().baglanti && !var(&birlestir(&h, "F"))); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru");
+    }
+    // kutuya giden kavşak da hedefini götürmez; geri gelince yine kavşaktır
+    let (s, _) = bekle(|b| sil(y(&k, &["F"]), false, b)); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru"); assert!(bekle(geri_al).0.tamam); assert!(bilgi(&format!(r"{k}\F\kavşak")).unwrap().baglanti);
+    let (s, _) = bekle(|b| sil(y(&k, &["F"]), true, b)); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&dis, "koru.txt")), b"koru");
+}
+/// Pencerenin henüz çağırmadığı sözleşme işlevleri de çalışır durumda.
+#[test] fn sozlesmenin_geri_kalani() {
+    let _t = tek(); sinama_baslat();
+    let k = alan("sozlesme"); yaz(&birlestir(&k, "a.txt"), "a");
+    let sor = |l: Vec<String>| { let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); silme_engeli(l, move |e| *kilit(&t2) = Some(e)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); kilit(&t).take().unwrap() };
+    assert_eq!(sor(y(&k, &["a.txt"])), None); assert!(sor(vec!["ftp://s/a".into()]).unwrap().contains("Sunucuda")); assert!(sor(vec![r"\\yok-boyle-pc\pay\a".into()]).unwrap().contains("kutusu yok")); assert!(sor(vec![format!(r"{k}\nokta.")]).unwrap().contains("uygun değil")); assert_eq!(sor(vec!["C:\\".into()]), None, "silinemeyeni sil() kendisi söyler");
+    // ağ oturumu sınamada pencere açmaz: yanıt "olmadı" olarak döner, arayüz beklemez
+    let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); ag_oturumu(r"\\yok-boyle-pc\pay".into(), move |r| *kilit(&t2) = Some(r)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); assert_eq!(*kilit(&t), Some(false));
+    // sunucu listesi: hatırla → bilgi → unut
+    let _ = std::fs::remove_file(ayar::yol("ag.txt")); ag_hatirla(r"\\UĞUR-pc\ortak\alt".into()); assert!(dongu::bekle(10_000, || ayar::oku("ag.txt").is_some_and(|m| m.contains("UĞUR-pc")))); ag_hatirla(r"\\uğur-PC".into());
+    let bilgi_ = |yol: &str| { let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); ag_bilgisi(yol.into(), move |r| *kilit(&t2) = Some(r)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); kilit(&t).take().unwrap() };
+    assert_eq!(bilgi_(r"\\UĞUR-pc"), (true, None)); assert_eq!(bilgi_(r"\\baska"), (false, None)); assert_eq!(ayar::oku("ag.txt").unwrap().lines().count(), 1, "Türkçe harfli ad da bir kez yazılır");
+    let t = Arc::new(Mutex::new(false)); let t2 = t.clone(); ag_unut(r"\\uğur-pc".into(), move || *kilit(&t2) = true); assert!(dongu::bekle(10_000, || *kilit(&t))); assert_eq!(ayar::oku("ag.txt").as_deref(), Some("")); let _ = std::fs::remove_file(ayar::yol("ag.txt"));
+    // geçici kopyalar
+    let g = pano::gecici_klasor().unwrap(); yaz(&birlestir(&g, "x"), "x"); gecici_temizle(); assert!(dongu::bekle(10_000, || !var(&pano::gecici_kok())));
+    assert_eq!(ara_taranan(), arama::taranan()); assert!(son_hatalar().len() < 1000);
+}

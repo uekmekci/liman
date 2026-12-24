@@ -185,7 +185,7 @@ pub fn dizin(f: &mut (impl Read + Seek)) -> Result<Vec<Oku>> {
         let (h, ad, ek) = (&d[i..i + 46], &d[i + 46..i + 46 + an], &d[i + 46 + an..i + 46 + an + en]);
         let mut o = Oku { ad: ad_coz(ad, u16_(h, 8), ek), bayrak: u16_(h, 8), yontem: u16_(h, 10), zaman: u32_(h, 12), crc: u32_(h, 16), sikisik: u32_(h, 20) as u64, boyut: u32_(h, 24) as u64, yer: u32_(h, 42) as u64, klasor: false };
         if let Some(z) = ek_bul(ek, 1) { let mut j = 0; for a in [&mut o.boyut, &mut o.sikisik, &mut o.yer] { if *a == SINIR && j + 8 <= z.len() { *a = u64_(z, j); j += 8 } } }
-        o.yer += kay;
+        o.yer = o.yer.saturating_add(kay);
         o.klasor = o.ad.ends_with(['/', '\\']) || (h[5] == 0 && u32_(h, 38) & KLASOR != 0 && o.boyut == 0);
         l.push(o);
         i += 46 + an + en + yn;
@@ -300,6 +300,16 @@ mod sinama {
         for (ad, bayrak, ic, boy) in l { let mut o = Girdi { ad: ad.to_vec(), yontem: 0, zaman: 0x5821_0000, crc: deflate::crc32(0, ic), sikisik: ic.len() as u64, boyut: *boy as u64, yer: v.len() as u64, oznitelik: 0 }; let mut y = yerel(&o, false); y[6..8].copy_from_slice(&bayrak.to_le_bytes()); v.extend(y); v.extend(*ic); o.yontem = 0; g.push(o) }
         let mut m = merkez(&g, v.len() as u64, SINIR); let mut i = 0; for (ad, bayrak, ..) in l { m[i + 8..i + 10].copy_from_slice(&bayrak.to_le_bytes()); i += 46 + ad.len() } v.extend(m); v
     }
+    /// Bozulmuş, kırpılmış, uydurma zip: çökmez, belleği doldurmaz; ya hata verir ya girdileri.
+    #[test] fn bozuk_zip_cokmez() {
+        let v = elle(&[(b"a.txt", 0, b"icerik", 6), (b"k/b.txt", 0x800, b"x", 1), (b"\x9f.txt", 0, b"", 0)]); let mut t = 0x9E37_79B9_7F4A_7C15u64; let mut zar = || { t ^= t << 13; t ^= t >> 7; t ^= t << 17; (t >> 16) as usize };
+        assert_eq!(dizin(&mut std::io::Cursor::new(v.clone())).unwrap().len(), 3);
+        for _ in 0..20_000 { let mut b = v.clone(); for _ in 0..1 + zar() % 4 { let i = zar() % b.len(); b[i] = if zar() % 3 == 0 { 0xFF } else { zar() as u8 } } let _ = dizin(&mut std::io::Cursor::new(b)); }
+        for n in 0..v.len() { assert!(dizin(&mut std::io::Cursor::new(v[..n].to_vec())).is_err(), "{n}") }
+        // zip64 kayıtları uydurma: dev sayılar, dosyanın dışını gösteren yerler
+        let mut z = vec![]; yaz_zip_bellek(&mut z); for _ in 0..20_000 { let mut b = z.clone(); let n = b.len(); for _ in 0..1 + zar() % 6 { let i = n - 1 - zar() % 200.min(n); b[i] = if zar() % 2 == 0 { 0xFF } else { zar() as u8 } } let _ = dizin(&mut std::io::Cursor::new(b)); }
+    }
+    fn yaz_zip_bellek(z: &mut Vec<u8>) { let g = Girdi { ad: b"a".to_vec(), yontem: 0, zaman: 0, crc: 0, sikisik: 0, boyut: 0, yer: 0, oznitelik: 0 }; z.extend(yerel(&g, false)); let m = merkez(&[g], z.len() as u64, 0); z.extend(m) }
     #[test] fn guvenlik() {
         let _t = tek();
         assert_eq!(guvenli_yol("a/b.txt").as_deref(), Some(r"a\b.txt")); assert_eq!(guvenli_yol("./a//con/x:y.").as_deref(), Some(r"a\_con\x_y_")); for k in ["../a", "a/../../b", "/etc/x", r"\\pc\x", "C:/x", r"a\..\b", "", "/"] { assert!(guvenli_yol(k).is_none(), "{k}") }

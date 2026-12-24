@@ -53,7 +53,7 @@ pub fn adres_coz(m: &str) -> String {
 
 // ---------- bilinen sunucular
 fn bilinen() -> Vec<String> { ayar::oku(DOSYA).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect() }
-fn degistir(f: impl FnOnce(&mut Vec<String>) -> bool) { static TEK: Mutex<()> = Mutex::new(()); let _t = kilit(&TEK); let mut l = bilinen(); if f(&mut l) { ayar::yaz(DOSYA, &l.iter().map(|s| format!("{s}\r\n")).collect::<String>()); } }
+fn degistir(f: impl FnOnce(&mut Vec<String>) -> bool) { static TEK: Mutex<()> = Mutex::new(()); let _t = kilit(&TEK); let mut l = bilinen(); if f(&mut l) && !ayar::yaz(DOSYA, &l.iter().map(|s| format!("{s}\r\n")).collect::<String>()) { static BIR: std::sync::Once = std::sync::Once::new(); BIR.call_once(|| ayar::kaydet_satir("hata.txt", "ag.txt yazılamadı: sunucu listesi güncellenemedi")) } }
 fn koku(y: &str) -> Option<String> { if ftp::ftp_mu(y) { Some(ftp::bol(y).0.into()) } else { y.strip_prefix(r"\\").and_then(|s| s.split('\\').next()).filter(|s| !s.is_empty() && !matches!(*s, "?" | ".")).map(|s| format!(r"\\{s}")) } }
 /// Başarıyla açılan sunucu listeye girer (bir kez).
 pub fn hatirla(y: &str) { if let Some(k) = koku(y) { degistir(|l| { let yeni = !l.iter().any(|x| anahtar(x) == anahtar(&k)); if yeni { l.push(k) } yeni }) } }

@@ -200,8 +200,13 @@ pub fn surukle(p: &Pencere, yollar: Vec<String>) {
     if let Err(e) = r { crate::cekirdek::ayar::kaydet_satir("hata.txt", &format!("sürükleme başlatılamadı: {:#x}", e.code().0)) }
 }
 fn veri_nesnesi(yollar: &[String]) -> Result<IDataObject> {
+    // Eşzamansız değilse Gezgin kopyayı `Drop` çağrısının İÇİNDE yapar: o bitene dek sürükleme döngümüz dönmez, penceremiz tıklamaya yanıt vermez.
+    // Kabuğun nesnesi bunu ancak OLUŞURKEN iş parçacığının başvurusu varsa kabul eder; sayaç süreç boyunca yaşar (nesne sürüklemeden sonra da ona dokunur).
+    thread_local! { static BASVURU: std::cell::OnceCell<Option<IUnknown>> = const { std::cell::OnceCell::new() }; }
+    BASVURU.with(|b| { b.get_or_init(|| unsafe { let mut p = None; SHCreateThreadRef(Box::leak(Box::new(0i32)), &mut p).ok().and(p).inspect(|p| { let _ = SHSetThreadRef(p); }) }); });
     let d: IDataObject = unsafe { SHCreateDataObject(None, None, None)? };
     veri_koy(&d, if ftp_mu(&yollar[0]) { ftp_bicimi() } else { HDROP_ }, &hdrop_yap(yollar))?;
+    if let Ok(a) = d.cast::<IDataObjectAsyncCapability>() { unsafe { let _ = a.SetAsyncMode(true); } }
     Ok(d)
 }
 
@@ -329,6 +334,7 @@ mod sinama {
         }
         dongu::pompala(5); assert_eq!(olay.borrow()[2], r#"Birakildi(["C:\\k\\a.txt", "C:\\k\\b"], true, 10.0, 20.0)"#); assert_eq!(veri_al(&d, bicim(CFSTR_PERFORMEDDROPEFFECT)), Some(vec![0; 4]));
         let f = veri_nesnesi(&["ftp://s/a/ç x".into()]).unwrap(); assert!(!sunuyor(&f, HDROP_)); assert_eq!(yollari(&f), ["ftp://s/a/ç x"]);
+        assert!(unsafe { d.cast::<IDataObjectAsyncCapability>().unwrap().GetAsyncMode() }.unwrap().as_bool(), "sürüklenen nesne eşzamansız: Gezgin kopyalarken penceremiz donmaz");
         // sanal dosyalar: iki ek, biri kaçmaya çalışan adla
         let v: IDataObject = unsafe { SHCreateDataObject(None, None, None).unwrap() }; let ads = [r"ekler\fatura.pdf", "fatura.pdf", r"..\kacak.txt"]; let mut b = 3u32.to_le_bytes().to_vec();
         for a in ads { let mut z = FILEDESCRIPTORW::default(); let mut u = [0u16; 260]; for (h, c) in u.iter_mut().zip(a.encode_utf16()) { *h = c } z.cFileName = u; b.extend(unsafe { std::slice::from_raw_parts(&z as *const _ as *const u8, size_of::<FILEDESCRIPTORW>()) }) }

@@ -22,8 +22,8 @@ fn yuzde_coz(s: &str) -> String { let b = s.as_bytes(); let (mut v, mut i) = (Ve
 fn yuzde_yap(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 /// Yazılan adresi düzenler; içindeki parola yalnız bellekte kalır, adreste görünmez.
 pub fn duzelt(y: &str) -> String {
-    let i = y.find("://").unwrap_or(0) + 3;
-    let (sema, gerisi) = (y[..i].to_lowercase(), &y[i.min(y.len())..]);
+    let i = y.find("://").map_or(0, |i| i + 3);
+    let (sema, gerisi) = (y[..i].to_lowercase(), &y[i..]);
     let (yetki, yol) = gerisi.split_at(gerisi.find('/').unwrap_or(gerisi.len()));
     let (kim, sunucu) = match yetki.rfind('@') { Some(i) => (Some(&yetki[..i]), &yetki[i + 1..]), None => (None, yetki) };
     let (ad, parola) = match kim.map(|k| k.split_once(':').unwrap_or((k, "\0"))) { Some((a, "\0")) => (Some(a), None), Some((a, p)) => (Some(a), Some(p)), None => (None, None) };
@@ -61,7 +61,7 @@ fn dosyaya(kok: &str, parola: Option<&str>) {
     let eski = ayar::oku(DOSYA).unwrap_or_default();
     let mut l: Vec<String> = eski.lines().filter(|l| !l.split('\t').next().is_some_and(|k| k.to_lowercase() == kok.to_lowercase()) && !l.is_empty()).map(|l| l.into()).collect();
     if let Some(p) = parola { if let Some(b) = dpapi(p.as_bytes(), true) { l.push(format!("{kok}\t{}", b64_yap(&b))) } } else if l.len() == eski.lines().count() { return }
-    ayar::yaz(DOSYA, &l.iter().map(|s| format!("{s}\r\n")).collect::<String>());
+    if !ayar::yaz(DOSYA, &l.iter().map(|s| format!("{s}\r\n")).collect::<String>()) { ayar::kaydet_satir("hata.txt", "ftp.txt yazılamadı: FTP oturumu saklanamadı / silinemedi") }
 }
 pub fn unut(kok: &str) { kilit(&OTURUM).get_or_insert_default().remove(&kok.to_lowercase()); havuzu_bosalt(kok); dosyaya(kok, None) }
 /// Sıra: bellek → adsız kök için aynı sunucunun kayıtlı oturumu, yoksa anonim → dosya. Hiçbiri yoksa None: sorulmalı.
