@@ -527,3 +527,9 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
         assert!(!s.p.acik());
     }
 }
+#[test] fn sekme_soldan_saga() {
+    // sekme tuşu alt satırın düğmelerini göründükleri sırada gezer
+    let k = ornek(); let s = ac(&[yazi(&k)], 1100.0, 700.0);
+    let l: Vec<String> = s.0.adlar().into_iter().filter(|a| a == "Sırala" || ["Gizli dosyaları", "Karo görünümü", "Çift bölme", "Önizleme bölmesi"].iter().any(|b| a.starts_with(b))).collect();
+    assert_eq!(l.len(), 5); assert!(l.is_sorted_by_key(|a| s.bul(a).unwrap().x as i32), "{l:?}");
+}

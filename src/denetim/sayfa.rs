@@ -350,7 +350,6 @@ fn gorunum(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu) {
     let (t, h) = (t(), ayarlar::al());
     let f = a.alt(34.0);
     a.alt(4.0);
-    if yazi_dugme(c, f, "Tüm ayarlar", Some(simge::SURGU), true).tik { kabuk::komut(Komut::PanelKapat); kabuk::komut(Komut::Ayarlar) }
     liste(c, a, 100.0 + 60.0 + 5.0 * 36.0, |c, mut k, _| {
         k.ust(4.0);
         let b = k.ust(28.0);
@@ -385,6 +384,7 @@ fn gorunum(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu) {
             if ad == "Konum" { kabuk::komut(Komut::PanelKapat) } // bar başka kenara gitti
         }
     });
+    if yazi_dugme(c, f, "Tüm ayarlar", Some(simge::SURGU), true).tik { kabuk::komut(Komut::PanelKapat); kabuk::komut(Komut::Ayarlar) }
 }
 /// Yan yana yazılı seçenekler; seçili olan bir çizginin üstünde durur.
 fn secenek(c: &mut Ciz, k: Kutu, ad: &str, simdiki: u8, l: &[&str]) -> Option<u8> {
