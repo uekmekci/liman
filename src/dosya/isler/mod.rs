@@ -84,7 +84,7 @@ pub fn surucu_kes(yol: String, b: Bildir) -> Iptal { yurut(b, move |_| ag::suruc
 /// Dosyaları panoya koyar (Windows Gezgini ile ortak).
 pub fn pano_koy(yollar: Vec<String>, kes: bool) { pano::koy(yollar, kes) }
 /// Açık son gezgin kapanıp yenisi açılırken: önceki oturumun geçici kopyaları gider.
-pub fn gecici_temizle() { is(|| { let _ = std::fs::remove_dir_all(uzun(&pano::gecici_kok())); }) }
+pub fn gecici_temizle() { is(|| pano::gecicileri_sil(true)) }
 /// Panoda dosya var mı (beklemez).
 pub fn pano_var() -> bool { pano::var_mi() }
 /// Panodakileri hedefe yapıştırır (kesilmişse taşır).

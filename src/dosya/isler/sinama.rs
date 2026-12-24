@@ -245,10 +245,13 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     // sunucu listesi: hatırla → bilgi → unut
     let _ = std::fs::remove_file(ayar::yol("ag.txt")); ag_hatirla(r"\\UĞUR-pc\ortak\alt".into()); assert!(dongu::bekle(10_000, || ayar::oku("ag.txt").is_some_and(|m| m.contains("UĞUR-pc")))); ag_hatirla(r"\\uğur-PC".into());
     let bilgi_ = |yol: &str| { let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); ag_bilgisi(yol.into(), move |r| *kilit(&t2) = Some(r)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); kilit(&t).take().unwrap() };
-    assert_eq!(bilgi_(r"\\UĞUR-pc"), (true, None)); assert_eq!(bilgi_(r"\\baska"), (false, None)); assert_eq!(ayar::oku("ag.txt").unwrap().lines().count(), 1, "Türkçe harfli ad da bir kez yazılır");
+    assert_eq!(bilgi_(r"\\UĞUR-pc"), (true, None)); assert_eq!(bilgi_(r"\\uğur-PC\"), (true, None)); assert_eq!(bilgi_(r"\\UĞUR-pc\ortak"), (false, None)); assert_eq!(bilgi_(r"\\baska"), (false, None)); assert_eq!(ayar::oku("ag.txt").unwrap().lines().count(), 1, "Türkçe harfli ad da bir kez yazılır");
     let t = Arc::new(Mutex::new(false)); let t2 = t.clone(); ag_unut(r"\\uğur-pc".into(), move || *kilit(&t2) = true); assert!(dongu::bekle(10_000, || *kilit(&t))); assert_eq!(ayar::oku("ag.txt").as_deref(), Some("")); let _ = std::fs::remove_file(ayar::yol("ag.txt"));
     // geçici kopyalar
     let g = pano::gecici_klasor().unwrap(); yaz(&birlestir(&g, "x"), "x"); gecici_temizle(); assert!(dongu::bekle(10_000, || !var(&pano::gecici_kok())));
+    // başka bir çalışan süreç (burada: bizi başlatan) o klasörü kullanıyor olabilir; bitmiş sürecinki gider
+    let olu = birlestir(&pano::gecici_kok(), "fffffff0-1-0");
+    let baskasi = birlestir(&pano::gecici_kok(), "4-1-0"); for y in [&baskasi, &olu] { yaz(&birlestir(y, "x"), "x") } gecici_temizle(); assert!(dongu::bekle(10_000, || !var(&olu))); assert!(var(&baskasi)); let _ = std::fs::remove_dir_all(pano::gecici_kok());
     assert_eq!(ara_taranan(), arama::taranan()); assert!(son_hatalar().len() < 1000);
 }
 /// Aynı klasöre iki yoldan bakılıyor (yerel yol ile kendi paylaşımımız): "taşı, üzerine yaz" tek kopyayı silerdi.

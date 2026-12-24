@@ -58,7 +58,7 @@ fn koku(y: &str) -> Option<String> { if ftp::ftp_mu(y) { Some(ftp::bol(y).0.into
 /// Başarıyla açılan sunucu listeye girer (bir kez).
 pub fn hatirla(y: &str) { if let Some(k) = koku(y) { degistir(|l| { let yeni = !l.iter().any(|x| anahtar(x) == anahtar(&k)); if yeni { l.push(k) } yeni }) } }
 pub fn unut(y: &str) { if let Some(k) = koku(y) { degistir(|l| { let n = l.len(); l.retain(|x| anahtar(x) != anahtar(&k)); l.len() < n }); if ftp::ftp_mu(&k) { ftp::unut(&k) } } }
-pub fn hatirlaniyor(y: &str) -> bool { koku(y).is_some_and(|k| bilinen().iter().any(|x| x.eq_ignore_ascii_case(&k) && x.trim_end_matches('/').eq_ignore_ascii_case(y.trim_end_matches(['/', '\\'])))) }
+pub fn hatirlaniyor(y: &str) -> bool { koku(y).is_some_and(|k| anahtar(&k) == anahtar(y.trim_end_matches(['/', '\\'])) && bilinen().iter().any(|x| anahtar(x) == anahtar(&k))) }
 
 /// (ad, yol, ayrıntı)
 type Yer = (String, String, String);

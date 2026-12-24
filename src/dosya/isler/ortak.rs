@@ -1,6 +1,6 @@
 //! Dosya işlerinin ortak parçaları: uzun yol, listeleme, ağaç yürüyüşü, Türkçe hata metni, iş yürütücü, sürücü sırası.
 use super::*;
-use std::{collections::HashMap, os::windows::ffi::OsStrExt, panic::{AssertUnwindSafe, catch_unwind}, path::PathBuf, sync::{Condvar, Mutex, atomic::{AtomicU64, Ordering::*}, mpsc::{RecvTimeoutError, channel}}, time::{Duration, Instant}};
+use std::{collections::HashMap, os::windows::ffi::OsStrExt, panic::{AssertUnwindSafe, catch_unwind}, path::PathBuf, sync::{Condvar, Mutex, atomic::{AtomicBool, AtomicU64, Ordering::*}, mpsc::{RecvTimeoutError, channel}}, time::{Duration, Instant}};
 use windows::{
     Win32::{
         Foundation::*, Globalization::{LCMAP_UPPERCASE, LCMapStringEx, LOCALE_NAME_INVARIANT}, Storage::FileSystem::*,
@@ -71,7 +71,7 @@ pub fn bos_ad(ad: &str, klasor: bool, mut dolu: impl FnMut(&str) -> bool) -> Str
 pub fn kopya_adi(ad: &str, klasor: bool, dolu: impl FnMut(&str) -> bool) -> String { let (g, u) = if klasor { (ad, "") } else { govde_uzanti(ad) }; bos_ad(&format!("{g} - Kopya{u}"), klasor, dolu) }
 /// Windows'un kabul etmeyeceği ad için neden.
 pub fn ad_kusuru(ad: &str) -> Option<String> {
-    let ayrilmis = |g: &str| { let g = g.to_ascii_uppercase(); matches!(g.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (g.len() == 4 && (g.starts_with("COM") || g.starts_with("LPT")) && g.as_bytes()[3].is_ascii_digit() && g.as_bytes()[3] != b'0') };
+    let ayrilmis = |g: &str| { let g = g.to_ascii_uppercase(); matches!(g.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") || g.strip_prefix("COM").or_else(|| g.strip_prefix("LPT")).is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n)) };
     if ad.trim().is_empty() { return Some("Ad boş olamaz".into()) }
     if ad.chars().any(|c| (c as u32) < 32 || "\"<>|:*?\\/".contains(c)) { return Some("Ad şu karakterleri içeremez: \\ / : * ? \" < > |".into()) }
     if ad.ends_with(['.', ' ']) { return Some("Ad nokta ya da boşlukla bitemez".into()) }
@@ -225,7 +225,7 @@ pub fn boyut_yaz(b: u64) -> String {
     while v >= 1023.5 && i < 4 { v /= 1024.0; i += 1 }
     format!("{} {}", if i == 0 || v >= 99.95 { format!("{v:.0}") } else { format!("{v:.1}").replace('.', ",") }, ["bayt", "KB", "MB", "GB", "TB"][i])
 }
-fn sure_yaz(sn: f64) -> String { if sn < 60.0 { format!("{} sn kaldı", (sn.max(1.0) / 5.0).ceil() as u32 * 5) } else if sn < 3600.0 { format!("{} dk kaldı", (sn / 60.0).round()) } else { format!("{} sa {} dk kaldı", (sn / 3600.0).floor(), ((sn % 3600.0) / 60.0).round()) } }
+fn sure_yaz(sn: f64) -> String { if sn < 60.0 { format!("{} sn kaldı", (sn.max(1.0) / 5.0).ceil() as u32 * 5) } else { let dk = (sn / 60.0).round() as u64; if dk < 60 { format!("{dk} dk kaldı") } else { format!("{} sa {} dk kaldı", dk / 60, dk % 60) } } }
 
 // ---------- iş yürütücü
 /// Sınamada hata enjekte etmek için; gerçek işte boş.
@@ -233,7 +233,7 @@ fn sure_yaz(sn: f64) -> String { if sn < 60.0 { format!("{} sn kaldı", (sn.max(
 pub struct Deneme { pub ayri_birim: bool, pub bos_yer: Option<u64> }
 /// Süren iş: iptal, ilerleme, ağda takılan çağrıları kesebilmek için iş parçacıklarının tutamaçları.
 #[derive(Default)]
-pub struct Is { pub iptal: Iptal, pub durum: Arc<Mutex<Ilerleme>>, iplik: Mutex<Vec<isize>>, pub deneme: Deneme }
+pub struct Is { pub iptal: Iptal, pub durum: Arc<Mutex<Ilerleme>>, iplik: Mutex<Vec<isize>>, /** iptalden sonra kendi yarım dosyalarını siliyor: çağrıları kesilmez, uzun sürebilir */ pub temizlik: AtomicBool, pub deneme: Deneme }
 impl Drop for Is { fn drop(&mut self) { for h in kilit(&self.iplik).drain(..) { unsafe { let _ = CloseHandle(HANDLE(h as _)); } } } }
 impl Is {
     pub fn yaz(&self, ne: &str, oran: f32, ayrinti: impl Into<String>) { *kilit(&self.durum) = Ilerleme { ne: ne.into(), oran, ayrinti: ayrinti.into() } }
@@ -280,6 +280,7 @@ pub fn yurut_ile(deneme: Deneme, b: Bildir, f: impl FnOnce(&Is) -> Sonuc + Send 
             if d != son && !d.ne.is_empty() { son = d.clone(); bildir(IsDurum::Suruyor(d)) }
             if i.dur() {
                 let t = *durdu.get_or_insert_with(Instant::now);
+                if i.temizlik.load(Relaxed) && t.elapsed() < Duration::from_secs(600) { continue }
                 if t.elapsed() > Duration::from_secs(15) { return bildir(IsDurum::Bitti(olmadi("Durduruldu; sürücü yanıt vermiyor"))) }
                 if t.elapsed() > Duration::from_secs(2) && kesildi.elapsed() > Duration::from_millis(500) { kesildi = Instant::now(); i.kes() }
             }
@@ -408,16 +409,24 @@ pub mod sinama {
         (l.0.clone().unwrap(), l.1.clone())
     }
 
+    /// Durdurulan iş kendi yarımlarını silerken bekçi çağrılarını kesmez; öbür beklemeleri 2 sn sonra keser.
+    #[test] fn temizlik_kesilmez() {
+        for temizlik in [true, false] {
+            let (s, _) = bekle(|b| { let i = yurut(b, move |i| { let (mut r, mut y) = std::io::pipe().unwrap(); std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(4500)); let _ = std::io::Write::write_all(&mut y, b"x"); }); i.temizlik.store(temizlik, Relaxed); while !i.dur() { std::thread::sleep(Duration::from_millis(5)) } oldu(if std::io::Read::read(&mut r, &mut [0]).is_ok() { "bitti" } else { "kesildi" }, vec![]) }); i.et(); i });
+            assert_eq!(s.ileti, if temizlik { "bitti" } else { "kesildi" });
+        }
+    }
     #[test] fn bos_ad_hep_biter() { assert_eq!(bos_ad("a.txt", false, |_| true), "a.txt"); assert!(!var(r"Q:\yok\a") && !var(&format!(r"{}\a<b>|", alan("bosad")))); assert_eq!(bos_ad("a.txt", false, |a| a != "a (3).txt"), "a (3).txt") }
     #[test] fn yollar() {
         assert_eq!(uzun(r"C:\a").to_str(), Some(r"\\?\C:\a")); assert_eq!(uzun(r"\\pc\pay\x").to_str(), Some(r"\\?\UNC\pc\pay\x")); assert_eq!(uzun("C:").to_str(), Some(r"\\?\C:\")); assert_eq!(uzun("C:/a/b").to_str(), Some(r"\\?\C:\a\b"));
         assert_eq!([r"C:\a\b", r"C:\a", r"C:\", r"\\pc\pay\x", r"\\pc\pay"].map(ust_klasor), [r"C:\a", r"C:\", "", r"\\pc\pay", ""]);
         assert_eq!([r"C:\a\b.txt", r"D:\", "ftp://s/a/ç"].map(son_ad), ["b.txt", "D", "ç"]);
         assert_eq!(kopya_adi("a.b.txt", false, |a| a == "a.b - Kopya.txt"), "a.b - Kopya (2).txt"); assert_eq!(kopya_adi("k.1", true, |_| false), "k.1 - Kopya"); assert_eq!(bos_ad(".git", false, |a| a == ".git"), ".git (2)");
-        assert!(["", " ", "a:b", "CON", "nul.txt", "com1", "a.", "a "].iter().all(|a| ad_kusuru(a).is_some())); assert!(["a", ".gitignore", "com0", "conx", "çğş #1.txt"].iter().all(|a| ad_kusuru(a).is_none()));
+        assert!(["", " ", "a:b", "CON", "nul.txt", "com1", "lpt².txt", "conin$", "a.", "a "].iter().all(|a| ad_kusuru(a).is_some())); assert!(["a", ".gitignore", "com0", "com", "com12", "conx", "çğş #1.txt"].iter().all(|a| ad_kusuru(a).is_none()));
         assert_eq!(["a:b?.txt", "con", "son.. ", "iyi"].map(ad_temizle), ["a_b_.txt", "_con", "son___", "iyi"]);
     }
     #[test] fn metinler() {
+        assert_eq!([1.0, 61.0, 3590.0, 7199.0, 7300.0].map(sure_yaz), ["5 sn kaldı", "1 dk kaldı", "1 sa 0 dk kaldı", "2 sa 0 dk kaldı", "2 sa 2 dk kaldı"]);
         assert_eq!([0, 1023, 1536, 1 << 20, 150 << 20, 5 << 40].map(boyut_yaz), ["0 bayt", "1023 bayt", "1,5 KB", "1,0 MB", "150 MB", "5,0 TB"]);
         assert_eq!(ozetle("kopyalandı", 3, 3, false, vec![], vec![]).ileti, "3 öğe kopyalandı");
         assert_eq!(ozetle("taşındı", 3, 5, false, vec!["a: x".into(), "b: y".into()], vec![]).ileti, "5 öğeden 3'ü taşındı. a: x (ve 1 hata daha)");
