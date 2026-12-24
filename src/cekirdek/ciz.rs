@@ -8,10 +8,10 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 /// Yazı stili. Kurucular zincirlenir: `yz(13.0).kalin(600).renk(r).orta()`.
 #[derive(Clone, Copy, Debug)]
-pub struct Yz { pub boyut: f32, pub kalinlik: u16, pub aile: Aile, pub renk: Renk, pub yatay: Hiza, pub dikey: Hiza, pub sarma: bool, pub satir: f32, pub aralik: f32, pub esit: bool, pub italik: bool }
+pub struct Yz { pub boyut: f32, pub kalinlik: u16, pub aile: Aile, pub renk: Renk, pub yatay: Hiza, pub dikey: Hiza, pub sarma: bool, pub satir: f32, pub esit: bool, pub italik: bool }
 
 /// Gövde yazısı; dikey ortalı, sola dayalı, sığmazsa "…" ile kesilir.
-pub const fn yz(boyut: f32) -> Yz { Yz { boyut, kalinlik: 400, aile: Aile::Govde, renk: Renk::BEYAZ, yatay: Hiza::Bas, dikey: Hiza::Orta, sarma: false, satir: 0.0, aralik: 0.0, esit: false, italik: false } }
+pub const fn yz(boyut: f32) -> Yz { Yz { boyut, kalinlik: 400, aile: Aile::Govde, renk: Renk::BEYAZ, yatay: Hiza::Bas, dikey: Hiza::Orta, sarma: false, satir: 0.0, esit: false, italik: false } }
 
 impl Yz {
     pub const fn kalin(self, k: u16) -> Yz { Yz { kalinlik: k, ..self } }
@@ -24,8 +24,6 @@ impl Yz {
     pub const fn altta(self) -> Yz { Yz { dikey: Hiza::Son, ..self } }
     /// Çok satırlı; satır yüksekliği DIP (0: yazı tipinin doğal yüksekliği).
     pub const fn sar(self, satir: f32) -> Yz { Yz { sarma: true, satir, ..self } }
-    /// Harf aralığı (DIP).
-    pub const fn aralik(self, a: f32) -> Yz { Yz { aralik: a, ..self } }
     /// Eşit genişlikte rakamlar (saat, tablo).
     pub const fn esit(self) -> Yz { Yz { esit: true, ..self } }
 }
@@ -98,24 +96,31 @@ pub(super) enum Komut {
 
 struct YaziKayit { l: IDWriteTextLayout, w: f32, h: f32, kare: u64 }
 #[derive(Default)]
-struct Onbellek { kare: u64, yazi: HashMap<u64, YaziKayit>, uc_nokta: HashMap<u64, IDWriteInlineObject>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, kucuk_kare: u64, kucuk_adet: u32 }
+struct Onbellek { kare: u64, yazi: HashMap<u64, YaziKayit>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, /** bu karede küçültmeye giden süre */ kucuk_sure: std::time::Duration, /** küçültülemeden kabaca çizilen resim var: sıradaki karede tamamlansın */ eksik: bool }
 thread_local! { static ONBELLEK: RefCell<Onbellek> = Default::default(); }
 
+/// Bir karede resim küçültmeye ayrılan süre.
+const KUCULT_BUTCE: std::time::Duration = std::time::Duration::from_millis(5);
+/// Son karede nitelikli küçültülemeyen resim kaldı mı (pencere bir kare daha çizer; simge pürüzlü kalmasın).
+pub(super) fn eksik_kaldi() -> bool { ONBELLEK.with(|o| std::mem::take(&mut o.borrow_mut().eksik)) }
+#[cfg(test)] pub(super) fn kucultulen(k: &[u64]) -> usize { ONBELLEK.with(|o| { let o = o.borrow(); k.iter().filter(|k| o.kucuk.keys().any(|x| x.0 == **k)).count() }) }
 /// Her kare başında: uzun süredir kullanılmayan yazı düzenlerini ve küçültülmüş resimleri bırak.
 pub(super) fn onbellek_kare() {
     ONBELLEK.with(|o| {
         let mut o = o.borrow_mut();
         o.kare += 1;
+        o.kucuk_sure = Default::default();
         let k = o.kare;
         if k % 120 == 0 { o.yazi.retain(|_, v| k - v.kare < 600); o.kucuk.retain(|_, v| k - v.1 < 600); }
         if o.yazi.len() > 6000 { o.yazi.retain(|_, v| k - v.kare < 4); }
+        if o.kucuk.len() > 100 && o.kucuk.values().filter_map(|v| v.0.as_ref()).map(|r| r.veri.len()).sum::<usize>() > 32 << 20 { o.kucuk.retain(|_, v| k - v.1 < 4) }
     })
 }
 
 fn yazi_duzeni(m: &str, s: &Yz, w: f32, h: f32) -> Option<(IDWriteTextLayout, f32, f32)> {
     let mut d = DefaultHasher::new();
     (m, s.kalinlik, s.aile, s.yatay, s.dikey, s.sarma, s.esit, s.italik).hash(&mut d);
-    [s.boyut, s.satir, s.aralik, w, h].map(f32::to_bits).hash(&mut d);
+    [s.boyut, s.satir, w, h].map(f32::to_bits).hash(&mut d);
     let anahtar = d.finish();
     ONBELLEK.with(|o| {
         let mut o = o.borrow_mut();
@@ -131,13 +136,12 @@ fn yazi_duzeni(m: &str, s: &Yz, w: f32, h: f32) -> Option<(IDWriteTextLayout, f3
             let _ = l.SetWordWrapping(if s.sarma { DWRITE_WORD_WRAPPING_EMERGENCY_BREAK } else { DWRITE_WORD_WRAPPING_NO_WRAP });
             if s.satir > 0.0 { let _ = l.SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, s.satir, s.satir * 0.78); }
             let uz = DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 };
-            if s.aralik != 0.0 { if let Ok(l1) = l.cast::<IDWriteTextLayout1>() { let _ = l1.SetCharacterSpacing(0.0, s.aralik, 0.0, uz); } }
             if s.esit { if let Ok(t) = f.dw.CreateTypography() { let _ = t.AddFontFeature(DWRITE_FONT_FEATURE { nameTag: DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, parameter: 1 }); let _ = l.SetTypography(&t, uz); } }
-            let ua = (s.aile as u64) << 48 | (s.kalinlik as u64) << 32 | s.boyut.to_bits() as u64;
-            let isaret = match o.uc_nokta.get(&ua) { Some(i) => Some(i.clone()), None => { let i = f.dw.CreateEllipsisTrimmingSign(&b).ok(); if let Some(i) = &i { o.uc_nokta.insert(ua, i.clone()); } i } };
-            if let Some(i) = isaret { let _ = l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &i); }
             let mut mt = DWRITE_TEXT_METRICS::default();
             let _ = l.GetMetrics(&mut mt);
+            // "…" yalnız sığmayan yazıya ve her düzene kendi işareti: düzen çiziciye geçer, Microsoft yazı nesnelerinin iki iş parçacığından
+            // birden kullanılabileceğini söylemiyor ("may not be thread-safe"); paylaşılan işareti arayüz ölçerken çizici çiziyor olurdu
+            if mt.widthIncludingTrailingWhitespace > w || mt.height > h { if let Ok(i) = f.dw.CreateEllipsisTrimmingSign(&l) { let _ = l.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &i); let _ = l.GetMetrics(&mut mt); } }
             let k = YaziKayit { l: l.clone(), w: mt.widthIncludingTrailingWhitespace, h: mt.height, kare };
             let c = (l, k.w, k.h);
             o.yazi.insert(anahtar, k);
@@ -249,12 +253,11 @@ impl Kayit {
             let mut o = o.borrow_mut();
             let kare = o.kare;
             if let Some(x) = o.kucuk.get_mut(&(r.kimlik, w, h)) { x.1 = kare; return x.0.clone() }
-            // canlanan boyutlar her karede yeni kopya üretmesin
-            let yeni = o.kucuk_kare == kare && o.kucuk_adet >= 24;
-            if o.kucuk_kare != kare { (o.kucuk_kare, o.kucuk_adet) = (kare, 0) }
-            if yeni { return None }
-            o.kucuk_adet += 1;
+            // küçültme arayüzde yapılır (simge başına 0,6 ms, zayıf işlemcide birkaç katı): yüzlerce simge birden gelince kareler arasında bölünür
+            if o.kucuk_sure > KUCULT_BUTCE { o.eksik = true; return None }
+            let bas = std::time::Instant::now();
             let y = super::resim::kucult(r, w, h).ok();
+            o.kucuk_sure += bas.elapsed();
             o.kucuk.insert((r.kimlik, w, h), (y.clone(), kare));
             y
         });
@@ -362,7 +365,7 @@ impl<'a> Ciz<'a> {
     pub fn bolge_ayrinti(&mut self, id: u64, k: Kutu, imlec: Imlec, odaklanir: bool, ad: &str, rol: Rol) -> Etki {
         let g = self.disari(k).kesisim(self.kirpma.last().unwrap_or(&self.alan));
         let d = self.donusum;
-        self.gi.kaydet(Bolge { kimlik: id, kutu: g, imlec, odaklanir, ad: ad.to_string(), rol }, |x, y| ((x - d.m31) / d.m11, (y - d.m32) / d.m22))
+        self.gi.kaydet(Bolge { kimlik: id, kutu: g, imlec, odaklanir, ad: ad.to_string(), rol, durum: None }, |x, y| ((x - d.m31) / d.m11, (y - d.m32) / d.m22))
     }
     /// Fare konumu (yerel koordinat); pencere dışındaysa yok.
     pub fn fare(&self) -> Option<Vector2> { let d = &self.donusum; self.gi.fare.map(|(x, y)| n((x - d.m31) / d.m11, (y - d.m32) / d.m22)) }
@@ -392,4 +395,20 @@ impl<'a> Ciz<'a> {
 /// a sonra b.
 pub(super) fn carp(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 { m11: a.m11 * b.m11 + a.m12 * b.m21, m12: a.m11 * b.m12 + a.m12 * b.m22, m21: a.m21 * b.m11 + a.m22 * b.m21, m22: a.m21 * b.m12 + a.m22 * b.m22, m31: a.m31 * b.m11 + a.m32 * b.m21 + b.m31, m32: a.m31 * b.m12 + a.m32 * b.m22 + b.m32 }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    #[test] fn sigmayan_yazi_kesilir() {
+        let (m, s) = ("Çok uzun bir dosya adı, sığmayacak kadar.txt", yz(13.0));
+        let tam = olc(m, s).0;
+        let (_, w, _) = yazi_duzeni(m, &s, 80.0, 20.0).unwrap();
+        assert!(w <= 80.0 && w > 40.0 && tam > 200.0, "kesilmiş genişlik {w}, tamı {tam}");
+        let (_, w, _) = yazi_duzeni("Kısa", &s, 80.0, 20.0).unwrap();
+        assert_eq!(w.ceil(), olc("Kısa", s).0, "sığan yazı değişmez");
+        // sarılan yazı kutunun boyunu aşarsa son satırda kesilir
+        let (_, _, h) = yazi_duzeni(&m.repeat(6), &Yz { dikey: Hiza::Bas, ..s.sar(16.0) }, 120.0, 40.0).unwrap();
+        assert!(h <= 48.0, "{h}");
+    }
 }

@@ -57,7 +57,7 @@ static BASLANGIC: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 fn gecen() -> f64 { BASLANGIC.get_or_init(Instant::now).elapsed().as_secs_f64() }
 /// Süreç başından beri saniye (sınamada sanal olarak ileri alınabilir).
 pub fn zaman() -> f64 { gecen() + SANAL_MS.get() / 1000.0 }
-pub fn zaman_ileri(ms: f64) { SANAL_MS.set(SANAL_MS.get() + ms) }
+#[cfg(test)] pub fn zaman_ileri(ms: f64) { SANAL_MS.set(SANAL_MS.get() + ms) }
 
 /// Ekran açık mı (bu oturumunki, uzak masaüstünde de)? Kapalıyken hiçbir şey çizilmez.
 pub fn ekran_acik() -> bool { EKRAN_ACIK.load(Relaxed) }
@@ -73,8 +73,6 @@ pub fn ui(f: impl FnOnce() + Send + 'static) {
     uyandir();
 }
 fn ana() -> HWND { HWND(UI_PENCERE.load(Acquire) as _) }
-/// Yayın iletilerini alan gizli üst düzey penceremiz (kayıt isteyen Windows işlevleri için).
-pub fn ana_pencere() -> HWND { ana() }
 pub(super) fn uyandir() {
     if UI_PENCERE.load(Acquire) != 0 && !UI_BEKLEYEN.swap(true, AcqRel) && unsafe { PostMessageW(Some(ana()), WM_ISLE, WPARAM(0), LPARAM(0)) }.is_err() { UI_BEKLEYEN.store(false, Release) }
 }
@@ -133,28 +131,89 @@ pub fn kisayol(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS, f: impl FnMut() + 'stati
     bizde
 }
 /// Tuş bileşimi şu an bizde mi (ayarlar penceresi). None: bu süreç o tuşu hiç istemedi.
-pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> Option<bool> { KISAYOL.with(|k| k.borrow().values().find(|x| x.tus == tus && x.ek == ek).map(|x| x.bizde)) }
+pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> Option<bool> { if !ayar::deneme().is_empty() { return None } KISAYOL.with(|k| k.borrow().values().find(|x| x.tus == tus && x.ek == ek).map(|x| x.bizde)) }
 /// Kayıtları yeniler: aynı tuşu ikinci kez kaydetmek de "dolu" der, o yüzden önce bırakılır.
 pub fn kisayol_tazele() { if !super::sinamada() && ayar::deneme().is_empty() { KISAYOL.with(|k| for (no, x) in k.borrow_mut().iter_mut() { unsafe { if x.bizde { let _ = UnregisterHotKey(Some(ana()), *no); } x.bizde = RegisterHotKey(Some(ana()), *no, x.ek | MOD_NOREPEAT, x.tus.0 as u32).is_ok(); } }) } }
 
 // ---------- arka plan havuzu
-struct Havuz { isler: VecDeque<Is>, bosta: usize, toplam: usize }
-static HAVUZ: Mutex<Havuz> = Mutex::new(Havuz { isler: VecDeque::new(), bosta: 0, toplam: 0 });
+/// `basladi`: şimdiye kadar başlayan iş sayısı; `bakici`: havuzun takılıp takılmadığına bakan var mı.
+struct Havuz { isler: VecDeque<Is>, bosta: usize, toplam: usize, basladi: u64, bakici: bool }
+static HAVUZ: Mutex<Havuz> = Mutex::new(Havuz { isler: VecDeque::new(), bosta: 0, toplam: 0, basladi: 0, bakici: false });
 static HAVUZ_ZIL: Condvar = Condvar::new();
 /// Takılan bir ağ yolu diğer işleri bekletmesin diye havuz büyür; işsiz kalan iş parçacığı 15 sn sonra kapanır.
 const HAVUZ_EN_COK: usize = 32;
+/// Bu sayıya kadar iş gelir gelmez açılır. Üstüne yalnız öndekiler takılmışsa çıkılır: art arda gelen yüzlerce kısa iş (simge, tür adı) 32 iş parçacığı açtırmasın.
+const HAVUZ_TABAN: usize = 8;
 
 /// Arka planda çalıştır (COM: çok iş parçacıklı). Çökmesi programı düşürmez.
 pub fn is(f: impl FnOnce() + Send + 'static) {
     let mut h = kilit(&HAVUZ);
     h.isler.push_back(Box::new(f));
-    if h.bosta < h.isler.len() && h.toplam < HAVUZ_EN_COK {
-        h.toplam += 1;
-        drop(h);
-        if std::thread::Builder::new().name("isci".into()).stack_size(1 << 20).spawn(isci).is_err() { kilit(&HAVUZ).toplam -= 1 }
+    if h.bosta < h.isler.len() {
+        if h.toplam < HAVUZ_TABAN {
+            h.toplam += 1;
+            drop(h);
+            // iş parçacığı açılamazsa (kapanış bırakılır) sayı geri alınır
+            struct Sayi;
+            impl Drop for Sayi { fn drop(&mut self) { kilit(&HAVUZ).toplam -= 1 } }
+            let s = Sayi;
+            ac("isci", 1 << 20, false, move || { std::mem::forget(s); isci() });
+        } else { bakici(h) }
     }
     HAVUZ_ZIL.notify_one();
 }
+/// Bekleyen iş varken 60 ms boyunca hiçbir iş başlamıyorsa havuz takılmıştır: bakan iş parçacığı kendisi işçi olur, gerekiyorsa yerine yenisini bırakır.
+fn bakici(mut h: std::sync::MutexGuard<Havuz>) {
+    if h.bakici || h.toplam >= HAVUZ_EN_COK { return }
+    h.bakici = true;
+    drop(h);
+    struct Bak;
+    impl Drop for Bak { fn drop(&mut self) { kilit(&HAVUZ).bakici = false } }
+    let bak = Bak;
+    ac("isci", 1 << 20, false, move || {
+        std::mem::forget(bak);
+        loop {
+            let n = kilit(&HAVUZ).basladi;
+            std::thread::sleep(Duration::from_millis(60));
+            let mut h = kilit(&HAVUZ);
+            if !h.isler.is_empty() && h.basladi != n { continue }
+            h.bakici = false;
+            if h.isler.is_empty() { return }
+            h.toplam += 1;
+            if h.isler.len() > 1 { bakici(h) }
+            break
+        }
+        isci()
+    });
+}
+
+// ---------- iş parçacığı açma
+// İş parçacığı açmak çekirdeğe, csrss'e ve virüs korumasına gider: yüklü bilgisayarda 100 ms'yi geçtiği ölçüldü. Arayüz bunu beklemesin diye
+// açma işi tek bir yönetici iş parçacığına verilir; o da yalnız istek varken uyanır.
+type Acilacak = (String, usize, bool, Is);
+static ACILACAK: Mutex<(bool, VecDeque<Acilacak>)> = Mutex::new((false, VecDeque::new()));
+static ACILACAK_ZIL: Condvar = Condvar::new();
+fn ac_simdi((ad, yigin, arka, f): Acilacak) -> bool {
+    let b = std::thread::Builder::new().name(ad);
+    if yigin > 0 { b.stack_size(yigin) } else { b }.spawn(move || { if arka { arka_oncelik() } f() }).is_ok()
+}
+/// Adlı iş parçacığını çağıranı bekletmeden açar. `yigin`: 0 ise olağan boyut.
+pub(super) fn ac(ad: &str, yigin: usize, arka: bool, f: impl FnOnce() + Send + 'static) {
+    let mut k = kilit(&ACILACAK);
+    k.1.push_back((ad.into(), yigin, arka, Box::new(f)));
+    if k.0 { return ACILACAK_ZIL.notify_one() }
+    k.0 = true;
+    drop(k);
+    // yöneticinin kendisi: süreçte bir kez (`baslat`ta, daha pencere yokken)
+    let yonetici = || loop {
+        let i = { let mut k = kilit(&ACILACAK); loop { if let Some(i) = k.1.pop_front() { break i } k = ACILACAK_ZIL.wait(k).unwrap_or_else(|z| z.into_inner()) } };
+        ac_simdi(i);
+    };
+    if std::thread::Builder::new().name("yonetici".into()).stack_size(1 << 17).spawn(yonetici).is_err() { let l = { let mut k = kilit(&ACILACAK); k.0 = false; std::mem::take(&mut k.1) }; for i in l { ac_simdi(i); } }
+}
+/// Uzun ömürlü, adlı bir hizmet iş parçacığı başlatır; iş parçacığı çağıranın (arayüzün) iş parçacığında AÇILMAZ, çağrı hemen döner.
+/// `arka_oncelik` kendiliğinden uygulanır. Kısa işler için `is`.
+pub fn parcacik(ad: &str, f: impl FnOnce() + Send + 'static) { ac(ad, 0, true, f) }
 /// Arka plan iş parçacığı başında çağırır. Kabuk süreci ve simge yardımcısı normalin üstünde çalışır (kabuk::calistir):
 /// arka plan işleri öteki programların önünde ama arayüzün ve çizicinin bir basamak altında kalsın.
 pub fn arka_oncelik() { unsafe { if GetPriorityClass(GetCurrentProcess()) == ABOVE_NORMAL_PRIORITY_CLASS.0 { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); } } }
@@ -164,6 +223,7 @@ fn isci() {
     let mut h = kilit(&HAVUZ);
     loop {
         if let Some(i) = h.isler.pop_front() {
+            h.basladi += 1;
             drop(h);
             let _ = catch_unwind(AssertUnwindSafe(i));
             h = kilit(&HAVUZ);
@@ -181,25 +241,37 @@ fn isci() {
 /// İş sonucunu arayüze taşır: `is_sonra(|| yavaş(), |sonuç| göster(sonuç))`.
 pub fn is_sonra<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static, g: impl FnOnce(T) + Send + 'static) { is(move || { let s = f(); ui(move || g(s)) }) }
 
-static KOKLER: Mutex<Option<HashMap<String, (usize, VecDeque<Is>)>>> = Mutex::new(None);
+/// Kök → (süren işlerin başlama anları, bekleyenler).
+type Kok = (Vec<Instant>, VecDeque<Is>);
+static KOKLER: Mutex<Option<HashMap<String, Kok>>> = Mutex::new(None);
 /// Dosya sistemi işi: aynı kökte (sürücü, ağ paylaşımı) en çok 4 iş birden. Kopmuş bir ağ sürücüsü bütün havuzu tutmasın.
+/// `KOK_TAKILDI`dan uzun süren iş takılmış sayılır, yerine bir yenisi başlar (en çok 8): paylaşım geri geldiyse sonraki istek eskileri beklemesin.
 pub fn is_yolda(yol: &std::path::Path, f: impl FnOnce() + Send + 'static) {
     let kok = yol.components().next().map(|k| k.as_os_str().to_string_lossy().to_uppercase()).unwrap_or_default();
     {
         let mut k = kilit(&KOKLER);
-        let g = k.get_or_insert_default().entry(kok.clone()).or_default();
-        if g.0 >= 4 { g.1.push_back(Box::new(f)); return }
-        g.0 += 1;
+        k.get_or_insert_default().entry(kok.clone()).or_default().1.push_back(Box::new(f));
     }
-    fn yurut(kok: String, f: Is) {
+    /// Yer varsa sıradaki işi başlatır.
+    fn yurut(kok: String) {
+        let (f, bas) = {
+            let mut k = kilit(&KOKLER);
+            let g = k.get_or_insert_default().entry(kok.clone()).or_default();
+            if g.0.len() >= 8 || g.0.iter().filter(|b| b.elapsed() < KOK_TAKILDI).count() >= 4 { return }
+            let Some(f) = g.1.pop_front() else { return };
+            let bas = Instant::now();
+            g.0.push(bas);
+            (f, bas)
+        };
         is(move || {
             let _ = catch_unwind(AssertUnwindSafe(f));
-            let s = { let mut k = kilit(&KOKLER); let g = k.get_or_insert_default().entry(kok.clone()).or_default(); let s = g.1.pop_front(); if s.is_none() { g.0 -= 1 } s };
-            if let Some(s) = s { yurut(kok, s) }
+            if let Some(g) = kilit(&KOKLER).get_or_insert_default().get_mut(&kok) { if let Some(i) = g.0.iter().position(|b| *b == bas) { g.0.swap_remove(i); } }
+            yurut(kok)
         })
     }
-    yurut(kok, Box::new(f))
+    yurut(kok)
 }
+const KOK_TAKILDI: Duration = if cfg!(test) { Duration::from_millis(400) } else { Duration::from_secs(20) };
 
 /// Tek iş parçacıklı COM dairesi (kabuk arayüzleri ister): işler sırayla, ileti döngüsüyle çalışır.
 #[derive(Clone)]
@@ -212,8 +284,7 @@ impl Sta {
         let zil = unsafe { CreateEventW(None, false, false, None) }.map_or(0, |h| h.0 as isize);
         let s = Sta(Arc::new(StaIc { isler: Default::default(), zil }));
         let i = Arc::downgrade(&s.0);
-        let _ = std::thread::Builder::new().name(ad.into()).spawn(move || unsafe {
-            arka_oncelik();
+        parcacik(ad, move || unsafe {
             let _ = windows::Win32::System::Ole::OleInitialize(None);
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             loop {
@@ -306,17 +377,18 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
         WM_ISLE => { UI_BEKLEYEN.store(false, Release); isle() }
         WM_KARE => { KARE_YOLDA.store(false, Release); pencere::canlananlari_isaretle(); isle_kapi(false) }
-        WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } uyandir() }
+        // Windows zamanlayıcıyı birkaç ms erken de verebilir: saate bakılsaydı iş bir daha hiç çalışmazdı (zamanlayıcı burada söndürülüyor)
+        WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } ZAMANLI.with(|z| if let Some(x) = z.borrow_mut().iter_mut().find(|x| x.no == w.0) { x.vakit = 0.0 }); uyandir() }
         WM_HOTKEY => if let Some(f) = KISAYOL.with(|k| k.borrow().get(&(w.0 as i32)).map(|x| x.f.clone())) { birazdan(move || if let Ok(mut f) = f.try_borrow_mut() { f() }) },
         WM_CLOSE => {} // "bütün pencereleri kapat" kuyruğumuzu yok etmesin
         WM_QUERYENDSESSION => return LRESULT(1),
         WM_ENDSESSION => if w.0 != 0 { sistem_yay(SistemOlay::Kapaniyor) },
         WM_DISPLAYCHANGE => yay(SistemOlay::Ekran),
-        WM_SETTINGCHANGE => yay(SistemOlay::Ayar),
+        WM_SETTINGCHANGE => { yay(SistemOlay::Ayar); is(|| if pencere::yazi_olcegi_oku().1 { ui(|| sistem_yay(SistemOlay::Ayar)) }) }
         WM_THEMECHANGED | WM_SYSCOLORCHANGE => yay(SistemOlay::Tema),
         WM_TIMECHANGE => yay(SistemOlay::Saat),
         WM_WTSSESSION_CHANGE => {
-            let geldi = match w.0 as u32 { WTS_SESSION_LOCK => { KILITLI.store(true, Relaxed); false } WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => { KOPUK.store(true, Relaxed); false } WTS_SESSION_UNLOCK => { KILITLI.store(false, Relaxed); true } WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => { KOPUK.store(false, Relaxed); true } _ => return LRESULT(0) };
+            let geldi = match w.0 as u32 { WTS_SESSION_LOCK => { KILITLI.store(true, Relaxed); false } WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => { KOPUK.store(true, Relaxed); false } WTS_SESSION_UNLOCK => { KILITLI.store(false, Relaxed); KOPUK.store(false, Relaxed); true } WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => { KOPUK.store(false, Relaxed); true } _ => return LRESULT(0) };
             yay(SistemOlay::Gorunurluk);
             if geldi { donus() }
         }
@@ -345,6 +417,15 @@ fn ayar_iletisi() -> u32 { unsafe { RegisterWindowMessageW(w!("WinBarDesktop.Aya
 /// Ayar dosyası yazıldı: açık öbür süreçlerimiz yeniden okusun.
 pub fn ayar_duyur() { if !super::sinamada() { unsafe { let _ = PostMessageW(Some(HWND_BROADCAST), ayar_iletisi(), WPARAM(std::process::id() as usize), LPARAM(0)); } } }
 
+/// Bir penceremize tıklandı ya da tuşa basıldı: oturum açık, ekran açık demektir. Kilit açılma / bağlanma bildirimi kaçmışsa bütün pencereler donuk kalırdı.
+pub(super) fn kullanici_burada() {
+    if ekran_acik() && !oturum_kilitli() { return }
+    KILITLI.store(false, Relaxed); KOPUK.store(false, Relaxed);
+    { let _k = kilit(&KARE_ISTEK); EKRAN_ACIK.store(true, Relaxed); }
+    KARE_ZIL.notify_one();
+    birazdan(|| sistem_yay(SistemOlay::Gorunurluk));
+    donus()
+}
 /// Uykudan, kilitten ya da başka kullanıcıdan dönüldü: çizim aygıtı sessizce ölmüş olabilir (kurmak 5-9 ms), kısayollar düşmüş olabilir.
 fn donus() { birazdan(|| { pencere::aygit_yenile(); kisayol_tazele(); sistem_yay(SistemOlay::Uyandi) }) }
 /// Bekleyen işleri çalıştırır, kirlenen pencereleri çizer. İç içe girmez.
@@ -358,6 +439,10 @@ unsafe fn dagit(m: &MSG) { unsafe {
 } }
 fn isle_kapi(kapi: bool) {
     if ISLENIYOR.replace(true) { return }
+    // buradaki bir çökme bayrağı açık bırakırsa arayüz bir daha hiçbir iş işlemezdi
+    struct Bitti;
+    impl Drop for Bitti { fn drop(&mut self) { ISLENIYOR.set(false) } }
+    let bitti = Bitti;
     let mut kaldi = false;
     {
         let _m = mesgul();
@@ -371,7 +456,7 @@ fn isle_kapi(kapi: bool) {
         }
         pencere::kirlileri_ciz(kapi);
     }
-    ISLENIYOR.set(false);
+    drop(bitti);
     // kipli işler (sürükle-bırak…) burada: kendi döngüleri isle()'yi yeniden çağırabilir
     while let Some(f) = KIPLI.with(|k| k.borrow_mut().pop_front()) { korumali("kipli iş", f); }
     if kaldi || pencere::olay_var() || !kilit(&UI_KUYRUK).is_empty() || YEREL.with(|k| !k.borrow().is_empty()) { uyandir() }
@@ -412,8 +497,9 @@ pub fn baslat() {
         }
     }
     if !sinama {
-        let _ = std::thread::Builder::new().name("kare".into()).stack_size(1 << 18).spawn(kare_dongusu);
-        let _ = std::thread::Builder::new().name("gozcu".into()).stack_size(1 << 18).spawn(gozcu);
+        ac("kare", 1 << 18, false, kare_dongusu);
+        ac("gozcu", 1 << 18, false, gozcu);
+        sonra(2000, || is(super::aygit::yazi_isit)); // ilk kare ekrana çıktıktan sonra
     }
     uyandir();
 }
@@ -483,10 +569,76 @@ mod sinama {
         let (a, c, n) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
         for _ in 0..20 { let (a, c, n) = (a.clone(), c.clone(), n.clone()); is_yolda(std::path::Path::new(r"\\yok\pay\x"), move || { let k = a.fetch_add(1, SeqCst) + 1; c.fetch_max(k, SeqCst); std::thread::sleep(Duration::from_millis(5)); a.fetch_sub(1, SeqCst); n.fetch_add(1, SeqCst); }) }
         assert!(bekle(3000, || n.load(SeqCst) == 20)); assert!(c.load(SeqCst) <= 4, "{}", c.load(SeqCst));
+        // dört işi takılan kökte (kopuk paylaşım) sonraki iş süresiz beklemez; takılan başka kökü etkilemez
+        let (dur, n2) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        for _ in 0..4 { let d = dur.clone(); is_yolda(std::path::Path::new(r"\\olu\pay\x"), move || while !d.load(SeqCst) { std::thread::sleep(Duration::from_millis(5)) }) }
+        std::thread::sleep(Duration::from_millis(500));
+        { let n = n2.clone(); is_yolda(std::path::Path::new(r"\\olu\pay\y"), move || { n.fetch_add(1, SeqCst); }); }
+        assert!(bekle(10_000, || n2.load(SeqCst) == 1), "takılan dört iş kökü süresiz kapattı");
+        dur.store(true, SeqCst);
         // sıralı tek iş parçacığı, biri çökse de sürer
         let (t, l) = (Sta::yeni("sinama"), Arc::new(Mutex::new(Vec::new())));
         for i in 0..5 { let l = l.clone(); t.calistir(move || { if i == 2 { panic!("bilerek") } kilit(&l).push(i) }) }
         assert!(bekle(3000, || kilit(&l).len() == 4)); assert_eq!(*kilit(&l), [0, 1, 3, 4]);
+    }
+    /// Arayüzün çağırdığı hiçbir giriş noktası iş parçacığını kendi üstünde açmaz; çöken iş havuzu küçültmez.
+    #[test] fn parcacik_ve_havuz() {
+        sinama_baslat();
+        let ben = std::thread::current().id();
+        let (g, a) = std::sync::mpsc::channel();
+        let g2 = g.clone();
+        parcacik("sinama-hizmet", move || { let _ = g2.send(std::thread::current().name().map(String::from)); });
+        assert_eq!(a.recv_timeout(Duration::from_secs(20)).unwrap().as_deref(), Some("sinama-hizmet"));
+        // açan iş parçacığı yöneticidir: `ac` çağıranın üstünde hiçbir şey açmaz
+        let (g3, a3) = std::sync::mpsc::channel();
+        ac("sinama-kim", 0, false, move || { let _ = g3.send(()); });
+        a3.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert!(kilit(&ACILACAK).0, "yönetici yok");
+        // 200 işin yarısı çöker: kalanların hepsi biter, havuz sınırını aşmaz, sonraki iş de çalışır
+        let n = Arc::new(AtomicU64::new(0));
+        for i in 0..200 { let n = n.clone(); is(move || { if i % 2 == 0 { panic!("bilerek") } n.fetch_add(1, SeqCst); }) }
+        assert!(bekle(20_000, || n.load(SeqCst) == 100), "{}", n.load(SeqCst));
+        assert!(kilit(&HAVUZ).toplam <= HAVUZ_EN_COK);
+        let n2 = n.clone(); is_sonra(move || std::thread::current().id(), move |k| { assert_ne!(k, ben); n2.fetch_add(1, SeqCst); });
+        assert!(bekle(20_000, || n.load(SeqCst) == 101));
+    }
+    /// Kısa iş yağmuru havuzu şişirmez; gerçekten takılan işler (birbirini bekleyen 20 iş) havuzu büyütür, kimse sonsuza dek beklemez.
+    #[test] fn havuz_buyumesi() {
+        sinama_baslat();
+        let (n, en) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+        for _ in 0..300 { let (n, en) = (n.clone(), en.clone()); is(move || { std::thread::sleep(Duration::from_millis(1)); en.fetch_max(kilit(&HAVUZ).toplam as u64, SeqCst); n.fetch_add(1, SeqCst); }) }
+        assert!(bekle(20_000, || n.load(SeqCst) == 300));
+        assert!(en.load(SeqCst) < 16, "300 kısa iş için {} iş parçacığı açıldı", en.load(SeqCst));
+        let b = Arc::new(AtomicU64::new(0));
+        for _ in 0..20 { let b = b.clone(); is(move || { b.fetch_add(1, SeqCst); while b.load(SeqCst) < 20 { std::thread::sleep(Duration::from_millis(2)) } b.fetch_add(100, SeqCst); }) }
+        assert!(bekle(30_000, || b.load(SeqCst) == 2020), "takılan havuz büyümedi: {}", b.load(SeqCst));
+    }
+    /// Windows zamanlayıcıyı erken verirse iş kaybolmaz.
+    #[test] fn erken_zamanlayici() {
+        sinama_baslat();
+        let c = Rc::new(Cell::new(false));
+        let c2 = c.clone();
+        let no = sonra(60_000, move || c2.set(true));
+        pompala(0); assert!(!c.get());
+        unsafe { SendMessageW(ana(), WM_TIMER, Some(WPARAM(no)), Some(LPARAM(0))); }
+        pompala(0); assert!(c.get(), "zamanlayıcı iletisi geldi ama iş çalışmadı");
+    }
+    /// Kilit açılma bildirimi kaçsa da gerçek girdi pencereleri uyandırır.
+    #[test] fn kacan_kilit_bildirimi() {
+        sinama_baslat();
+        let ilet = |k: u32| unsafe { SendMessageW(ana(), WM_WTSSESSION_CHANGE, Some(WPARAM(k as usize)), Some(LPARAM(0))); };
+        ilet(WTS_REMOTE_DISCONNECT); ilet(WTS_SESSION_LOCK); assert!(oturum_kilitli());
+        kullanici_burada(); assert!(!oturum_kilitli() && ekran_acik(), "pencereler sonsuza dek donuk kalırdı");
+        ilet(WTS_REMOTE_DISCONNECT); ilet(WTS_SESSION_UNLOCK); assert!(!oturum_kilitli());
+        pompala(5);
+    }
+    #[test] fn yazi_isinir() {
+        sinama_baslat();
+        let b = Arc::new(AtomicBool::new(false));
+        let b2 = b.clone();
+        is(move || { crate::cekirdek::aygit::yazi_isit(); b2.store(true, SeqCst) });
+        assert!(bekle(30_000, || b.load(SeqCst)), "arka planda yazı ölçülemedi");
+        assert!(crate::cekirdek::olc("日本語 😀", crate::cekirdek::yz(13.0)).0 > 20.0);
     }
     #[test] fn zamanli() {
         sinama_baslat();

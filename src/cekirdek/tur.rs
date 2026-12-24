@@ -27,11 +27,6 @@ impl Kutu {
         let (x, y) = (self.x.max(o.x), self.y.max(o.y));
         kutu(x, y, (self.sag_x().min(o.sag_x()) - x).max(0.0), (self.alt_y().min(o.alt_y()) - y).max(0.0))
     }
-    pub fn birlesim(&self, o: &Kutu) -> Kutu {
-        if self.bos() { return *o } if o.bos() { return *self }
-        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
-        kutu(x, y, self.sag_x().max(o.sag_x()) - x, self.alt_y().max(o.alt_y()) - y)
-    }
     // --- keserek yerleşim: kesilen parça döner, kutu küçülür
     pub fn ust(&mut self, h: f32) -> Kutu { let h = h.min(self.h); let k = kutu(self.x, self.y, self.w, h); self.y += h; self.h -= h; k }
     pub fn alt(&mut self, h: f32) -> Kutu { let h = h.min(self.h); self.h -= h; kutu(self.x, self.y + self.h, self.w, h) }

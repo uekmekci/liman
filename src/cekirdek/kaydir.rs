@@ -2,7 +2,14 @@
 use super::{ciz::Ciz, girdi::*, tema, tur::*};
 
 #[derive(Clone, Copy, Default)]
-pub struct Kaydirma { pub konum: f32, hedef: f32, en_cok: f32, gorunen: f32, tutma: f32, yatay: bool, son: u64 }
+pub struct Kaydirma { pub konum: f32, hedef: f32, en_cok: f32, gorunen: f32, tutma: f32, yatay: bool, son: u64, /** alan daha hiç çizilmeden istenen aralık: yüksekliği bilinince uygulanır */ getir: Option<(f32, f32)> }
+impl Kaydirma {
+    fn getir(&mut self, bas: f32, boy: f32) {
+        if self.gorunen <= 0.0 { return self.getir = Some((bas, boy)) }
+        if bas < self.hedef || boy > self.gorunen { self.hedef = bas } else if bas + boy > self.hedef + self.gorunen { self.hedef = bas + boy - self.gorunen }
+        self.hedef = self.hedef.max(0.0);
+    }
+}
 
 impl Girdi {
     /// Teker olayı: imlecin altındaki en içteki alana gider. Alan sonundaysa bile yutulur (dıştaki sıçramasın).
@@ -18,11 +25,7 @@ impl Girdi {
         false
     }
     /// İçerikteki [bas, bas+boy) aralığını görünür yap.
-    pub fn kaydir_getir(&mut self, id: u64, bas: f32, boy: f32) {
-        let k = self.kaydirmalar.entry(id).or_default();
-        if bas < k.hedef { k.hedef = bas } else if bas + boy > k.hedef + k.gorunen { k.hedef = bas + boy - k.gorunen }
-        k.hedef = k.hedef.max(0.0);
-    }
+    pub fn kaydir_getir(&mut self, id: u64, bas: f32, boy: f32) { self.kaydirmalar.entry(id).or_default().getir(bas, boy) }
     /// Canlandırmasız konum (klasör değişti: başa dön).
     pub fn kaydir_kur(&mut self, id: u64, konum: f32) { let k = self.kaydirmalar.entry(id).or_default(); (k.konum, k.hedef) = (konum, konum) }
     pub fn kaydirma(&self, id: u64) -> f32 { self.kaydirmalar.get(&id).map_or(0.0, |k| k.hedef) }
@@ -38,6 +41,7 @@ impl Ciz<'_> {
         let sakin = self.gi.sakin;
         let mut d = self.gi.kaydirmalar.get(&id).copied().unwrap_or_default();
         (d.gorunen, d.en_cok, d.yatay, d.son) = (gorunen, (icerik - gorunen).max(0.0), yatay, kare);
+        if let Some((bas, boy)) = d.getir.take() { d.getir(bas, boy); d.konum = d.hedef.min(d.en_cok) }
         d.hedef = d.hedef.clamp(0.0, d.en_cok);
         let fark = d.hedef - d.konum;
         if sakin || (fark * self.olcek).abs() < 0.3 { d.konum = d.hedef } else { d.konum += fark * (1.0 - (-self.dt * 18.0).exp()); self.surdur() }
@@ -79,7 +83,7 @@ impl Ciz<'_> {
 #[cfg(test)]
 mod sinama {
     use super::*;
-    use crate::cekirdek::{Gorunum, sahne::Sahne, sinama_baslat};
+    use crate::cekirdek::{Ayar, Gorunum, Pencere, Tur, sahne::Sahne, sinama_baslat};
     struct S(f32, bool);
     impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let k = c.alan; let mut o = 0.0; c.kaydir(9, k, 4000.0, |_, x| o = x); self.0 = o; self.1 = c.surer; } }
     #[test] fn kaydirma_durulur() {
@@ -90,5 +94,25 @@ mod sinama {
         for _ in 0..80 { s.zaman_ileri(8.0) }
         let (o, surer) = s.p.ile::<S, _>(|v, _| (v.0, v.1)).unwrap();
         assert!(!surer, "tekerden sonra çizim durmuyor"); assert!((o - 66.0).abs() < 0.7, "{o}");
+    }
+    struct L(f32, f32);
+    impl Gorunum for L { fn ciz(&mut self, c: &mut Ciz) { let (k, boy) = (c.alan, self.0); let mut o = 0.0; c.kaydir(9, k, boy, |_, x| o = x); self.1 = o; } }
+    /// Çubuğu sürükleme, içeriğin kısalması, daha çizilmemiş listede öğeyi görünür yapma.
+    #[test] fn cubuk_kisalma_getirme() {
+        sinama_baslat();
+        let s = Sahne::yeni(L(3000.0, 0.0), 200.0, 300.0);
+        let o = |s: &Sahne| { s.durul(); s.p.ile::<L, _>(|v, _| v.1).unwrap() };
+        s.surukle((195.0, 10.0), (195.0, 900.0)); assert_eq!(o(&s), 2700.0, "çubuk sonuna sürüklenir, dışarı taşınca da");
+        assert!(s.durulma().is_some_and(|x| x < 1.0));
+        s.p.ile::<L, _>(|v, _| v.0 = 500.0); assert_eq!(o(&s), 200.0, "içerik kısalınca son sayfa görünür");
+        s.p.ile::<L, _>(|v, _| v.0 = 100.0); assert_eq!(o(&s), 0.0);
+        s.tekerle(50.0, 50.0, -3.0); assert_eq!(o(&s), 0.0);
+        s.p.ile::<L, _>(|v, _| v.0 = 3000.0); s.durul(); s.surukle((195.0, 280.0), (195.0, 285.0)); assert!(o(&s) > 2000.0, "boş yola basınca çubuk oraya gelir");
+        // ilk kareden önce istenen satır (açılışta seçili dosya): görünür olmalı, hemen üstünde kalmamalı
+        let p = Pencere::ac(Ayar::yeni(Tur::Normal, "liste", 200.0, 300.0), L(3000.0, 0.0)).unwrap();
+        p.girdi(|g| g.kaydir_getir(9, 1000.0, 30.0));
+        let s = Sahne::al(p); let x = o(&s);
+        assert!(x <= 1000.0 && x + 300.0 >= 1030.0, "satır görünmüyor: {x}");
+        s.p.girdi(|g| g.kaydir_getir(9, 100.0, 900.0)); assert_eq!(o(&s), 100.0, "alandan uzun öğenin başı görünür");
     }
 }

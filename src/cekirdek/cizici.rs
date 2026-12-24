@@ -43,7 +43,7 @@ enum Gorev {
     Sifirla,
     Denetle,
     Dene(SyncSender<Result<()>>),
-    Oku(isize, SyncSender<Option<(u32, u32, Vec<u8>)>>),
+    #[cfg(test)] Oku(isize, SyncSender<Option<(u32, u32, Vec<u8>)>>),
     Resme { v: Vec<u8>, w: u32, h: u32, kok: (f32, f32), l: Vec<Komut>, yanit: SyncSender<Result<Vec<u8>>> },
 }
 
@@ -58,7 +58,7 @@ pub(super) static IZ: super::yigin::Iz = super::yigin::Iz::yeni();
 fn gonder(g: Gorev) {
     let k = KANAL.get_or_init(|| {
         let (g, a) = mpsc::channel();
-        std::thread::Builder::new().name("cizici".into()).spawn(move || calis(a)).expect("çizici iş parçacığı açılamadı");
+        dongu::ac("cizici", 0, false, move || calis(a)); // açılamazsa kareler yanıtsız kalır, `pencere::cizici_gozle` süreci kapatır
         g
     });
     let _ = k.send(g);
@@ -81,7 +81,7 @@ pub(super) fn dene() -> Result<()> {
 }
 pub(super) fn isit() { gonder(Gorev::Dene(mpsc::sync_channel(1).0)) }
 /// Sınama kâğıdının pikselleri (önçarpılmış BGRA).
-pub(super) fn oku(h: isize) -> Option<(u32, u32, Vec<u8>)> {
+#[cfg(test)] pub(super) fn oku(h: isize) -> Option<(u32, u32, Vec<u8>)> {
     let (g, a) = mpsc::sync_channel(1);
     gonder(Gorev::Oku(h, g));
     a.recv().ok()?
@@ -140,6 +140,9 @@ struct Yuzey {
     ham: Option<(usize, ID2D1Bitmap1)>,
 }
 
+/// Aygıttaki resimlerin toplamı bunu aşınca son karelerde çizilmeyenler bırakılır (bayt).
+const RESIM_SINIR: usize = 64 << 20;
+
 struct Cizici { ay: Option<Aygit>, yuzey: HashMap<isize, Yuzey> }
 
 /// Aygıta bağlı her şey; aygıt kaybolursa toptan yenilenir.
@@ -153,7 +156,8 @@ struct Aygit {
     firca: ID2D1SolidColorBrush,
     dc: IDCompositionDevice,
     duraklar: HashMap<Vec<u32>, ID2D1GradientStopCollection>,
-    resim: HashMap<u64, (ID2D1Bitmap1, u64)>,
+    /// Kimlik → aygıttaki resim, son çizildiği kare, bayt.
+    resim: HashMap<u64, (ID2D1Bitmap1, u64, usize)>,
     simge_yol: HashMap<usize, ID2D1PathGeometry1>,
     simge: HashMap<(usize, u32, u32), ID2D1GeometryRealization>,
     kare: u64,
@@ -202,7 +206,7 @@ fn yol(d2: &ID2D1Factory1, p: &[Parca]) -> Option<ID2D1PathGeometry1> {
 /// Görselin hareketi: kübik yavaşlama, v(1-t)³ açılımı; çıkışta tersine hızlanma.
 fn canlandir(ay: &Aygit, v: &IDCompositionVisual, h: &Hareket) -> Result<()> {
     unsafe {
-        let sn = h.ms as f64 / 1000.0;
+        let sn = h.ms.max(1) as f64 / 1000.0; // sıfıra bölünmesin
         let egri = |bas: f32, son: f32| -> Result<IDCompositionAnimation> {
             let a = ay.dc.CreateAnimation()?;
             let (f, s) = (bas - son, sn as f32);
@@ -267,14 +271,13 @@ impl Cizici {
             Gorev::Kare(_) => {}
             Gorev::Birak(h) => {
                 kilit(&BITEN).retain(|x| x.0 != h);
-                // bırakılan yüzeyin belleğini hemen geri ver
-                if self.yuzey.remove(&h).is_some() { if let Some(ay) = &self.ay { unsafe { let _ = ay.dc.Commit(); ay.d3c.ClearState(); ay.d3c.Flush(); } } }
+                if self.yuzey.remove(&h).is_some() { if let Some(ay) = &mut self.ay { ay.bellegi_ver() } }
             }
             Gorev::Hareket(h, x) => if let (Some(ay), Some(z)) = (&self.ay, self.yuzey.get(&h).and_then(|y| y.z.as_ref())) { let _ = canlandir(ay, &z.gorsel, &x); },
             Gorev::Sifirla => self.sifirla(),
             Gorev::Denetle => if self.ay.as_ref().is_some_and(|ay| !gecerli(ay)) { self.sifirla() },
             Gorev::Dene(y) => { let _ = y.send(self.aygit()); }
-            Gorev::Oku(h, y) => {
+            #[cfg(test)] Gorev::Oku(h, y) => {
                 let oku = || { let (ay, yz) = (self.ay.as_ref()?, self.yuzey.get(&h)?); let (w, hh) = (yz.w as u32, yz.h as u32); let mut v = vec![0u8; (w * hh * 4) as usize]; unsafe { geri_oku(&ay.g, yz.bit.as_ref()?, w, hh, &mut v, 0, w as usize * 4) }.ok()?; Some((w, hh, v)) };
                 let _ = y.send(oku());
             }
@@ -367,6 +370,7 @@ impl Aygit {
             // sınır aygıtın tamamı içindir: 1 olursa aynı anda oynayan iki pencereden (bar + panel) biri hep bekler
             let _ = dxgi.SetMaximumFrameLatency(16);
             let fab: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
+            aygit::birlestirici(&fab);
             let g: ID2D1DeviceContext1 = d2.CreateDevice(&dxgi)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?.cast()?;
             g.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); // saydam zeminde ClearType çizilemez
             let firca = g.CreateSolidColorBrush(&Renk::BEYAZ.d2(), None)?;
@@ -375,11 +379,25 @@ impl Aygit {
         }
     }
 
+    /// Bir pencere gizlendi: belleğini hemen geri ver. Yüzeyi bırakmak yetmez: WARP ve Direct2D boşalan belleği kendi havuzunda tutar
+    /// (ölçüldü: hava paneli 66 yerine 43 MB). Boştayken kare gelmediğinden resimler de `kare_basi`yı beklemeden burada bırakılır.
+    fn bellegi_ver(&mut self) {
+        self.resim.clear();
+        unsafe {
+            let _ = self.dc.Commit();
+            self.d3c.ClearState();
+            self.d3c.Flush();
+            if let Ok(d) = self.g.GetDevice() { d.ClearResources(0) }
+            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>() { d.Trim() }
+        }
+    }
+
     /// Her kare başında: uzun süredir çizilmeyen resimleri bırak.
     fn kare_basi(&mut self) {
         self.kare += 1;
         let k = self.kare;
         if k % 120 == 0 { self.resim.retain(|_, v| k - v.1 < 600) }
+        if self.resim.values().map(|v| v.2).sum::<usize>() > RESIM_SINIR { self.resim.retain(|_, v| k - v.1 < 8) } // hızla kaydırılan küçük resimler
         if self.simge.len() > 800 { self.simge.clear() } // canlandırılan boyutlar birikmesin
     }
 
@@ -406,7 +424,7 @@ impl Aygit {
         let kare = self.kare;
         if let Some(k) = self.resim.get_mut(&r.kimlik()) { k.1 = kare; return Some(k.0.clone()) }
         let b = unsafe { self.g.CreateBitmap(D2D_SIZE_U { width: r.en, height: r.boy }, Some(r.veri.as_ptr() as _), r.en * 4, &ozellik(D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BITMAP_OPTIONS_NONE)).ok()? };
-        self.resim.insert(r.kimlik(), (b.clone(), kare));
+        self.resim.insert(r.kimlik(), (b.clone(), kare, r.veri.len()));
         Some(b)
     }
 
@@ -498,6 +516,16 @@ mod sinama {
             c.yol_doldur(&Yol::kur(|y| { y.cizgi(0.0, 0.0); y.git(120.0, 50.0); y.cizgi(130.0, 50.0); y.cizgi(130.0, 60.0); y.cizgi(120.0, 60.0); y.kapat(); y.cizgi(0.0, 0.0) }), kirmizi);
         });
         assert_eq!([nokta(&v, 40, 5, 5), nokta(&v, 40, 15, 5), nokta(&v, 40, 25, 5), nokta(&v, 40, 5, 15)], [[255, 0, 0], [255, 255, 255], [255, 0, 0], [255, 255, 255]], "kök kayması, dolgu ve yol");
+    }
+    #[test] fn resim_bellegi() {
+        let mut ay = Aygit::kur().unwrap();
+        // hızla kaydırılan 400 küçük resim (100 MB): toplam sınırda kalır
+        for _ in 0..400 { ay.kare_basi(); let r = Resim::yeni(256, 256, vec![0; 256 * 256 * 4]); assert!(ay.bitmap(&r).is_some()); }
+        assert!(ay.resim.values().map(|v| v.2).sum::<usize>() <= RESIM_SINIR + (1 << 20), "{} resim tutuluyor", ay.resim.len());
+        ay.bellegi_ver();
+        assert!(ay.resim.is_empty(), "gizlenen pencerenin resimleri bellekte kaldı");
+        // geri verilen bellekten sonra çizim sürer
+        assert!(ay.bitmap(&Resim::yeni(2, 2, vec![255; 16])).is_some());
     }
     #[test] fn acik_kalan_kirpma() {
         sinama_baslat();

@@ -4,14 +4,14 @@ use super::{kaydir::Kaydirma, metin::MetinDurum, tur::*};
 use std::{any::Any, collections::HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Imlec { Ok, El, Yazi, YatayBoyut, DikeyBoyut, /** ↖↘ */ CaprazBoyut, /** ↗↙ */ CaprazBoyut2, Arti, Tasi, Bekle, Yasak }
+pub enum Imlec { Ok, El, Yazi, YatayBoyut, DikeyBoyut, /** ↖↘ */ CaprazBoyut, /** ↗↙ */ CaprazBoyut2, Arti, Tasi }
 
 /// Ekran okuyucu için öğe türü.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rol { Dugme, Anahtar, Kaydirici, Metin, Liste, Sekme, Menu, Bilgi }
 
 #[derive(Clone, Debug)]
-pub struct Bolge { pub kimlik: u64, pub kutu: Kutu, pub imlec: Imlec, pub odaklanir: bool, pub ad: String, pub rol: Rol }
+pub struct Bolge { pub kimlik: u64, pub kutu: Kutu, pub imlec: Imlec, pub odaklanir: bool, pub ad: String, pub rol: Rol, /** ekran okuyucu için değer (0-100): anahtar açık mı, kaydırıcı nerede, sekme seçili mi */ pub durum: Option<u8> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dugme { Sol, Sag, Orta, Geri, Ileri }
@@ -29,8 +29,8 @@ pub struct Etki {
     pub surukle: Option<(f32, f32)>,
     /// Sürükleme bu karede bu bölgede bitti.
     pub birakti: bool,
-    /// Klavye odağı burada (ve klavyeyle gelinmişse odak halkası çizilmeli).
-    pub odak: bool, pub halka: bool,
+    /// Klavye odağı burada ve klavyeyle gelindi: odak halkası çizilmeli.
+    pub halka: bool,
     /// Basılan / tıklanan yer (yerel).
     pub yer: (f32, f32),
 }
@@ -49,6 +49,7 @@ pub struct Girdi {
     basma: (f32, f32),
     pub(super) suruklenir: bool,
     pub(super) tik: u64, cift: u64, sag: u64, orta: u64, basti: u64, birakti: u64,
+    adim: (u64, f32),
     pub(super) odak: u64,
     pub(super) klavyeyle: bool,
     pub(super) fareyi_izle: bool,
@@ -111,10 +112,13 @@ impl Girdi {
             tik: self.tik == id, cift: self.cift == id, sag: self.sag == id, orta: self.orta == id, basti: self.basti == id,
             surukle: (self.suruklenir && self.basili == id).then(|| su.map(|s| (s.0 - bas.0, s.1 - bas.1))).flatten(),
             birakti: self.birakti == id,
-            odak, halka: odak && self.klavyeyle,
+            halka: odak && self.klavyeyle,
             yer: bas,
         }
     }
+
+    /// Az önce kaydedilen bölgenin ekran okuyucuya söylenecek değeri (0-1).
+    pub(super) fn durum(&mut self, v: f32) { if let Some(b) = self.bolgeler.last_mut() { b.durum = Some((v * 100.0).round() as u8) } }
 
     // ---------- olaylar (pencere çağırır); true: yeniden çizim gerek
     pub(super) fn fare_geldi(&mut self, x: f32, y: f32) -> bool {
@@ -151,6 +155,9 @@ impl Girdi {
     }
     /// Yakalama elinden alındı (başka pencere, sistem menüsü): basılı kalma.
     pub(super) fn birak_iptal(&mut self) { (self.basili, self.suruklenir) = (0, false) }
+    /// Pencere gizlendi: fare artık üstünde değil, basılı bir şey yok (Windows gizlenen pencereye ayrılma iletisini her zaman yollamaz;
+    /// yeniden açılınca eski yerdeki öğe üzerindeymiş gibi parlamasın, basılı kalmasın).
+    pub(super) fn gizlendi(&mut self) { self.birak_iptal(); self.fare_gitti(); self.ipucu = None }
     /// Fare bırakıldıktan sonra sürükleme durumu bir kare daha okunur, sonra temizlenir.
     pub(super) fn surukle_bitti(&mut self) { if self.basili == 0 { self.suruklenir = false } }
     /// Sekme tuşu: odağı sıradaki öğeye taşır.
@@ -161,6 +168,12 @@ impl Girdi {
         self.odak = match (i, geri) { (None, false) => l[0], (None, true) => l[l.len() - 1], (Some(i), false) => l[(i + 1) % l.len()], (Some(i), true) => l[(i + l.len() - 1) % l.len()] };
         self.klavyeyle = true;
     }
+    /// Menü tuşu / Shift+F10: odaktaki öğe sağ tıklanmış sayılır. Öğenin yeri döner (menü imlecin değil onun yanında açılsın).
+    pub(super) fn odak_sag(&mut self) -> Option<Kutu> { let k = self.bolgeler.iter().find(|b| self.odak != 0 && b.kimlik == self.odak).map(|b| b.kutu)?; self.sag = self.odak; Some(k) }
+    /// Ok tuşları, Home, End: odak bir kaydırıcıdaysa adımı saklar (`Ciz::kaydirici` uygular).
+    pub(super) fn odak_adim(&mut self, adim: f32) -> bool { let v = self.bolgeler.iter().any(|b| self.odak != 0 && b.kimlik == self.odak && b.rol == Rol::Kaydirici && b.odaklanir); if v { self.adim = (self.odak, adim) } v }
+    /// Bu kaydırıcıya klavyeyle verilmiş adım (bir kez okunur).
+    pub(super) fn adim_al(&mut self, id: u64) -> f32 { if self.adim.0 == id { std::mem::take(&mut self.adim).1 } else { 0.0 } }
     /// Odaktaki öğeyi tıklanmış say (Enter / Boşluk, ekran okuyucu).
     pub(super) fn odak_tikla(&mut self) -> bool { let v = self.odak != 0 && self.bolgeler.iter().any(|b| b.kimlik == self.odak); if v { self.tik = self.odak } v }
     /// Buraya kadar çizilen her şey etkileşimsiz kalır (tık, teker, sekme odağı, ekran okuyucu): üstüne iletişim kutusu çizilecek.
@@ -197,6 +210,8 @@ impl Girdi {
             y.deger = hedef + e * (a * c + b * s);
             y.hiz = e * ((b * d - sonum * w * a) * c - (a * d + sonum * w * b) * s);
         }
+        // sayı olmayan hedef ya da sıfır sertlik yayı hiç durdurmaz, pencere sonsuza dek çizilirdi
+        if !(y.deger.is_finite() && y.hiz.is_finite()) || sertlik <= 0.0 { (y.deger, y.hiz) = (hedef, 0.0); return (hedef, false) }
         // görünür birimde durul: konumda çeyrek piksel, 0-1 değerlerde bir renk basamağı
         let esik = if hedef.abs().max(y.deger.abs()) > 2.0 { 0.17 } else { 0.004 };
         if (y.deger - hedef).abs() < esik && y.hiz.abs() < esik * 16.0 { (y.deger, y.hiz) = (hedef, 0.0); return (hedef, false) }
@@ -204,7 +219,6 @@ impl Girdi {
     }
     /// Yayı verilen değerden başlatır (açılış canlandırması).
     pub fn yay_kur(&mut self, id: u64, deger: f32) { let kare = self.kare; self.yaylar.insert(id, Yay { deger, hiz: 0.0, son: kare }); }
-    pub fn yay_it(&mut self, id: u64, hiz: f32) { let kare = self.kare; let y = self.yaylar.entry(id).or_insert(Yay { deger: 0.0, hiz: 0.0, son: kare }); y.hiz += hiz; }
 
     /// Bileşene özel kalıcı durum (kimlik başına).
     pub fn hafiza<T: Default + 'static>(&mut self, id: u64) -> &mut T {
@@ -217,7 +231,7 @@ impl Girdi {
 #[cfg(test)]
 mod sinama {
     use super::*;
-    fn b(k: u64, x: f32) -> Bolge { Bolge { kimlik: k, kutu: kutu(x, 0.0, 10.0, 10.0), imlec: Imlec::El, odaklanir: true, ad: String::new(), rol: Rol::Dugme } }
+    fn b(k: u64, x: f32) -> Bolge { Bolge { kimlik: k, kutu: kutu(x, 0.0, 10.0, 10.0), imlec: Imlec::El, odaklanir: true, ad: String::new(), rol: Rol::Dugme, durum: None } }
     #[test] fn tiklama_ve_surukleme() {
         let mut g = Girdi::default();
         g.basla();
@@ -238,6 +252,8 @@ mod sinama {
         let mut n = 0;
         while g.yaylan(1, 100.0, 260.0, 1.0, 1.0 / 60.0).1 { n += 1; assert!(n < 120, "yay durulmuyor") }
         assert_eq!(g.yaylan(1, 100.0, 260.0, 1.0, 1.0 / 60.0).0, 100.0);
+        // bozuk girdi (sayı olmayan hedef, sıfır sertlik) canlandırmayı sonsuza dek sürdürmez
+        for (h, s) in [(f32::NAN, 260.0), (f32::INFINITY, 260.0), (5.0, 0.0)] { g.yay_kur(3, 0.0); g.yaylan(3, h, s, 1.0, 0.016); assert!(!g.yaylan(3, h, s, 1.0, 0.016).1, "{h} {s}") }
         // tek karede uzun duraklama: patlamaz
         g.yay_kur(2, 0.0); let (v, _) = g.yaylan(2, 1.0, 500.0, 0.6, 0.05); assert!(v.is_finite() && v.abs() < 3.0);
     }
