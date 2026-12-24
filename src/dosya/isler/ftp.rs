@@ -220,7 +220,7 @@ impl Ftp {
             let Some(mut a) = a else { return Ok(vec![]) };
             let mut v = Vec::new();
             a.read_to_end(&mut v)?;
-            drop(a);
+            a.bitir();
             self.veri_bitti()?;
             let s = self.coz(&v);
             return Ok(if mlsd { s.lines().filter_map(mlsd_coz).collect() } else { liste_coz(&s, yerel_simdi()) });
@@ -235,7 +235,7 @@ impl Ftp {
         let Some(mut a) = self.veri_ac(&k, yer)? else { return Ok(()) };
         let mut t = vec![0; 1 << 17];
         loop { let n = a.read(&mut t)?; if n == 0 { break } f(&t[..n])? }
-        drop(a);
+        a.bitir();
         self.veri_bitti()
     }
     /// `f` 0 döndürene kadar okur, gönderir. `ekle`: sunucudaki yarım dosyanın sonuna.

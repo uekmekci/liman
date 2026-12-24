@@ -55,7 +55,8 @@ impl Akis {
     pub fn soket(&mut self) -> &mut Soket { match self { Akis::Duz(s) => s, Akis::Tls(t) => &mut t.s } }
     pub fn sifrele(self, sunucu: &str) -> Result<Akis> { match self { Akis::Duz(s) => Ok(Akis::Tls(Box::new(Tls::kur(s, sunucu)?))), t => Ok(t) } }
     /// Gönderme bitti: karşı taraf dosyanın sonunu görsün.
-    pub fn bitir(mut self) { if let Akis::Tls(t) = &mut self { t.kapat() } self.soket().yazmayi_kapat() }
+    /// Okunmamış bayt (TLS 1.3 biletleri) varken kapatılan soket RST yollar ve yoldaki veriyi yok eder: karşı taraf kapatana dek boşaltılır.
+    pub fn bitir(mut self) { if let Akis::Tls(t) = &mut self { t.kapat() } let s = self.soket(); s.yazmayi_kapat(); s.sure = Duration::from_secs(10); let mut t = [0; 4096]; while matches!(s.read(&mut t), Ok(1..)) {} }
 }
 impl Read for Akis { fn read(&mut self, v: &mut [u8]) -> Result<usize> { match self { Akis::Duz(s) => s.read(v), Akis::Tls(t) => t.read(v) } } }
 impl Write for Akis { fn write(&mut self, v: &[u8]) -> Result<usize> { match self { Akis::Duz(s) => s.write(v), Akis::Tls(t) => t.write(v) } } fn flush(&mut self) -> Result<()> { Ok(()) } }

@@ -42,7 +42,7 @@ fn geri_adim(i: &Is, a: &mut Adim) -> Sonucu {
 }
 fn ileri_adim(i: &Is, a: &mut Adim) -> Sonucu {
     match a {
-        Adim::Sil(l) => { let y: Vec<String> = l.iter().map(|k| k.yol.clone()).collect(); if let Some(y) = y.iter().find(|y| !var(y)) { return Err(format!("bulunamadı: {}", son_ad(y))) } if let Some(e) = kutu::engel(i, &y) { return Err(e) } let (a, h) = kutu::at(i, &y); *l = a; h.into_iter().next().map_or(Ok(vec![]), Err) }
+        Adim::Sil(l) => { let y: Vec<String> = l.iter().map(|k| k.yol.clone()).collect(); if let Some(y) = y.iter().find(|y| !var(y)) { return Err(format!("bulunamadı: {}", son_ad(y))) } if let Some((e, _)) = kutu::engel(i, &y) { return Err(e) } let (a, h) = kutu::at(i, &y); *l = a; h.into_iter().next().map_or(Ok(vec![]), Err) }
         Adim::Yeni(l) => koy(&l.iter().map(|o| o.k.clone()).collect::<Vec<_>>()),
         Adim::Tasi(l) => tasi(i, l),
         Adim::Ad(l) => ad(l),
@@ -66,7 +66,7 @@ fn at(i: &Is, l: &mut [Olusan]) -> Sonucu {
     for n in &var { let o = &l[*n]; if !ayni_mi(&o.k.yol, &o.iz) { return Err(if i.dur() { "durduruldu".into() } else { format!("“{}” sonradan değişmiş, yerinde bırakıldı", son_ad(&o.k.yol)) }) } }
     let yollar: Vec<String> = var.iter().map(|n| l[*n].k.yol.clone()).collect();
     let hata = if kutu::var_mi(&ilk) {
-        if let Some(e) = kutu::engel(i, &yollar) { return Err(e) }
+        if let Some((e, _)) = kutu::engel(i, &yollar) { return Err(e) }
         let (a, h) = kutu::at(i, &yollar);
         for o in l.iter_mut() { if let Some(k) = a.iter().find(|k| k.yol == o.k.yol) { o.k = k.clone() } }
         h

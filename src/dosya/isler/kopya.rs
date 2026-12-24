@@ -198,6 +198,7 @@ fn klasor_ac(k: &Oge, hedef: &str, baglanti: bool) -> std::result::Result<(), u3
         match CreateDirectoryW(&h, None) { Err(e) if kod(&e) != 183 || !klasor_mu(hedef) => Err(kod(&e)), _ => { let _ = SetFileAttributesW(&h, FILE_FLAGS_AND_ATTRIBUTES(k.oznitelik & 7)); Ok(()) } }
     }
 }
+/// Olabildiğince: virüs tarayıcısı içindeki dosyayı hâlâ açık tutuyorsa NTFS tarihi sonradan yine yenileyebilir.
 fn klasor_tarihi(k: &Oge, hedef: &str) {
     unsafe {
         let Ok(h) = CreateFileW(&w(hedef), FILE_WRITE_ATTRIBUTES.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None) else { return };
@@ -330,7 +331,7 @@ pub fn kopyala_is(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool) -> Sonu
 }
 pub fn sil_is(i: &Is, yollar: &[String], kalici: bool) -> Sonuc {
     if kalici { let (n, h) = kalici_sil(i, yollar); for u in yollar.iter().map(|y| ust_klasor(y)).collect::<HashSet<_>>() { duyur(u) } return ozetle("silindi", n, yollar.len(), i.dur(), h, vec![]) }
-    if let Some(e) = kutu::engel(i, yollar) { return olmadi(e) }
+    if let Some((e, kalici)) = kutu::engel(i, yollar) { return olmadi(if kalici { format!("{e}. Kalıcı olarak silmek için Shift+Del kullan") } else { e }) }
     let (l, h) = kutu::at(i, yollar);
     let n = l.len();
     if n > 0 { geri::ekle(format!("silme ({n} öğe)"), geri::Adim::Sil(l)) }

@@ -27,21 +27,21 @@ fn kapasite(kok: &str) -> std::result::Result<u64, String> {
     Ok(yol.and_then(|y| sayi(HKEY_CURRENT_USER, &y, w!("MaxCapacity"))).map_or(toplam / 20, |m| (m as u64) << 20))
 }
 pub fn var_mi(yol: &str) -> bool { kapasite(&birim_koku(yol)).is_ok() }
-/// Seçim kutuya gidemeyecekse nedeni (silmeden ÖNCE, seçimin tamamı için).
-pub fn engel(i: &Is, yollar: &[String]) -> Option<String> {
-    let son = |s: String| Some(format!("{s}. Kalıcı olarak silmek için Shift+Del kullan"));
+/// Seçim kutuya gidemeyecekse nedeni ve kalıcı silmenin yine de olup olmayacağı (silmeden ÖNCE, seçimin tamamı için).
+pub fn engel(i: &Is, yollar: &[String]) -> Option<(String, bool)> {
+    let son = |s: String| Some((s, true));
     let mut birimler: HashMap<String, u64> = HashMap::new();
     i.yaz("Siliniyor", -1.0, "hazırlanıyor");
     for y in yollar {
         if ftp::ftp_mu(y) { return son("Sunucuda geri dönüşüm kutusu yok".into()) }
-        if ust_klasor(y).is_empty() { return Some("Bir sürücü ya da paylaşım silinemez".into()) }
+        if ust_klasor(y).is_empty() { return Some(("Bir sürücü ya da paylaşım silinemez".into(), false)) }
         // kabuk bu adları "düzeltir" ve başka bir dosyayı silebilir
         if ad_kusuru(son_ad(y)).is_some() || y.encode_utf16().count() > 258 { return son(format!("“{}” adı ya da yolu geri dönüşüm kutusuna uygun değil", son_ad(y))) }
         let kok = birim_koku(y);
         let sinir = match kapasite(&kok) { Ok(s) => s, Err(e) => return son(e) };
         let t = birimler.entry(kok).or_default();
         *t += iz(y, sinir, &i.iptal).map_or(0, |z| z.boyut);
-        if i.dur() { return Some("Durduruldu".into()) }
+        if i.dur() { return Some(("Durduruldu".into(), false)) }
         if *t > sinir { return son(format!("Seçilenler geri dönüşüm kutusuna sığmıyor (en çok {})", boyut_yaz(sinir))) }
     }
     None
@@ -193,7 +193,7 @@ pub mod sinama {
     }
     #[test] fn engeller() {
         let i = Is::default();
-        assert!(engel(&i, &[r"\\yok\pay\a".into()]).unwrap().contains("kutusu yok")); assert!(engel(&i, &["ftp://s/a".into()]).unwrap().contains("Sunucuda")); assert!(engel(&i, &["C:\\".into()]).unwrap().contains("sürücü"));
-        assert!(engel(&i, &[format!("{}\\nokta.", super::super::ortak::sinama::alan("engel"))]).unwrap().contains("uygun değil"));
+        assert!(engel(&i, &[r"\\yok\pay\a".into()]).unwrap().0.contains("kutusu yok")); assert!(engel(&i, &["ftp://s/a".into()]).unwrap().0.contains("Sunucuda")); assert!(engel(&i, &["C:\\".into()]).unwrap().0.contains("sürücü"));
+        assert!(engel(&i, &[format!("{}\\nokta.", super::super::ortak::sinama::alan("engel"))]).unwrap().0.contains("uygun değil"));
     }
 }

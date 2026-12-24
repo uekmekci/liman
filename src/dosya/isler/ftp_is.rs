@@ -245,7 +245,7 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
         *tamam += 1;
         yeni.push(b);
     }
-    if !kutuya.is_empty() { let e = match kutu::engel(i, &kutuya) { Some(e) => vec![e], None => kutu::at(i, &kutuya).1 }; hatalar.extend(e.into_iter().map(|e| format!("Yüklendi ama özgünler yerinde kaldı: {e}"))) }
+    if !kutuya.is_empty() { let e = match kutu::engel(i, &kutuya) { Some((e, _)) => vec![e], None => kutu::at(i, &kutuya).1 }; hatalar.extend(e.into_iter().map(|e| format!("Yüklendi ama özgünler yerinde kaldı: {e}"))) }
     match sonuc { Err(Hata::Kopuk(_)) => Ok(()), r => r } // koptuğu dosyanın satırında yazıldı
 }
 fn gecici_klasor() -> std::result::Result<String, String> { pano::gecici_klasor() }

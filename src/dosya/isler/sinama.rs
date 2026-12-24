@@ -33,7 +33,7 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let (s, _) = bekle(|b| kopyala(y(&k, &["a", "tek.txt"]), h.clone(), false, b));
     assert!(s.tamam, "{s:?}"); assert_eq!(s.ileti, "2 öğe kopyalandı"); assert_eq!(s.yeni, y(&h, &["a", "tek.txt"])); assert_eq!(agac(&birlestir(&h, "a")), once); assert_eq!(agac(&birlestir(&k, "a")), once);
     let t = |p: &str| std::fs::metadata(uzun(p)).unwrap().modified().unwrap();
-    assert_eq!(t(&format!(r"{h}\a\alt")), t(&format!(r"{k}\a\alt"))); assert_eq!(t(&format!(r"{h}\a\bir.txt")), t(&format!(r"{k}\a\bir.txt")));
+    assert_eq!(t(&format!(r"{h}\a\boş")), t(&format!(r"{k}\a\boş"))); assert_eq!(t(&format!(r"{h}\a\bir.txt")), t(&format!(r"{k}\a\bir.txt")));
     assert_eq!(geri_adi().as_deref(), Some("kopyalama (2 öğe)"));
     let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(s.ileti, "Geri alındı: kopyalama (2 öğe)"); assert!(agac(&h).is_empty()); assert_eq!(yinele_adi().as_deref(), Some("kopyalama (2 öğe)")); assert!(geri_adi().is_none());
     let (s, _) = bekle(yinele); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&birlestir(&h, "a")), once);
