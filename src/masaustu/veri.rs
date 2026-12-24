@@ -250,6 +250,7 @@ fn gecikti() -> bool { dongu::ekran_acik() && !dongu::oturum_kilitli() && ile(|d
 fn ara(kez: usize, h: Hata) -> u32 { if h == Hata::SehirYok { 1800 } else { [15, 60, 300, 900, 1800][(kez - 1 + (h == Hata::Sunucu) as usize).min(4)] } }
 /// Konum iznini ister (yalnız ayarlardaki düğme çağırır). Daha önce reddedildiyse Windows yeniden sormaz: ayar sayfası açılır.
 pub fn konum_iste() {
+    if sinamada() { return }
     is_sonra(|| sinirli(Geolocator::RequestAccessAsync(), 120_000) == Some(GeolocationAccessStatus::Allowed), |o| if o { yenile() } else { crate::sistem::calistir::ac("ms-settings:privacy-location", |_| {}) });
 }
 /// Şimdi indir; sonra kendini zamanlar: başarıda 30 dk, hatada artan aralarla.
