@@ -194,7 +194,7 @@ pub fn dizin(f: &mut (impl Read + Seek)) -> Result<Vec<Oku>> {
     Ok(l)
 }
 /// Zip içindeki adın güvenli göreli yolu; klasörün dışına çıkmaya çalışıyorsa None.
-fn guvenli_yol(ad: &str) -> Option<String> {
+pub fn guvenli_yol(ad: &str) -> Option<String> {
     let a = ad.replace('\\', "/");
     if a.starts_with('/') || a.as_bytes().get(1) == Some(&b':') || a.split('/').any(|p| p == "..") { return None }
     let p: Vec<String> = a.split('/').filter(|p| !p.is_empty() && *p != ".").map(ad_temizle).collect();

@@ -3,7 +3,7 @@
 use super::depo::*;
 use crate::cekirdek::*;
 use std::sync::Arc;
-mod ortak; mod kopya; mod kutu; mod geri; mod ftp; mod deflate; mod zip_is;
+mod ortak; mod kopya; mod kutu; mod geri; mod ftp; mod deflate; mod zip_is; mod arama; mod pano;
 #[cfg(test)] mod sinama;
 use ortak::*;
 pub use ortak::son_hatalar;
@@ -14,6 +14,9 @@ pub enum IsDurum { Suruyor(Ilerleme), Bitti(Sonuc) }
 pub type Bildir = Arc<dyn Fn(IsDurum) + Send + Sync>;
 fn yok(b: Bildir) -> Iptal { ui(move || b(IsDurum::Bitti(Sonuc { tamam: false, ileti: "Henüz hazır değil".into(), yeni: vec![] }))); Iptal::default() }
 
+/// Kopyala / taşı: uçlardan biri sunucudaysa FTP, değilse dosya sistemi.
+fn aktar_is(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool) -> Sonuc { kopya::kopyala_is(i, kaynaklar, hedef, tasi) }
+
 /// Aynı adlı öğe varsa ne yapılacağı arayüzde sorulur (`Cakisma`), iş yanıtı bekler.
 #[derive(Clone, Debug)]
 pub struct Cakisma { pub kaynak: Oge, pub hedef: Oge, /** sırada kaç çakışma daha var (biliniyorsa) */ pub kalan: usize }
@@ -23,7 +26,7 @@ pub enum CakismaYanit { UzerineYaz, Atla, IkisiniDeTut, Vazgec }
 pub type CakismaSor = Arc<dyn Fn(Cakisma, Box<dyn FnOnce(CakismaYanit, bool) + Send>) + Send + Sync>;
 pub fn cakisma_soran(f: CakismaSor) { kopya::soran(f) }
 
-pub fn kopyala(kaynaklar: Vec<String>, hedef: String, tasi: bool, b: Bildir) -> Iptal { yurut(b, move |i| kopya::kopyala_is(i, &kaynaklar, &hedef, tasi)) }
+pub fn kopyala(kaynaklar: Vec<String>, hedef: String, tasi: bool, b: Bildir) -> Iptal { yurut(b, move |i| aktar_is(i, &kaynaklar, &hedef, tasi)) }
 /// Geri dönüşüm kutusuna; `kalici` ise tamamen (arayüz önceden sorar).
 pub fn sil(yollar: Vec<String>, kalici: bool, b: Bildir) -> Iptal { yurut(b, move |i| kopya::sil_is(i, &yollar, kalici)) }
 pub fn adlandir(yol: String, yeni_ad: String, b: Bildir) -> Iptal { toplu_adlandir(vec![(yol, yeni_ad)], b) }
@@ -47,7 +50,11 @@ pub fn yinele(b: Bildir) -> Iptal { yurut(b, |i| geri::uygula(i, false)) }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Arama { pub metin: String, /** dosyaların içinde de ara */ pub icerik: bool, pub gizli: bool }
 /// Alt klasörlerde arar; sonuçlar parça parça.
-pub fn ara(_kok: String, _a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sync>) { ui(move || if !iptal.edildi() { f(Parca::Bitti) }) }
+pub fn ara(kok: String, a: Arama, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sync>) { arama::ara(kok, a, iptal, f) }
+/// Satırın "Tür" sütununda gösterilecek ek bilgi: içerik aramasında bulunan satır ("12: …"), ağ listesinde yerin türü.
+pub fn ek_bilgi(yol: &str) -> Option<String> { arama::satir(yol) }
+/// Süren içerik aramasında bakılan dosya sayısı.
+pub fn ara_taranan() -> usize { arama::taranan() }
 
 /// Yerel olmayan yerlerin listesi: `ftp://…`, `wbd:ag`, `\\bilgisayar` (paylaşımlar).
 pub fn uzak_listele(_yol: String, iptal: Iptal, f: Arc<dyn Fn(Parca) + Send + Sync>) { ui(move || if !iptal.edildi() { f(Parca::Hata("Henüz hazır değil".into())) }) }
@@ -63,15 +70,17 @@ pub fn surucu_bagla(_yol: String, b: Bildir) -> Iptal { yok(b) }
 pub fn surucu_kes(_yol: String, b: Bildir) -> Iptal { yok(b) }
 
 /// Dosyaları panoya koyar (Windows Gezgini ile ortak).
-pub fn pano_koy(_yollar: Vec<String>, _kes: bool) {}
+pub fn pano_koy(yollar: Vec<String>, kes: bool) { pano::koy(yollar, kes) }
 /// Panoda dosya var mı (beklemez).
-pub fn pano_var() -> bool { false }
+pub fn pano_var() -> bool { pano::var_mi() }
 /// Panodakileri hedefe yapıştırır (kesilmişse taşır).
-pub fn yapistir(_hedef: String, b: Bildir) -> Iptal { yok(b) }
+pub fn yapistir(hedef: String, b: Bildir) -> Iptal { yurut(b, move |i| pano::yapistir_is(i, &hedef)) }
 
 /// Dosyaları pencereden dışarı sürüklemeye başlar (kendi döngüsü var: `kipli` içinde çağrılır).
-pub fn surukle(_p: &Pencere, _yollar: Vec<String>) {}
+pub fn surukle(p: &Pencere, yollar: Vec<String>) { pano::surukle(p, yollar) }
 #[derive(Clone, Debug)]
 pub enum BirakOlay { /** imleç üzerinde (DIP); dönen: buraya bırakılabilir hedef klasör */ Uzerinde(f32, f32), Ayrildi, /** bırakıldı: yollar, taşı mı, yer */ Birakildi(Vec<String>, bool, f32, f32) }
 /// Pencereyi bırakma hedefi yapar. `hedef(x, y)`: o noktadaki hedef klasör (yoksa bırakılamaz).
-pub fn birakma_kur(_p: &Pencere, _hedef: impl Fn(BirakOlay) -> Option<String> + 'static) {}
+pub fn birakma_kur(p: &Pencere, hedef: impl Fn(BirakOlay) -> Option<String> + 'static) { pano::birakma_kur(p, hedef) }
+/// Bırakılan sanal dosyalar (posta eki) alınırken ilerleme ve hata buraya gelir; dosyalar gelince `Birakildi` olur.
+pub fn birakma_bildir(b: Bildir) { pano::bildiren(b) }
