@@ -3,22 +3,27 @@
 //! Explorer'ın penceresine sahip / çocuk olunmaz (iki programın girdi kuyruğu birleşir, biri takılınca öbürü de takılır). Masaüstü
 //! gösterilirken Windows simge penceresini en üste alır; bizimkiler o sırada onun hemen üstüne konur, bitince yine en alta iner.
 use crate::cekirdek::*;
-use std::sync::{Mutex, atomic::{AtomicU32, Ordering::*}};
+use std::sync::{Mutex, atomic::{AtomicIsize, AtomicU32, Ordering::*}};
 use windows::{
-    Win32::{Foundation::*, Graphics::Dwm::*, UI::{Shell::{DefSubclassProc, SetWindowSubclass}, WindowsAndMessaging::*}},
+    Win32::{Foundation::*, Graphics::Dwm::*, UI::WindowsAndMessaging::*},
     core::*,
 };
 
 /// Sırayı yalnız biz değiştiririz: tıklama ya da başka bir araç pencereyi öne çıkaramaz.
 pub fn bagla(p: &Pencere) {
     if sinamada() { return }
-    unsafe extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT { unsafe { if m == WM_WINDOWPOSCHANGING { (*(l.0 as *mut WINDOWPOS)).flags |= SWP_NOZORDER } DefSubclassProc(h, m, w, l) } }
+    static ASIL: AtomicIsize = AtomicIsize::new(0); // bütün pencerelerimizin yordamı aynıdır
+    unsafe extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { if m == WM_WINDOWPOSCHANGING { (*(l.0 as *mut WINDOWPOS)).flags |= SWP_NOZORDER } CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(ASIL.load(Relaxed)), h, m, w, l) } }
     unsafe {
-        let _ = SetWindowSubclass(p.hwnd(), Some(islem), 1, 0);
+        ASIL.store(GetWindowLongPtrW(p.hwnd(), GWLP_WNDPROC), Relaxed);
+        SetWindowLongPtrW(p.hwnd(), GWLP_WNDPROC, islem as *const () as isize);
         let evet = BOOL(1);
         let _ = DwmSetWindowAttribute(p.hwnd(), DWMWA_EXCLUDED_FROM_PEEK, &evet as *const _ as _, 4);
     }
 }
+const BAYRAK: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOOWNERZORDER.0 | SWP_NOACTIVATE.0 | SWP_NOSENDCHANGING.0);
+/// Henüz görünmeyen penceremizi hemen en alta koyar: açık bir programın önünde bir an bile belirmesin.
+pub fn alta(p: &Pencere) { if !sinamada() { unsafe { let _ = SetWindowPos(p.hwnd(), Some(HWND_BOTTOM), 0, 0, 0, 0, BAYRAK); } } }
 /// Masaüstü simgelerini taşıyan pencere (24H2'de Progman, öncesinde bir WorkerW). Explorer her an değiştirebilir: saklanmaz.
 fn simge_evi() -> Option<HWND> {
     unsafe {
@@ -40,8 +45,7 @@ pub fn uygula(goster: bool, l: Vec<isize>) {
         let _k = kilit(&SIRA);
         if ISTEK.load(Acquire) != no { return }
         unsafe {
-            let b = SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING;
-            let koy = |h: isize, once: HWND| SetWindowPos(HWND(h as _), Some(once), 0, 0, 0, 0, b).is_ok();
+            let koy = |h: isize, once: HWND| SetWindowPos(HWND(h as _), Some(once), 0, 0, 0, 0, BAYRAK).is_ok();
             let mut once = HWND_BOTTOM;
             if goster {
                 // simge penceresinin üstündeki ilk "hep üstte" pencerenin arkası: barın ve menülerin altı

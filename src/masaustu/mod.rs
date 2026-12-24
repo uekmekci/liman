@@ -18,8 +18,8 @@ thread_local! {
     static BEKLEYEN: Cell<usize> = const { Cell::new(0) };
 }
 fn pencereler() -> Option<Pencereler> { P.with(|p| p.borrow().clone()) }
-/// Masaüstü kaplanmış ya da tam ekran bir pencerenin altında: hiçbir şey kendiliğinden çizilmez.
-fn ortulu() -> bool { let (d, g) = MASA.get(); !g && matches!(d, OnDurum::Kapli | OnDurum::TamEkran) }
+/// Masaüstü kaplanmış ya da tam ekran bir pencerenin altında ya da oturum kilitli: hiçbir şey kendiliğinden çizilmez.
+fn ortulu() -> bool { let (d, g) = MASA.get(); dongu::oturum_kilitli() || !g && matches!(d, OnDurum::Kapli | OnDurum::TamEkran) }
 /// Süs hareketi yapılabilir mi: pil tasarrufunda, uzak masaüstünde, örtülüyken ve Windows'un animasyonları kapalıyken yok.
 fn kipirdar(c: &Ciz) -> bool { use windows::Win32::UI::WindowsAndMessaging::*; !c.gi.sakin && ayarlar::al().canli && !dongu::pil_tasarrufu() && !ortulu() && (sinamada() || unsafe { GetSystemMetrics(SM_REMOTESESSION) } == 0) }
 
@@ -88,10 +88,8 @@ fn yerlestir() {
     koy(&p.kart, y.kart.0, y.kart.1, kart::EN, kh);
     koy(&p.golge, y.kart.0 - GOLGE_PAY, y.kart.1 - GOLGE_PAY, kart::EN + 2.0 * GOLGE_PAY, kh + 2.0 * GOLGE_PAY);
     murekkep();
-    // önce sıra, sonra görünme: açık bir pencerenin önünde bir an bile belirmesin
     let l = [(&p.golge, a.hava), (&p.kart, a.hava), (&p.saat, saat_var), (&p.tutamak, saat_var)];
-    if l.iter().any(|(p, v)| *v && !p.gorunur()) { sira::uygula(MASA.get().1, l.iter().rev().filter(|x| x.1).map(|x| x.0.no()).collect()) }
-    for (p, v) in l { if v { p.goster() } else { p.gizle() } p.yenile() }
+    for (p, v) in l { if v { if !p.gorunur() { sira::alta(p) } p.goster() } else { p.gizle() } p.yenile() }
     if !a.hava { tahmin::kapat(&p.tahmin) }
     gunes_yeri();
     parca::denetle();
@@ -100,8 +98,9 @@ fn yerlestir() {
 /// Yazı rengi: saatin arkasındaki duvar kâğıdı aydınlıksa koyu.
 fn murekkep() {
     let (Some(p), Some(d)) = (pencereler(), DUVAR.with(|d| d.borrow().clone())) else { return };
-    let (x, y) = p.saat.yer(); let (w, h) = p.saat.boyut_px(); let (ex, ey, ew, eh) = pencere::ekran(HWND::default()).0;
-    let k = kutu((x - ex) as f32 / ew as f32, (y - ey) as f32 / eh as f32, w as f32 / ew as f32, h as f32 / eh as f32);
+    let ((x, y), o, (ex, ey, ew, eh)) = (p.saat.yer(), p.saat.olcek(), pencere::ekran(HWND::default()).0);
+    let (s, ew, eh) = (saat::olcu(ayarlar::al().saat_stil, ayarlar::al().saat_boyut), ew as f32, eh as f32);
+    let k = kutu(((x - ex) as f32 + s.kenar * o) / ew, ((y - ey) as f32 + (s.ust - s.boy) * o) / eh, s.cizgi * o / ew, (s.boy + s.alt) * o / eh);
     let (l, s) = d.parlaklik(k);
     p.saat.ile::<Saat, _>(|v, _| v.zemin(l, s, d.renk));
     p.saat.yenile();
@@ -115,7 +114,7 @@ fn gunes_yeri() {
     let var = p.saat.gorunur();
     let (m, r) = p.saat.ile::<Saat, _>(|v, _| v.gunes(&g)).unwrap_or_default();
     let (gx, gy) = (sx as f32 + m.0 * o, sy as f32 + m.1 * o);
-    if var && !p.tutamak.ile::<Tutamak, _>(|v, _| v.cekiyor).unwrap_or(false) { let b = (r + 10.0).max(22.0) * o; p.tutamak.yerlestir((gx - b).round() as i32, (gy - b).round() as i32, (2.0 * b) as i32, (2.0 * b) as i32) }
+    if var && !p.tutamak.ile::<Tutamak, _>(|v, _| v.cekiyor).unwrap_or(false) { let b = (r + 10.0).max(22.0) * o; let (x, y, w) = ((gx - b).round() as i32, (gy - b).round() as i32, (2.0 * b) as i32); if (p.tutamak.yer(), p.tutamak.boyut_px()) != ((x, y), (w, w)) { p.tutamak.yerlestir(x, y, w, w) } }
     let ((kx, ky), (kw, kh)) = (p.kart.yer(), p.kart.boyut_px());
     // saat gizliyse ışık bardaki yolundadır
     let e = pencere::ekran(HWND::default()).0;
@@ -126,8 +125,10 @@ fn gunes_yeri() {
     let y = Golge { dx: dx / u * n, dy: dy / u * n, alfa: 0.36 * (1.0 - 0.6 * bulut) };
     if p.golge.ile::<Golge, _>(|v, _| std::mem::replace(v, y) != y) == Some(true) { p.golge.yenile() }
 }
-/// Masanın saati kaydı ya da dakika ilerledi.
-fn zaman_ilerledi() { veri::goge_ver(); gunes_yeri(); }
+/// Zaman ilerledi: bulut, güneş, gölge.
+fn isik_ilerledi() { veri::goge_ver(); gunes_yeri(); }
+/// Masanın saati elle kaydı: vurgu rengi de o saatin ışığından gelsin.
+fn masa_kaydi() { ayarlar::uygula(); isik_ilerledi(); }
 
 /// Kartın gölgesi: kendi geçirgen penceresinde, çünkü kartın penceresi kartın kendisi kadardır (yanına tıklayan masaüstüne tıklar).
 const GOLGE_PAY: f32 = 34.0;
@@ -306,6 +307,18 @@ pub mod sinama {
         ayarlar::degistir(|a| a.parca = false); dongu::pompala(5); assert!(!p.parca.gorunur()); ayarlar::degistir(|a| a.parca = true); dongu::pompala(5); assert!(p.parca.gorunur());
         // duraklatılan bir dakika sonra çekilir
         ver(md("Radyo", "", false, false)); assert!(p.parca.gorunur()); dongu::zaman_ileri(61_000.0); dongu::pompala(5); assert!(!p.parca.gorunur()); ver(None);
+    }
+    #[test] fn sahne_kipirdar_ve_durulur() {
+        kur_(13.0, Some(ornek(95, 90, 12.6)), KOYU, |_| {});
+        let k = pencereler().unwrap().kart;
+        let s = Sahne { p: k.clone() };
+        let hal = || k.ile::<Kart, _>(|v, _| v.hali()).unwrap();
+        s.fare(100.0, 120.0); assert!(!hal().0, "Windows'un animasyonları kapalıyken kıpırdamaz");
+        s.fare(-9.0, -9.0); k.ile::<Kart, _>(|v, p| v.olay(&Olay::FareCikti, p)); k.girdi(|g| g.sakin = false);
+        s.fare(100.0, 120.0); assert!(hal().0);
+        for _ in 0..130 { dongu::zaman_ileri(40.0); k.ciz_kare() }
+        let (surer, yol) = hal(); assert!(!surer && (yol - 5.0).abs() < 0.3, "beş saniyede durulur: {yol}");
+        k.girdi(|g| g.sakin = true); s.fare(-9.0, -9.0);
     }
     #[test] fn ortulunce_durur() {
         kur_(13.0, Some(ornek(2, 40, 12.6)), KOYU, |_| {});

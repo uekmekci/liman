@@ -70,6 +70,8 @@ pub fn gokyuzu(c: &mut Ciz, k: Kutu, g: &Gok, s: Option<Saatlik>, disk: bool, z:
     c.yol_isik_ciz(&cz, 1.5, n(mx, y), k.w * 0.8, k.w * 0.8, &[(0.0, g.isik), (0.14, g.isik.alfa(0.85)), (0.5, Renk::BEYAZ.alfa(0.34)), (1.0, Renk::BEYAZ.alfa(0.22))]);
 }
 
+#[cfg(test)]
+impl Kart { pub fn hali(&self) -> (bool, f32) { (self.hareket.is_some(), self.yol) } }
 impl Gorunum for Kart {
     fn ciz(&mut self, c: &mut Ciz) {
         let (a, u, g, t) = (ayarlar::al(), gok::unix(), gok::simdi(), t());
@@ -98,6 +100,10 @@ impl Gorunum for Kart {
             if gecen >= SURE { self.yol = z; self.hareket = None } else { c.sonra(40) } // 24 kare/sn yeter
         }
 
+        // gök ağır ağır değişir; saat başında "Şimdi" kayar
+        if !super::ortulu() { c.sonra(((3601 - u.rem_euclid(3600)) as u32).min(300) * 1000) }
+        if a.saat_stil == 2 { birazdan(super::isik_ilerledi) }
+
         // ---------- gövde ve gök
         c.dolgu(k, KOSE, t.panel);
         let mut ic = k;
@@ -112,7 +118,7 @@ impl Gorunum for Kart {
         let iki = |c: &mut Ciz, mut r: Kutu, a: &str, b: &str| { let mut r = r.ust(48.0).ortala(r.w, 40.0); c.yazi(r.ust(21.0), a, yz(15.0).kalin(600).renk(t.yazi)); c.yazi(r, b, yz(13.0).renk(t.soluk)); };
         let Some((h, s)) = hava.as_ref().zip(an) else {
             let sehir = format!("“{}” bulunamadı", a.sehir.trim());
-            let (s, m1, m2) = match hata { None => (simge::BULUT, "Hava durumu alınıyor…", ""), Some(Hata::Baglanti) => (simge::BULUT, "Hava alınamadı", "İnternet yok. Yeniden dene"), Some(Hata::Sunucu) => (simge::BULUT, "Hava alınamadı", "Servis yanıt vermiyor. Yeniden dene"), Some(Hata::SehirYok) => (simge::KONUM, sehir.as_str(), "Şehri ayarlardan düzelt") };
+            let (s, m1, m2) = match hata { None => (simge::BULUT, "Hava durumu alınıyor…", ""), Some(Hata::Baglanti) => (simge::BULUT, "Hava alınamadı", "Bağlantı kurulamadı. Yeniden dene"), Some(Hata::Sunucu) => (simge::BULUT, "Hava alınamadı", "Servis yanıt vermiyor. Yeniden dene"), Some(Hata::SehirYok) => (simge::KONUM, sehir.as_str(), "Şehri ayarlardan düzelt") };
             c.simge(r.sol(32.0).ortala(28.0, 28.0), s, t.soluk); r.sol(12.0);
             if m2.is_empty() { c.yazi(r, m1, yz(15.0).kalin(600).renk(t.yazi)); } else { iki(c, r, m1, m2) }
             return;
@@ -137,7 +143,7 @@ impl Gorunum for Kart {
         // ---------- yer ve günün aralığı
         let alt = ic.ust(18.0);
         let yas = gok::unix() - gok::kayma() - h.an;
-        let yer = if hata.is_some() && yas > 3 * 3600 { format!("{} · {} sa önceki veri", h.yer.ad, yas / 3600) } else { h.yer.ad.clone() };
+        let yer = if hata == Some(Hata::SehirYok) { format!("“{}” bulunamadı", a.sehir.trim()) } else if hata.is_some() && yas > 3 * 3600 { format!("{} · {} sa önceki veri", h.yer.ad, yas / 3600) } else { h.yer.ad.clone() };
         let ar = h.gun(u).map(|x| format!("En az {}, en çok {}", veri::derece(x.en_az), veri::derece(x.en_cok))).unwrap_or_default();
         let w = olc(&ar, yz(13.0)).0;
         c.yazi(alt, &ar, yz(13.0).sona().renk(t.soluk));
