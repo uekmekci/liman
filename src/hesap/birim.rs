@@ -6,11 +6,15 @@ pub type Boyut = [i8; 5];
 /// `pay / payda`: bir birimin temel birimdeki (m, kg, sn, bayt) karşılığı. Aynı boyutun ilk satırı, hesap sonucu için seçilendir.
 #[derive(Debug)]
 pub struct Birim { pub ad: &'static str, pub tur: &'static str, diger: &'static [&'static str], pub boyut: Boyut, pay: u64, payda: u64 }
+impl Birim {
+    /// Menüde yanında gösterilen açık adı ("km" → "kilometre"); yoksa boş.
+    pub fn uzun_ad(&self) -> &'static str { self.diger.iter().copied().max_by_key(|d| d.chars().count()).filter(|d| d.chars().count() > self.ad.chars().count() + 1).unwrap_or("") }
+}
 impl PartialEq for Birim { fn eq(&self, o: &Birim) -> bool { self.ad == o.ad } }
 
 macro_rules! tablo { ($($tur:literal $boyut:expr => $(($ad:literal, $pay:expr, $payda:expr, [$($d:literal),*])),*;)*) => { pub const BIRIMLER: &[Birim] = &[$($(Birim { ad: $ad, tur: $tur, diger: &[$($d),*], boyut: $boyut, pay: $pay, payda: $payda }),*),*]; } }
 tablo! {
-    "Uzunluk" [1, 0, 0, 0, 0] => ("m", 1, 1, ["metre"]), ("km", 1000, 1, ["kilometre"]), ("cm", 1, 100, ["santim", "santimetre"]), ("mm", 1, 1000, ["milim", "milimetre"]), ("mil", 1_609_344, 1000, ["mi", "mile"]), ("ft", 3048, 10_000, ["fit", "ayak", "feet"]), ("inç", 254, 10_000, ["inc", "inch"]), ("yarda", 9144, 10_000, ["yd"]), ("deniz mili", 1852, 1, ["nmi"]);
+    "Uzunluk" [1, 0, 0, 0, 0] => ("m", 1, 1, ["metre"]), ("km", 1000, 1, ["kilometre"]), ("cm", 1, 100, ["santim", "santimetre"]), ("mm", 1, 1000, ["milim", "milimetre"]), ("mil", 1_609_344, 1000, ["mi", "mile"]), ("ft", 3048, 10_000, ["feet", "fit", "ayak"]), ("inç", 254, 10_000, ["inc", "inch"]), ("yarda", 9144, 10_000, ["yd"]), ("deniz mili", 1852, 1, ["nmi"]);
     "Kütle" [0, 1, 0, 0, 0] => ("kg", 1, 1, ["kilo", "kilogram"]), ("g", 1, 1000, ["gr", "gram"]), ("mg", 1, 1_000_000, ["miligram"]), ("ton", 1000, 1, []), ("libre", 45_359_237, 100_000_000, ["lb", "lbs", "pound"]), ("ons", 28_349_523_125, 1_000_000_000_000, ["oz"]);
     "Süre" [0, 0, 1, 0, 0] => ("sn", 1, 1, ["s", "saniye"]), ("dk", 60, 1, ["dakika"]), ("sa", 3600, 1, ["saat"]), ("gün", 86_400, 1, ["gun"]), ("hafta", 604_800, 1, []), ("ms", 1, 1000, ["milisaniye"]);
     "Veri" [0, 0, 0, 1, 0] => ("MB", 1 << 20, 1, ["megabayt"]), ("GB", 1 << 30, 1, ["gigabayt"]), ("KB", 1 << 10, 1, ["kilobayt"]), ("TB", 1 << 40, 1, ["terabayt"]), ("bayt", 1, 1, ["B", "byte"]), ("bit", 1, 8, []);
