@@ -277,6 +277,7 @@ impl Gezgin {
             Some(Some(m)) => m.clone(),
             Some(None) => tur_yazi(s, &tam),
             None => {
+                if let Some(e) = isler::ek_bilgi(&tam) { y.alinti.insert(s.no, Some(e.clone())); return e } // arama satırı zaten buldu: dosya bir daha okunmaz
                 let (no, sno, m) = (y.no, s.no, a.metin.clone());
                 y.alinti.insert(sno, None);
                 is_yolda(std::path::Path::new(&tam.clone()), move || { if let Some(x) = metin_gor::alinti_esz(std::path::Path::new(&tam), &m) { posta.gonder(move |g, _| if let Some(y) = g.bul(no) { y.alinti.insert(sno, Some(x)); }) } });

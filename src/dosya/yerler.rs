@@ -16,9 +16,11 @@ pub struct Yerler { pub hizli: Vec<(String, String, Simge)>, pub suruculer: Vec<
 
 fn bilinen(k: &GUID) -> Option<String> { unsafe { let p = SHGetKnownFolderPath(k, KF_FLAG_DONT_VERIFY, None).ok()?; let s = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); s } }
 /// Kullanıcının ev klasörü (kayıtlı sekme yokken açılır).
-pub fn ev() -> String { bilinen(&FOLDERID_Profile).unwrap_or_else(|| yol::PC.into()) }
-pub fn indirilenler() -> String { bilinen(&FOLDERID_Downloads).unwrap_or_else(ev) }
+/// Kabuğa sorulmaz: ilk kareden önce, arayüzde çağrılır.
+pub fn ev() -> String { std::env::var("USERPROFILE").ok().filter(|y| y.len() > 2).unwrap_or_else(|| yol::PC.into()) }
+pub fn indirilenler_esz() -> String { bilinen(&FOLDERID_Downloads).unwrap_or_else(ev) }
 fn var_esz(y: &str) -> bool { unsafe { GetFileAttributesW(&yol::genis(y)) != INVALID_FILE_ATTRIBUTES } }
+/// Sürücüye sorar: yalnız arka planda. Arayüz `Gezgin::ag_mi` kullanır.
 pub fn ag_surucusu(y: &str) -> bool { y.starts_with(r"\\") || yol::surucu(y).is_some_and(|k| unsafe { GetDriveTypeW(&HSTRING::from(k)) } == DRIVE_REMOTE) }
 fn surucu_esz(y: &str) -> Option<Surucu> {
     isci_hazirla();
@@ -74,6 +76,8 @@ impl Gezgin {
         for no in l { let s = self.pc_satirlari(); self.geldi_hepsi(no, s, p) }
     }
     pub fn pc_satirlari(&self) -> Vec<Satir> { self.yerler.suruculer.iter().map(|s| Satir { yol: Some(s.yol.clone()), ek: Some(if s.hazir { format!("{} boş", super::bicim::boyut(s.bos)) } else { String::new() }), ..Satir::yeni(s.ad(), true, s.toplam, 0, 0).anahtarla(&s.yol) }).collect() }
+    /// Ağ sürücüsü ya da paylaşım mı: diske sormadan, yan panelin bildiği sürücülerden. Henüz tanınmayan harf için `bilinmeyen`.
+    pub fn ag_mi(&self, y: &str, bilinmeyen: bool) -> bool { y.starts_with(r"\\") || yol::surucu(y).is_some_and(|k| self.yerler.suruculer.iter().find(|s| s.yol.eq_ignore_ascii_case(k)).map_or(bilinmeyen, |s| s.ag)) }
     pub fn sik_mi(&self, y: &str) -> bool { self.yerler.sik.iter().any(|s| s == y) }
     pub fn sik_degis(&mut self, y: String, ekle: bool, p: &Pencere) {
         if ekle == self.sik_mi(&y) { return }

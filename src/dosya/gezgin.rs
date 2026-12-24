@@ -10,7 +10,7 @@ pub struct Suren { no: u64, pub durum: Ilerleme, pub iptal: Iptal, sonra: Option
 pub struct Bildirim { pub yazi: String, pub son: f64, pub hata: bool, /** yanında "Geri al" düğmesi */ pub geri: bool }
 /// Adres kutusu açıkken: yazılan, öneriler ve seçili öneri.
 #[derive(Default)]
-pub struct Adres { pub metin: String, pub oneriler: Vec<String>, pub secili: Option<usize>, pub bilet: u64 }
+pub struct Adres { pub metin: String, pub oneriler: Vec<String>, pub secili: Option<usize>, pub bilet: u64, /** süren öneri taraması */ pub iptal: Iptal }
 pub type OdakIstek = Box<dyn Fn(&mut Girdi)>;
 /// Boş yerden çekilen seçim çerçevesi (içerik koordinatında).
 pub struct Kement { pub sag: bool, pub bas: (f32, f32), pub onceki: Secim }
@@ -33,6 +33,8 @@ pub struct Gezgin {
     /// Odaktaki satırın yeri: menü tuşu orada açar.
     pub odak_kutu: Kutu,
     pub soru_no: u64, pub baslik: String,
+    /// Silinmekte olan yollar: ikinci Del aynı öğeleri yeniden silmeye kalkmasın.
+    pub silinen: std::collections::HashSet<String>,
     pub odak_istek: Vec<OdakIstek>,
     sayac: u64, olcu: (f32, f32), kayit: usize, sakla: Option<Durum>,
 }
@@ -40,7 +42,7 @@ pub struct Gezgin {
 impl Gezgin {
     /// `acilan`: dışarıdan verilen klasör; yoksa son oturum.
     pub fn olustur(d: Durum, sik: Vec<String>, acilan: Option<String>) -> Gezgin {
-        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, baslik: String::new(), odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
+        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, baslik: String::new(), silinen: Default::default(), odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
         match acilan {
             Some(y) => { g.sekme_ekle(y); g.sakla = Some(d) }
             None => {
@@ -140,6 +142,7 @@ impl Gezgin {
     pub fn yukle(&mut self, no: u64, hedef: String, nasil: Nasil, p: &Pencere) {
         let (gizli, posta) = (self.gizli, p.posta::<Gezgin>());
         let pencere = p.hwnd().0 as isize;
+        let agda = self.ag_mi(&hedef, true);
         let Some(y) = self.bul(no) else { return };
         y.iptal.et();
         y.bilet += 1;
@@ -159,10 +162,12 @@ impl Gezgin {
             return isler::uzak_listele(hedef, iptal, Arc::new(move |c| { let ilk = ilk.swap(false, std::sync::atomic::Ordering::Relaxed); posta.gonder(move |g, p| g.parca(no, bilet, c, ilk, p)) }));
         }
         let (eski, suz) = if ayni && y.arama.is_none() { (Some(y.hepsi.clone()), y.aranan()) } else { Default::default() };
-        let yanitsiz = yerler::ag_surucusu(&hedef);
-        if yanitsiz { sonra(12_000, move || posta.gonder(move |g, p| if g.bul(no).is_some_and(|y| y.bilet == bilet && y.yukleme.is_some()) { g.basarisiz(no, 1460, p) })); }
+        // yanıt vermeyen ağ yeri 12 sn sonra bırakılır; satırlar gelmeye başladıysa yavaş bağlantı kesilmez
+        let canli = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if agda { let (c, h) = (canli.clone(), hedef.clone()); sonra(12_000, move || posta.gonder(move |g, p| g.sure_doldu(no, bilet, &h, c.load(std::sync::atomic::Ordering::Relaxed), p))); }
         is_yolda(std::path::Path::new(&hedef.clone()), move || {
             let dene = |l: &mut Liste, birikme: &mut Vec<Satir>| tara_esz(&hedef, gizli, &iptal, |s| {
+                canli.store(true, std::sync::atomic::Ordering::Relaxed);
                 if eski.is_some() { birikme.extend(s); return } // tazelemede eski liste, yenisi bitene kadar durur
                 *l = Arc::new(tara::ekle(l.as_ref().clone(), birlestir(None, s, &sonraki)));
                 let (h, g) = (l.clone(), duzenle(l, sira, &suz));
@@ -170,6 +175,7 @@ impl Gezgin {
             });
             let (mut l, mut birikme) = (Liste::default(), Vec::new());
             let mut s = dene(&mut l, &mut birikme);
+            canli.store(true, std::sync::atomic::Ordering::Relaxed); // yanıt geldi (hata da olsa): oturum penceresi açıkken süre dolmasın
             if let Err(k) = s { if hedef.starts_with(r"\\") && giris_ister(k) && !iptal.edildi() && nasil != Nasil::Yenile && windows_girisi_esz(&hedef, pencere) { s = dene(&mut l, &mut birikme) } }
             match s {
                 Ok(()) => { let l = match &eski { Some(e) => Arc::new(birlestir(Some(e), birikme, &sonraki)), None => l }; let g = duzenle(&l, sira, &suz); posta.gonder(move |x, p| x.geldi(no, bilet, l, g, sira, true, p)) }
@@ -247,6 +253,8 @@ impl Gezgin {
         y.arama = None;
         y.boyutlar.clear(); y.alinti.clear();
         if farkli { (y.hepsi, y.gor, y.odak, y.capa) = Default::default(); y.birak(); (y.kay, y.kay_kur, y.bos_alan) = (0.0, true, None) }
+        // açılan paylaşımın bilgisayarı Ağ listesine girer (sunucu ve FTP listelerini işler kendisi ekler)
+        if farkli && hedef.starts_with(r"\\") && !yol::sanal(&hedef) && !sinamada() { isler::ag_hatirla(hedef.clone()) }
         if yazi_kutusu { self.kement = None }
         self.kaydet(p);
     }
@@ -256,6 +264,8 @@ impl Gezgin {
         let Some((l, ad)) = y.sec_sonra.take() else { return };
         if y.yollari_sec(&l) { if ad { self.adlandir(p) } } else if !kesin { y.sec_sonra = Some((l, ad)) } // izleyicinin haberi henüz gelmemiş olabilir
     }
+    /// 12 sn doldu: ağ yerinden hiç yanıt gelmediyse okuma bırakılır.
+    pub(super) fn sure_doldu(&mut self, no: u64, bilet: u64, hedef: &str, canli: bool, p: &Pencere) { if !canli && self.ag_mi(hedef, false) && self.bul(no).is_some_and(|y| y.bilet == bilet && y.yukleme.is_some()) { self.basarisiz(no, 1460, p) } }
     fn basarisiz(&mut self, no: u64, k: u32, p: &Pencere) {
         let Some((hedef, nasil)) = self.bul(no).and_then(|y| y.yukleme.as_ref().map(|u| (u.hedef.clone(), u.nasil))) else { return };
         if k == 267 { // adres bir dosya: klasörünü aç, onu seç
@@ -281,7 +291,7 @@ impl Gezgin {
         let Some(y) = self.bul(no) else { return };
         y.izleyici = None;
         let (yer, posta, bilet) = (y.yol.clone(), p.posta::<Gezgin>(), y.bilet);
-        if yerler::ag_surucusu(&yer) { return }
+        if self.ag_mi(&yer, true) { return }
         is(move || {
             let var = |y: &str| std::path::Path::new(y).is_dir();
             if var(&yer) { return posta.gonder(move |g, p| { if g.bul(no).is_some_and(|y| y.bilet == bilet && dongu::zaman() - y.son_okuma > 2.0) { g.yukle(no, yer, Nasil::Yenile, p) } }) }
@@ -367,7 +377,8 @@ impl Gezgin {
         y.alinti.clear();
         (y.odak, y.kay, y.kay_kur) = (None, 0.0, true);
         let (no, bilet, kok, iptal) = (y.no, y.bilet, y.yol.clone(), y.iptal.clone());
-        isler::ara(kok, Arama { metin, icerik, gizli }, iptal, Arc::new(move |c| posta.gonder(move |g, p| g.bulundu(no, bilet, c, p))));
+        // arama kendi iş parçacıklarını açar: arayüzde değil
+        is(move || isler::ara(kok, Arama { metin, icerik, gizli }, iptal, Arc::new(move |c| posta.gonder(move |g, p| g.bulundu(no, bilet, c, p)))));
     }
     fn bulundu(&mut self, no: u64, bilet: u64, c: Parca, p: &Pencere) {
         let Some(y) = self.bul(no) else { return };
@@ -469,7 +480,7 @@ impl Gezgin {
     pub fn hemen_yaz(&self, p: &Pencere) { if !sinamada() { ayar::yaz("dosya.txt", &self.kayit_yazisi(p)); } }
     /// Pencereye dönüldü: izlenemeyen ağ klasörü eskimiş olabilir.
     pub fn one_geldi(&mut self, p: &Pencere) {
-        let l: Vec<(u64, String)> = self.yerler_acik().filter(|y| y.hazir && y.yukleme.is_none() && y.arama.is_none() && y.adlanan.is_none() && y.hepsi.len() <= 10_000 && dongu::zaman() - y.son_okuma > 5.0 && !yol::sanal(&y.yol) && yerler::ag_surucusu(&y.yol)).map(|y| (y.no, y.yol.clone())).collect();
+        let l: Vec<(u64, String)> = self.yerler_acik().filter(|y| y.hazir && y.yukleme.is_none() && y.arama.is_none() && y.adlanan.is_none() && y.hepsi.len() <= 10_000 && dongu::zaman() - y.son_okuma > 5.0 && !yol::sanal(&y.yol) && self.ag_mi(&y.yol, false)).map(|y| (y.no, y.yol.clone())).collect();
         for (no, y) in l { self.yukle(no, y, Nasil::Yenile, p) }
     }
 }

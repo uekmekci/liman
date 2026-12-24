@@ -43,7 +43,7 @@ impl Gorunum for Gezgin {
             }
             // sekmelerin üstünde teker: yan sekmeye
             Olay::Teker { y, dikey, .. } if *y < ust::CIZGI && *dikey != 0.0 && self.sorular.is_empty() => { let i = if *dikey > 0.0 { self.aktif.checked_sub(1) } else { Some(self.aktif + 1) }; if let Some(i) = i { self.sekme_sec(i, p) } true }
-            Olay::Tus { tus, ctrl, shift, alt, .. } => self.tus(*tus, *ctrl, *shift, *alt, p),
+            Olay::Tus { tus, ctrl, shift, alt, tekrar } => *tekrar && self.tekrarsiz(*tus, p) || self.tus(*tus, *ctrl, *shift, *alt, p),
             Olay::Yazi(k) => self.harf(*k, p),
             Olay::Boyut | Olay::Tasindi => { self.boyutlandi(p); false }
             Olay::Etkin(true) => { ayarlar::uygula(); self.one_geldi(p); false }
@@ -110,8 +110,6 @@ fn pencere(g: Gezgin, d: &durum::Durum) -> windows::core::Result<Pencere> {
     isler::giris_soran(Arc::new(move |s, h, y| posta.gonder(move |g, p| g.sor(Soru::giris(s, h, y), p))));
     let posta = p.posta::<Gezgin>();
     isler::birakma_bildir(Arc::new(move |d| posta.gonder(move |g, p| g.getirilen(d, p))));
-    let p2 = p.clone();
-    isler::birakma_kur(&p, move |o| p2.ile::<Gezgin, _>(|g, p| g.birakma(o, p)).flatten());
     p.dinle(WM_DEVICECHANGE);
     Ok(p)
 }
@@ -132,11 +130,14 @@ pub fn calistir(yol_: Option<PathBuf>) -> ! {
     let p = match pencere(g, &d) { Ok(p) => p, Err(h) => { ayar::kaydet_satir("hata.txt", &format!("dosyalar penceresi: {h}")); dongu::bitir(1) } };
     p.goster(); // ilk kare: hiçbir klasör okunmadan
     if d.kapli { p.kapla_degis() }
+    // bırakma hedefi kabuk kitaplıklarını yükler: ilk kare yola çıktıktan sonra
+    let p2 = p.clone();
+    isler::birakma_kur(&p, move |o| p2.ile::<Gezgin, _>(|g, p| g.birakma(o, p)).flatten());
     p.ile::<Gezgin, _>(|g, p| g.basla(p));
     let posta = p.posta::<Gezgin>();
     tek::dinle("dosya", move |k| posta.gonder(move |g, p| g.disaridan(k.into_iter().next().filter(|y| !y.is_empty()), p)));
     sistem_dinle(|o| if o == SistemOlay::BizimAyar { ayarlar::yenile() });
-    is(|| { let _ = std::fs::remove_dir_all(std::env::temp_dir().join("WinBarDesktop-ftp")); });
+    if tek::ilk_mi("dosya") { isler::gecici_temizle() } // yanıt vermeyen eski penceremiz varsa dosyaları onundur
     dongu::calistir();
     dongu::bitir(0)
 }

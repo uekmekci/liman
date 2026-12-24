@@ -72,7 +72,8 @@ impl Izleyici {
     pub fn yeni(klasor: &str, gizli: bool, v: impl Fn(Haber) + Send + 'static) -> Izleyici {
         let z = Arc::new(Zil(unsafe { CreateEventW(None, true, false, None) }.map_or(0, |h| h.0 as isize)));
         let (z2, k) = (z.clone(), klasor.to_string());
-        let _ = std::thread::Builder::new().name("izleyici".into()).stack_size(1 << 18).spawn(move || { VER.with(|x| *x.borrow_mut() = Some(Box::new(v))); unsafe { dongu(&k, gizli, HANDLE(z2.0 as _)) }; kapat(); });
+        // iş parçacığı açmak yüklü bilgisayarda onlarca ms sürebiliyor: arayüzde değil, işçide açılır
+        crate::cekirdek::is(move || { let _ = std::thread::Builder::new().name("izleyici".into()).stack_size(1 << 18).spawn(move || { crate::cekirdek::dongu::arka_oncelik(); VER.with(|x| *x.borrow_mut() = Some(Box::new(v))); unsafe { dongu(&k, gizli, HANDLE(z2.0 as _)) }; kapat(); }); });
         Izleyici(z)
     }
 }
@@ -150,9 +151,11 @@ mod sinama {
         let l = Arc::new(Mutex::new(Vec::new()));
         let l2 = l.clone();
         let i = Izleyici::yeni(&yazi(&d), false, move |h| kilit(&l2).push(match h { Haber::Degisti(d) => d.into_iter().map(|x| format!("{}{}{}", x.eski.map_or(String::new(), |e| e + ">"), x.ad, x.satir.map_or("-".into(), |s| s.boyut.to_string()))).collect::<Vec<_>>().join(" "), _ => "başka".into() }));
-        std::thread::sleep(Duration::from_millis(150));
-        std::fs::write(d.join("a.txt"), b"abc").unwrap();
-        let bekle = |s: &str| { for _ in 0..300 { if kilit(&l).iter().any(|x| x.contains(s) || x == "başka") { return true } /* yük altında Windows "baştan oku" diyebilir: o da doğru yanıt */ std::thread::sleep(Duration::from_millis(10)); } false };
+        let bekle = |s: &str| { for i in 0..1500 {
+            // izleyici yük altında geç başlayabilir: ilk yazma, haberi gelene kadar yinelenir
+            if s == "a.txt3" && i % 25 == 0 { std::fs::write(d.join("a.txt"), b"abc").unwrap() }
+            if kilit(&l).iter().any(|x| x.contains(s) || x == "başka") { return true } /* yük altında Windows "baştan oku" diyebilir: o da doğru yanıt */ std::thread::sleep(Duration::from_millis(10));
+        } false };
         assert!(bekle("a.txt3"), "{:?}", kilit(&l));
         std::fs::rename(d.join("a.txt"), d.join("b.txt")).unwrap(); assert!(bekle("a.txt>b.txt3"), "{:?}", kilit(&l));
         std::fs::remove_file(d.join("b.txt")).unwrap(); assert!(bekle("b.txt-"), "{:?}", kilit(&l));

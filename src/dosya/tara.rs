@@ -129,6 +129,7 @@ pub fn isci_hazirla() {
 /// Klasörü okur; satırlar `ver`e parça parça gider: ilki ~8 ms'de, sonrakiler 150 ms'de bir. Hata: Windows hata kodu.
 pub fn tara_esz(klasor: &str, gizli: bool, iptal: &Iptal, mut ver: impl FnMut(Vec<Satir>)) -> std::result::Result<(), u32> {
     isci_hazirla();
+    if iptal.edildi() { return Err(ERROR_CANCELLED.0) } // sırada beklerken vazgeçildi: diske hiç gitme
     let mut d = WIN32_FIND_DATAW::default();
     let h = match bul(&yol::birlestir(klasor, "*"), &mut d) { Ok(h) => h, Err(2 | 18) => return Ok(()), Err(k) => return Err(k) };
     let (mut l, mut son, mut aralik) = (Vec::with_capacity(512), Instant::now(), Duration::from_millis(8));

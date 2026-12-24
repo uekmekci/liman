@@ -78,8 +78,9 @@ impl Ozellik {
 fn windows_ozellikleri(y: String) {
     use windows::{Win32::UI::Shell::*, core::*};
     if sinamada() { return }
-    thread_local! { static K: Sta = Sta::yeni("ozellikler"); }
-    K.with(|k| k.calistir(move || unsafe {
+    static K: std::sync::OnceLock<Sta> = std::sync::OnceLock::new();
+    // daire ilk kullanımda işçide kurulur: iş parçacığı açmak arayüzü bekletmesin
+    is(move || K.get_or_init(|| Sta::yeni("ozellikler")).calistir(move || unsafe {
         let y = HSTRING::from(y);
         let mut b = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_INVOKEIDLIST, lpVerb: w!("properties"), lpFile: PCWSTR(y.as_ptr()), nShow: 5, ..Default::default() };
         let _ = ShellExecuteExW(&mut b);
