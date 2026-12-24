@@ -49,7 +49,12 @@ pub enum Islem {
 }
 
 /// Yazılmakta olan metin.
-pub struct Duzenle { pub i: Isaret, pub satirlar: Vec<String>, pub s: usize, pub eski: Option<usize>, pub odakla: bool, /** satır, son geri silmeden önce de boştu */ pub bostu: bool }
+pub struct Duzenle { pub i: Isaret, pub satirlar: Vec<String>, pub s: usize, pub eski: Option<usize>, pub odakla: bool, /** satırın kutu numarası: her geçişte yenidir, başka satırın imleci ve geri alması karışmaz */ pub no: usize, /** kutuya gidince imlecin yeri (bayt) */ pub imlec: Option<usize> }
+impl Duzenle {
+    /// `s` satırına geçer, imleç `imlec` baytında.
+    pub fn satira(&mut self, s: usize, imlec: usize) { static NO: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1); (self.s, self.no, self.imlec, self.odakla) = (s, NO.fetch_add(1, std::sync::atomic::Ordering::Relaxed), Some(imlec), true) }
+    pub fn kutu(&self) -> u64 { kimlik(("yazi", self.no)) }
+}
 
 pub struct Oturum {
     pub ekranlar: Vec<Ekran>,
@@ -130,7 +135,9 @@ impl Oturum {
         let i = match eski { Some(k) => (*self.l[k]).clone(), None => { let k = Tip::Yazi.kalinlik(self.tercih.kalin) * self.olcek(); let p = self.nokta(); Isaret::yeni(Tip::Yazi, n(p.x.floor(), (p.y - k * SATIR / 2.0).floor()), Renk::h(RENKLER[self.tercih.renk].0), k) } };
         let satirlar: Vec<String> = i.yazi.split('\n').map(str::to_string).collect();
         self.secili = None;
-        self.yazi = Some(Duzenle { s: satirlar.len() - 1, bostu: satirlar.last().is_some_and(|s| s.is_empty()), i, satirlar, eski, odakla: true });
+        let mut d = Duzenle { s: 0, i, satirlar, eski, odakla: true, no: 0, imlec: None };
+        d.satira(d.satirlar.len() - 1, usize::MAX);
+        self.yazi = Some(d);
     }
     pub fn yazi_bitir(&mut self) {
         let Some(mut d) = self.yazi.take() else { return };

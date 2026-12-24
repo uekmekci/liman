@@ -255,14 +255,17 @@ impl Gorunum for Yuzey {
             let tk = kutu(x, y, (w + 24.0).max(72.0), h * d.satirlar.len() as f32).ic2(-6.0, -3.0);
             c.cerceve(tk, 5.0, Renk::SIYAH.alfa(0.35), 2.5);
             c.cerceve(tk.ic(0.75), 4.5, Renk::BEYAZ.alfa(0.9), 1.0);
-            for (j, s) in d.satirlar.iter_mut().enumerate() {
+            // satır başında geri silme üst satırla birleştirir (tuş kutunundur, kutu işlemeden önce bakılır)
+            if d.s > 0 && c.gi.metin_secimi(d.kutu()) == (0, 0) && c.gi.metin_bekleyen(d.kutu(), VK_BACK, false) { let a = d.satirlar.remove(d.s); let u = d.satirlar[d.s - 1].len(); d.satirlar[d.s - 1] += &a; d.satira(d.s - 1, u) }
+            let mut git = None;
+            for j in 0..d.satirlar.len() {
                 let sk = kutu(x, y + j as f32 * h, tk.w - 6.0, h);
-                if j != d.s { c.yazi(sk, s, st); continue }
-                let id = kimlik(("yazi", j));
-                if std::mem::take(&mut d.odakla) { c.gi.odakla(id); c.surdur() }
-                c.metin_kutusu(id, sk, s, "Yazı", st);
-                if !s.is_empty() { d.bostu = false }
+                if j != d.s { if c.bolge_ayrinti(kimlik(("yazi-satir", j)), sk, Imlec::Yazi, false, &d.satirlar[j], Rol::Metin).basti { git = Some(j) } c.yazi(sk, &d.satirlar[j], st); continue }
+                let id = d.kutu();
+                if std::mem::take(&mut d.odakla) { c.gi.odakla(id); if let Some(k) = d.imlec.take() { c.gi.metin_araligi(id, k, k) } c.surdur() }
+                c.metin_kutusu(id, sk, &mut d.satirlar[j], "Yazı", st);
             }
+            if let Some(j) = git { d.satira(j, usize::MAX); c.surdur() }
             o.cubuklar.push((i, tk));
         }
 
@@ -330,8 +333,6 @@ impl Gorunum for Yuzey {
             Olay::TusBirak { tus } => {
                 match VIRTUAL_KEY(*tus) {
                     VK_SHIFT => { o.shift = false; if !matches!(o.islem, Islem::Yok) { o.kaydi(); drop(o); hepsini_yenile() } }
-                    // boş satırda geri silme bir üst satıra çıkar (tuşun kendisi metin kutusunundur, buraya yalnız bırakılışı gelir)
-                    VK_BACK => if let Some(d) = &mut o.yazi { let bos = d.satirlar[d.s].is_empty(); if bos && d.bostu && d.s > 0 { d.satirlar.remove(d.s); d.s -= 1; d.odakla = true } d.bostu = bos; p.yenile() },
                     _ => {}
                 }
                 false
@@ -373,13 +374,13 @@ impl Yuzey {
             return true;
         }
         if let Some(d) = &mut o.yazi {
+            let (a, b) = p.girdi(|g| g.metin_secimi(d.kutu())).unwrap_or_default();
             match v {
-                VK_RETURN => { let k = d.s + 1; d.satirlar.insert(k, String::new()); (d.s, d.bostu) = (k, true) }
-                VK_UP if d.s > 0 => d.s -= 1,
-                VK_DOWN if d.s + 1 < d.satirlar.len() => d.s += 1,
+                VK_RETURN => { let s = &mut d.satirlar[d.s]; let (a, b) = (a.min(s.len()), b.min(s.len())); let y = s.split_off(b); s.truncate(a); d.satirlar.insert(d.s + 1, y); d.satira(d.s + 1, 0) }
+                VK_UP if d.s > 0 => d.satira(d.s - 1, b),
+                VK_DOWN if d.s + 1 < d.satirlar.len() => d.satira(d.s + 1, b),
                 _ => return false,
             }
-            d.odakla = true;
             p.yenile();
             return true;
         }
@@ -739,6 +740,23 @@ pub mod sinama {
         s.tikla("Diğer"); let m = sahne_bul::<MenuGorunum>().unwrap(); m.tikla("Farklı kaydet…"); s.durul(); assert_eq!(d.istek.borrow_mut().pop(), Some(Cikis::Farkli));
         // klavyeyle: Tab ile düğmeye gel, Enter onu çalıştırır
         s.t(VK_TAB); s.t(VK_RETURN); assert_eq!(d.istek.borrow_mut().pop(), Some(Cikis::Kaydet), "odak sıradaki düğmede");
+        gok::ani_sabitle(None);
+    }
+    /// Her yazı kendi imleci ve geri almasıyla başlar; satırlar ortadan bölünür, birleşir, tıklanır.
+    #[test] fn yazi_satirlari() {
+        sinama_baslat();
+        let d = tek(18.3, 0x5B3A6E);
+        let s = &d.s[0];
+        let l = || d.o.borrow().yazi.as_ref().unwrap().satirlar.clone();
+        let z = || s.tus(VK_Z, true, false, false);
+        d.o.borrow_mut().sec(px(300, 130, 1380, 800)); s.durul();
+        s.t(VK_T); s.tikla_yer(320.0, 200.0); s.yaz("bir"); s.tus(VK_RETURN, true, false, false);
+        s.tikla_yer(320.0, 400.0); s.yaz("iki"); for _ in 0..6 { z(); assert!(!l()[0].contains('b'), "geri al önceki yazıyı getirdi: {:?}", l()) }
+        s.yaz("önemlisatır"); for _ in 0..5 { s.t(VK_LEFT) } s.t(VK_RETURN); assert_eq!(l(), ["önemli", "satır"], "Enter satırı imleçten böler");
+        s.yaz("k"); assert_eq!(l(), ["önemli", "ksatır"]); s.t(VK_BACK); s.t(VK_BACK); assert_eq!(l(), ["önemlisatır"], "satır başında geri silme birleştirir"); s.yaz("-"); assert_eq!(l(), ["önemli-satır"]);
+        s.t(VK_END); s.t(VK_RETURN); s.yaz("alt"); s.t(VK_UP); s.t(VK_HOME); s.t(VK_BACK); assert_eq!(l().len(), 2, "ilk satırın başında silinecek bir şey yok"); s.yaz(">"); assert_eq!(l(), [">önemli-satır", "alt"]);
+        let k = s.bul("alt").expect("öbür satır tıklanır"); s.tikla_yer(k.mx(), k.my()); s.yaz("ta"); assert_eq!(l(), [">önemli-satır", "altta"]);
+        s.tus(VK_RETURN, true, false, false); s.t(VK_V); s.cift_tikla_yer(330.0, 400.0); s.yaz("!"); assert_eq!(l(), [">önemli-satır", "altta!"], "yeniden düzenlerken imleç sondadır");
         gok::ani_sabitle(None);
     }
     #[test] fn dar_ve_cok_ekran() {
