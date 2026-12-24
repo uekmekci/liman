@@ -13,7 +13,7 @@ const BUYUK: u64 = 1 << 20;
 struct Kalem { k: Oge, hedef: String, /** hedefteki aynı adlı dosyanın yerine */ degistir: bool, /** hedefte üstü de yeni oluşuyor */ ic: bool, /** planın hangi kaynağından */ kok: usize, baglanti: bool }
 /// Motorun sonucu.
 #[derive(Default)]
-pub struct Olan { /** kaynağı eksiksiz biten kaynak sıraları */ pub tamam: usize, pub hatalar: Vec<String>, /** en üst düzeyde yeni oluşanlar: (kaynak, hedef) */ pub yeni: Vec<(String, String)>, /** listede seçilecekler */ pub sec: Vec<String>, pub vazgecti: bool }
+pub struct Olan { /** kaynağı eksiksiz biten kaynak sıraları */ pub tamam: usize, pub hatalar: Vec<String>, /** en üst düzeyde yeni oluşanlar: (kaynak, hedef) */ pub yeni: Vec<(String, String)>, /** listede seçilecekler */ pub sec: Vec<String>, /** birleşip boşaldığı için silinen kaynak klasörler, en derindeki önce: (yol, öznitelik) */ pub bosalan: Vec<(String, u32)>, pub vazgecti: bool }
 
 static SORAN: Mutex<Option<CakismaSor>> = Mutex::new(None);
 pub fn soran(f: CakismaSor) { *kilit(&SORAN) = Some(f) }
@@ -91,10 +91,13 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
     }
     // ---- sorular: ilk bayttan önce, tek tek ya da hepsine birden
     let (mut hep, mut atla, mut n) = (None, HashSet::new(), cakisan.len());
+    let mut ezilen = HashSet::new();
     let mut alinan: HashSet<String> = if n > 0 { plan.iter().map(|p| anahtar(&p.hedef)).collect() } else { HashSet::new() };
     for (j, e) in cakisan {
         n -= 1;
         let y = match hep { Some(y) => y, None => { i.yaz(ne, -1.0, "yanıtın bekleniyor"); let (y, h) = sor(i, plan[j].k.clone(), e, n); if h { hep = Some(y) } y } };
+        // harfe duyarlı klasörden (WSL) gelen `a.txt` ile `A.txt` aynı yere düşer: ikincisi az önce konanı ezmesin
+        let y = if y == CakismaYanit::UzerineYaz && !ezilen.insert(anahtar(&plan[j].hedef)) { CakismaYanit::IkisiniDeTut } else { y };
         match y {
             CakismaYanit::Vazgec => return Olan { vazgecti: true, ..o },
             CakismaYanit::Atla => { atla.insert(j); }
@@ -118,7 +121,7 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
         plan = kalan;
     }
     if !plan.is_empty() && !o.vazgecti { aktar(i, &plan, tasi, ne, &mut o, &mut bozuk) }
-    if tasi { for k in bos_kalacak.iter().rev() { let _ = bosu_sil(k); } } // birleşen klasör ancak boşaldıysa gider
+    if tasi { for k in bos_kalacak.into_iter().rev() { let a = oznitelik(&k).unwrap_or(0); if bosu_sil(&k).is_ok() { o.bosalan.push((k, a)) } } } // birleşen klasör ancak boşaldıysa gider
     o.vazgecti |= i.dur();
     o.tamam = if o.vazgecti { let bitti: HashSet<&String> = o.yeni.iter().map(|y| &y.0).collect(); ciftler.iter().enumerate().filter(|(n, c)| !bozuk[*n] && bitti.contains(&c.0)).count() } else { (0..ciftler.len()).filter(|n| !bozuk[*n] && !atlanan.contains(n)).count() };
     o.sec = ciftler.iter().enumerate().filter(|(n, _)| !bozuk[*n]).map(|(_, c)| c.1.clone()).filter(|h| var(h)).collect();
@@ -129,9 +132,11 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
 pub fn yerinden_al(k: &str, h: &str, degistir: bool) -> std::result::Result<(), u32> {
     let dene = || unsafe { MoveFileExW(&w(k), &w(h), if degistir { MOVEFILE_REPLACE_EXISTING } else { Default::default() }) }.map_err(|e| kod(&e));
     let mut r = dene();
-    if degistir && r == Err(5) { salt_okunuru_kaldir(h); r = dene() }
+    let eski = if degistir && r == Err(5) { salt_okunuru_kaldir(h) } else { None };
+    if eski.is_some() { r = dene() }
     // virüs tarayıcısı ya da dizinleyici az önce açmış olabilir: bırakması için ~1 sn tanınır ("erişim yok" çoğu kez kalıcıdır, bir kez denenir)
     for ms in [60, 120, 240, 480] { if !(r == Err(32) || r == Err(5) && ms == 60) { break } std::thread::sleep(Duration::from_millis(ms)); r = dene() }
+    if r.is_err() { oznitelik_koy(h, eski) }
     r
 }
 /// İçinde açık dosya olan klasör taşınırken Windows yalnız "erişim yok" der: hakkımız varsa neden budur, "yönetici ol" denmez.
@@ -140,7 +145,9 @@ fn tasima_hatasi(k: &str, h: &str, e: u32) -> String {
     if e == 5 && klasor_mu(k) && hak(k, DELETE) && hak(ust_klasor(h), FILE_ADD_SUBDIRECTORY) { return format!("{}: içinde açık bir dosya var; kullanan programı kapatıp yeniden dene", son_ad(k)) }
     hata_satiri(k, e)
 }
-fn salt_okunuru_kaldir(y: &str) { if let Ok(a) = oznitelik(y) { if a & FILE_ATTRIBUTE_READONLY.0 != 0 { unsafe { let _ = SetFileAttributesW(&w(y), FILE_FLAGS_AND_ATTRIBUTES(a & !FILE_ATTRIBUTE_READONLY.0)); } } } }
+/// Dönen: kaldırıldıysa önceki öznitelikler (iş yine olmazsa geri konur).
+fn salt_okunuru_kaldir(y: &str) -> Option<u32> { let a = oznitelik(y).ok().filter(|a| a & FILE_ATTRIBUTE_READONLY.0 != 0)?; oznitelik_koy(y, Some(a & !FILE_ATTRIBUTE_READONLY.0)); Some(a) }
+fn oznitelik_koy(y: &str, a: Option<u32>) { if let Some(a) = a { unsafe { let _ = SetFileAttributesW(&w(y), FILE_FLAGS_AND_ATTRIBUTES(a)); } } }
 pub fn rastgele() -> String { use std::hash::{BuildHasher, Hasher}; format!("{:012x}", std::collections::hash_map::RandomState::new().build_hasher().finish() >> 16) }
 
 /// Kopyalama aşaması: önce klasörler, sonra dosyalar (diskin kaldırdığı kadar iş parçacığıyla), en son klasör tarihleri ve kaynakların silinmesi.
@@ -258,20 +265,21 @@ fn kaynagi_birak(k: &Kalem) -> std::result::Result<(), u32> {
 pub fn bosu_sil(y: &str) -> std::result::Result<(), u32> {
     let sil = || unsafe { RemoveDirectoryW(&w(y)) }.map_err(|e| kod(&e));
     match sil() {
-        Err(5) => { let a = oznitelik(y)?; salt_okunuru_kaldir(y); sil().inspect_err(|_| unsafe { let _ = SetFileAttributesW(&w(y), FILE_FLAGS_AND_ATTRIBUTES(a)); }) }
+        Err(5) => { let a = salt_okunuru_kaldir(y); sil().inspect_err(|_| oznitelik_koy(y, a)) }
         r => r,
     }
 }
 /// Tek dosya, bağlantı ya da boş klasör; salt okunurluk ve anlık kilitler aşılır.
 fn sil_bir(y: &str, klasor: bool) -> std::result::Result<(), u32> {
     #[cfg(test)] assert!(y.contains(r"\target\sinama\"), "sınama kendi alanının dışında silemez");
-    let mut son = 0;
+    let (mut son, mut eski) = (0, None);
     for n in 0..12 {
         match unsafe { if klasor { RemoveDirectoryW(&w(y)) } else { DeleteFileW(&w(y)) } } {
             Ok(()) => return Ok(()),
-            Err(e) => match kod(&e) { 2 | 3 => return Ok(()), k @ (5 | 32 | 145) => { son = k; if n == 0 && k == 5 { salt_okunuru_kaldir(y) } else if n > 2 && k == 5 { return Err(k) } else { std::thread::sleep(Duration::from_millis(40)) } }, k => return Err(k) },
+            Err(e) => match kod(&e) { 2 | 3 => return Ok(()), k @ (5 | 32 | 145) => { son = k; if n == 0 && k == 5 { eski = salt_okunuru_kaldir(y) } else if n > 2 && k == 5 { break } else { std::thread::sleep(Duration::from_millis(40)) } }, k => { son = k; break } },
         }
     }
+    oznitelik_koy(y, eski);
     Err(son)
 }
 /// Kalıcı silme: bağlantıların içine girilmez, en derinden yukarı. Dönen: (tamamlanan, hatalar).
@@ -344,7 +352,7 @@ fn kisayol(hedef: &str, klasor: &str) -> std::result::Result<String, String> {
 pub fn kopyala_is(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool) -> Sonuc {
     let o = klasore(i, kaynaklar, hedef, tasi);
     let n = o.yeni.len();
-    if n > 0 { if tasi { geri::ekle(format!("taşıma ({n} öğe)"), geri::Adim::Tasi(o.yeni.clone())) } else { geri::ekle(format!("kopyalama ({n} öğe)"), geri::Adim::Yeni(geri::izle(&o.yeni))) } }
+    if n > 0 { if tasi { geri::ekle(format!("taşıma ({n} öğe)"), geri::Adim::Tasi(o.yeni.clone(), o.bosalan.clone())) } else { geri::ekle(format!("kopyalama ({n} öğe)"), geri::Adim::Yeni(geri::izle(&o.yeni))) } }
     if o.vazgecti && o.yeni.is_empty() && o.hatalar.is_empty() { return olmadi("Durduruldu") }
     ozetle(if tasi { "taşındı" } else { "kopyalandı" }, o.tamam, kaynaklar.len(), o.vazgecti, o.hatalar, o.sec)
 }

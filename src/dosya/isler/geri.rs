@@ -2,13 +2,14 @@
 //! Dünya bu arada değiştiyse dokunmaz, nedenini söyler. Başarısız adım yığından düşer: aynı hataya takılıp kalınmaz.
 use super::{kopya, kutu::{self, Kutuda}, ortak::*, *};
 use std::sync::Mutex;
+use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW};
 
 const EN_COK: usize = 100;
 /// Oluşan öğe: kaynağı (kopyaysa), yeri, oluştuğu andaki parmak izi, kutudaysa yeri.
 #[derive(Clone, Debug)]
 pub struct Olusan { kaynak: String, k: Kutuda, iz: Option<Iz> }
 #[derive(Clone, Debug)]
-pub enum Adim { /** kutuya atılanlar */ Sil(Vec<Kutuda>), /** kopya, yeni klasör, zip… */ Yeni(Vec<Olusan>), /** (eski, yeni) */ Tasi(Vec<(String, String)>), Ad(Vec<(String, String)>) }
+pub enum Adim { /** kutuya atılanlar */ Sil(Vec<Kutuda>), /** kopya, yeni klasör, zip… */ Yeni(Vec<Olusan>), /** (eski, yeni); birleşince silinen boş klasörler */ Tasi(Vec<(String, String)>, Vec<(String, u32)>), Ad(Vec<(String, String)>) }
 #[derive(Clone, Debug)]
 struct Kayit { ad: String, adim: Adim }
 #[derive(Default)]
@@ -35,7 +36,7 @@ pub fn uygula(i: &Is, geri: bool) -> Sonuc {
         Ok(yeni) => { let ek = once.iter().zip(yollari(&k.adim)).find(|(a, b)| *a != b).map_or(String::new(), |(a, b)| format!(". “{}” adı dolu olduğundan “{}” adını aldı", son_ad(a), son_ad(&b))); let s = oldu(format!("{}: {}{ek}", if geri { "Geri alındı" } else { "Yinelendi" }, k.ad), yeni); let mut y = kilit(&YIGIN); if geri { y.ileri.push(k) } else { y.geri.push(k) } s }
         Err(e) => {
             // durdurulan adım yerinde kalır, kalanı yeniden denenebilir; yarım kalan yeniden silmenin kutuya gidenleri geri alınabilir
-            if let Adim::Tasi(l) = &mut k.adim { l.retain(|(e, y)| var(if geri { y } else { e })) }
+            if let Adim::Tasi(l, _) = &mut k.adim { l.retain(|(e, y)| var(if geri { y } else { e })) }
             let mut y = kilit(&YIGIN);
             match &k.adim { Adim::Sil(l) => if !geri && !l.is_empty() && l.iter().all(|k| k.yer.as_ref().is_some_and(|y| var(y))) { y.geri.push(k) }, _ if i.dur() => if geri { y.geri.push(k) } else { y.ileri.push(k) }, _ => {} }
             drop(y);
@@ -48,7 +49,11 @@ fn geri_adim(i: &Is, a: &mut Adim) -> Sonucu {
     match a {
         Adim::Sil(l) => koy(l),
         Adim::Yeni(l) => at(i, l).map(|_| vec![]),
-        Adim::Tasi(l) => tasi(i, &l.iter().map(|(e, y)| (y.clone(), e.clone())).collect::<Vec<_>>()),
+        Adim::Tasi(l, b) => {
+            let r = tasi(i, &l.iter().map(|(e, y)| (y.clone(), e.clone())).collect::<Vec<_>>())?;
+            for (y, a) in b.iter().rev() { if std::fs::create_dir_all(uzun(y)).is_ok() { unsafe { let _ = SetFileAttributesW(&w(y), FILE_FLAGS_AND_ATTRIBUTES(*a & 0x27)); } } }
+            Ok(r)
+        }
         Adim::Ad(l) => ad(&l.iter().rev().map(|(e, y)| (y.clone(), e.clone())).collect::<Vec<_>>()),
     }
 }
@@ -56,7 +61,7 @@ fn ileri_adim(i: &Is, a: &mut Adim) -> Sonucu {
     match a {
         Adim::Sil(l) => { let y: Vec<String> = l.iter().map(|k| k.yol.clone()).collect(); if let Some(y) = y.iter().find(|y| !var(y)) { return Err(format!("bulunamadı: {}", son_ad(y))) } if let Some((e, _)) = kutu::engel(i, &y) { return Err(e) } let (a, h) = kutu::at(i, &y); *l = a; h.into_iter().next().map_or(Ok(vec![]), Err) }
         Adim::Yeni(l) => { let mut k: Vec<Kutuda> = l.iter().map(|o| o.k.clone()).collect(); let r = koy(&mut k); for (o, k) in l.iter_mut().zip(k) { o.k = k } r }
-        Adim::Tasi(l) => tasi(i, l),
+        Adim::Tasi(l, b) => { let r = tasi(i, l)?; for (y, _) in b { let _ = kopya::bosu_sil(y); } Ok(r) }
         Adim::Ad(l) => ad(l),
     }
 }
