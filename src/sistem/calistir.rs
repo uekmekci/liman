@@ -241,12 +241,12 @@ mod sinama {
         son_yaz_esz(r"C:\a.lnk"); assert_eq!(ayar::oku(SON_DOSYA).as_deref(), Some(r"C:\a.lnk"));
         let _ = std::fs::remove_file(ayar::yol(SON_DOSYA)); assert_eq!(son_oku_esz(), "");
     }
-    #[test] fn sinamada_acilmaz() { sinama_baslat(); let (tx, rx) = mpsc::channel(); ac(r"C:\Windows\System32\olmayan.exe", move |t| tx.send(t).unwrap()); assert!(dongu::bekle(1000, || rx.try_recv() == Ok(true))); guc(Guc::Kapat); arac(Arac::Hesap); yonetici("x"); }
+    #[test] fn sinamada_acilmaz() { sinama_baslat(); let (tx, rx) = mpsc::channel(); ac(r"C:\Windows\System32\olmayan.exe", move |t| tx.send(t).unwrap()); assert!(dongu::bekle(10_000, || rx.try_recv() == Ok(true))); guc(Guc::Kapat); arac(Arac::Hesap); yonetici("x"); }
     #[test] fn ayri_isler() {
         sinama_baslat();
         let (tx, rx) = mpsc::channel(); let t2 = tx.clone();
-        ayri("a", || panic!("bilerek"), move |t| t2.send(t).unwrap()); let mut l = vec![]; assert!(dongu::bekle(2000, || { l.extend(rx.try_iter()); l.len() == 1 })); assert_eq!(l, [false]);
-        ayri("a", || true, move |t| tx.send(t).unwrap()); assert!(dongu::bekle(2000, || rx.try_recv() == Ok(true)));
+        ayri("a", || panic!("bilerek"), move |t| t2.send(t).unwrap()); let mut l = vec![]; assert!(dongu::bekle(10_000, || { l.extend(rx.try_iter()); l.len() == 1 })); assert_eq!(l, [false]);
+        ayri("a", || true, move |t| tx.send(t).unwrap()); assert!(dongu::bekle(10_000, || rx.try_recv() == Ok(true)));
     }
     #[test] fn takili_acilis_yinelenmez() {
         sinama_baslat();

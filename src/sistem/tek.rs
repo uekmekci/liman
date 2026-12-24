@@ -183,7 +183,7 @@ mod sinama {
     #[test] fn boru() {
         sinama_baslat();
         let k: &'static str = Box::leak(format!("sinamaboru{}", std::process::id()).into_boxed_str());
-        let b = Instant::now(); assert!(!gonder_esz(k, &[])); assert!(b.elapsed() < Duration::from_millis(100), "dinleyen yoksa hemen döner");
+        let b = Instant::now(); assert!(!gonder_esz(k, &[])); assert!(b.elapsed() < SINIR, "dinleyen yoksa hemen döner");
         let l = Arc::new(Mutex::new(Vec::new()));
         let l2 = l.clone(); dinle(k, move |v| kilit(&l2).push(v));
         assert!(dongu::bekle(10_000, || unsafe { WaitNamedPipeW(&boru_adi(k), 1) }.as_bool()), "boru açılmadı");
