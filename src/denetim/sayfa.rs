@@ -83,7 +83,7 @@ pub fn tara() {
     if durum().ag.radyo != Radyo::Acik { return }
     yerinde_degistir(|d| d.ag.araniyor = true);
     iste(Istek::AglariTara);
-    sureli(12_000, |d| d.ag.araniyor = false);
+    sureli("tara", 20_000, |d| d.ag.araniyor = false);
 }
 /// Kaydırılan bölge: levhalar içeriğin 8 dışına taşar, çubuk sağdaki paya düşer; üstte odak halkasına yer kalır. `f`: (içeriğin
 /// kutusu, içeriğin başı: satırların yeri buna göre tutulur).
@@ -217,7 +217,7 @@ fn baglan(o: AgOge, parola: Option<Parola>) {
     yerinde_degistir(move |d| { d.ag.deneniyor = Some(ad); d.ag.hata = None });
     let ad = o.ad.clone();
     iste(Istek::AgaBaglan(o, parola));
-    sureli(25_000, move |d| if d.ag.deneniyor.as_ref() == Some(&ad) { d.ag.deneniyor = None; d.ag.hata = Some((ad, AgHata::Olmadi)) });
+    sureli("ag", 35_000, move |d| if d.ag.deneniyor.as_ref() == Some(&ad) { d.ag.deneniyor = None; d.ag.hata = Some((ad, AgHata::Olmadi)) });
 }
 
 // ---------- Bluetooth
@@ -253,7 +253,7 @@ fn mavi(v: &mut Liste, c: &mut Ciz, mut a: Kutu, d: &Durum) {
             yerinde_degistir(move |d| { d.mavi.deneniyor = Some((id, y)); d.mavi.hata = None });
             iste(Istek::CihazBagla(x.id.clone(), y));
             let id = x.id.clone();
-            sureli(18_000, move |d| if d.mavi.deneniyor.as_ref().is_some_and(|z| z.0 == id) { d.mavi.deneniyor = None; if y { d.mavi.hata = Some(id) } });
+            sureli("mavi", 30_000, move |d| if d.mavi.deneniyor.as_ref().is_some_and(|z| z.0 == id) { d.mavi.deneniyor = None; if y { d.mavi.hata = Some(id) } });
         }
     });
 }
@@ -342,7 +342,7 @@ fn ekran(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu, d: &Durum) {
 pub fn ekranlari_sor(yeniden: bool) {
     yerinde_degistir(|d| for e in &mut d.parlaklik.dis { if e.hal == DisHal::Bilinmiyor { e.hal = DisHal::Soruluyor } });
     iste(Istek::EkranlariYokla(yeniden));
-    sureli(40_000, |d| for e in &mut d.parlaklik.dis { if e.hal == DisHal::Soruluyor { e.hal = DisHal::Yanitsiz } });
+    sureli("ekran", 60_000, |d| for e in &mut d.parlaklik.dis { if e.hal == DisHal::Soruluyor { e.hal = DisHal::Yanitsiz } });
 }
 
 // ---------- görünüm

@@ -40,6 +40,7 @@ impl Wlan {
         }
         Some(Wlan(h))
     }
+    fn yasiyor(&self) -> bool { unsafe { let mut l = std::ptr::null_mut(); let e = WlanEnumInterfaces(self.0, None, &mut l); if !l.is_null() { WlanFreeMemory(l as _) } e == 0 } }
     /// Bağlı bağdaştırıcı; yoksa ilki. (kimlik, bağlı mı)
     fn kart(&self) -> Option<(GUID, bool)> {
         unsafe {
@@ -92,10 +93,10 @@ fn birlestir(l: &[HamAg]) -> Vec<AgOge> {
     c.sort_by(|a, b| b.bagli.cmp(&a.bagli).then(b.sinyal.cmp(&a.sinyal)).then_with(|| a.ad.cmp(&b.ad)));
     c
 }
-/// Yeni ağın profili. Parolasız ağa kendiliğinden bağlanılmaz.
-fn profil_xml(ssid: &[u8], kimlik: DOT11_AUTH_ALGORITHM, sifre: DOT11_CIPHER_ALGORITHM, parola: Option<&str>) -> Option<Parola> {
+/// Ağın profili (`profil`: adı; kayıtlı ağınki ağın adından başka olabilir). Parolasız ağa kendiliğinden bağlanılmaz.
+fn profil_xml(profil: &str, ssid: &[u8], kimlik: DOT11_AUTH_ALGORITHM, sifre: DOT11_CIPHER_ALGORITHM, parola: Option<&str>) -> Option<Parola> {
     let k = |s: &str| s.chars().filter(|c| !c.is_control()).fold(String::new(), |mut y, c| { match c { '&' => y += "&amp;", '<' => y += "&lt;", '>' => y += "&gt;", '"' => y += "&quot;", '\'' => y += "&apos;", c => y.push(c) } y });
-    let ad = k(&String::from_utf8_lossy(ssid));
+    let (ad, profil) = (k(&String::from_utf8_lossy(ssid)), k(profil));
     let onalti: String = ssid.iter().map(|b| format!("{b:02X}")).collect();
     let (kim, sif) = match kimlik {
         DOT11_AUTH_ALGO_80211_OPEN => ("open", "none"), DOT11_AUTH_ALGO_OWE => ("OWE", "AES"), DOT11_AUTH_ALGO_WPA3_SAE => ("WPA3SAE", "AES"),
@@ -103,7 +104,7 @@ fn profil_xml(ssid: &[u8], kimlik: DOT11_AUTH_ALGORITHM, sifre: DOT11_CIPHER_ALG
         _ => return None,
     };
     let mut x = String::with_capacity(1600); // büyürken parolanın kopyası bellekte kalmasın
-    x += &format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{ad}</name><SSIDConfig><SSID><hex>{onalti}</hex><name>{ad}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{}</connectionMode><MSM><security><authEncryption><authentication>{kim}</authentication><encryption>{sif}</encryption><useOneX>false</useOneX></authEncryption>", if parola.is_some() { "auto" } else { "manual" });
+    x += &format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{profil}</name><SSIDConfig><SSID><hex>{onalti}</hex><name>{ad}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{}</connectionMode><MSM><security><authEncryption><authentication>{kim}</authentication><encryption>{sif}</encryption><useOneX>false</useOneX></authEncryption>", if parola.is_some() { "auto" } else { "manual" });
     if let Some(p) = parola { x += "<sharedKey><keyType>"; x += if p.len() == 64 { "networkKey" } else { "passPhrase" }; x += "</keyType><protected>false</protected><keyMaterial>"; let p = Parola(k(p)); x += &p.0; x += "</keyMaterial></sharedKey>" }
     x += "</security></MSM></WLANProfile>";
     Some(Parola(x))
@@ -118,7 +119,7 @@ impl Wlan {
         let profil = o.profil.clone().unwrap_or_else(|| o.ad.chars().filter(|c| !c.is_control()).collect());
         if yeni {
             let h = ham.iter().find(|h| String::from_utf8_lossy(&h.ssid).trim_matches('\0') == o.ad).ok_or(AgHata::Kapsam)?;
-            let x = profil_xml(&h.ssid, h.kimlik, h.sifre, parola.map(|p| p.0.as_str())).ok_or(AgHata::Olmadi)?;
+            let x = profil_xml(&profil, &h.ssid, h.kimlik, h.sifre, parola.map(|p| p.0.as_str())).ok_or(AgHata::Olmadi)?;
             let mut g: Vec<u16> = x.0.encode_utf16().chain([0]).collect();
             let mut nd = 0;
             let kur = |b: u32, nd: &mut u32| unsafe { WlanSetProfile(self.0, &kart, b, PCWSTR(g.as_ptr()), PCWSTR::null(), true, None, nd) };
@@ -195,10 +196,11 @@ pub fn calis(k: &'static Isci) {
     };
     loop {
         let m = k.al(acik.then_some(10_000));
-        if w.is_none() { w = Wlan::ac() }
+        if !w.as_ref().is_some_and(Wlan::yasiyor) { w = Wlan::ac() } // WLAN hizmeti yeniden başladıysa eski tutamaç ölüdür
         match m {
             Some(Mesaj::Istek(Istek::Acildi)) => acik = true,
             Some(Mesaj::Istek(Istek::Kapandi)) => { (acik, sayfa) = (false, false); continue }
+            Some(Mesaj::Istek(Istek::AglariBirak)) => { sayfa = false; continue }
             Some(Mesaj::Istek(Istek::AglariTara)) if !acik => continue, // izin panel kapandıktan sonra verildi
             Some(Mesaj::Istek(Istek::AglariTara)) => {
                 sayfa = true;
@@ -238,14 +240,17 @@ mod sinama {
         assert_eq!(l.iter().map(|o| (o.ad.as_str(), o.profil.is_some(), o.sinyal, o.guvenlik)).collect::<Vec<_>>(), [("Bağlı", true, 10, Guvenlik::Parola), ("Ev", true, 90, Guvenlik::Parola), ("Okul", false, 60, Guvenlik::Kurumsal), ("Kafe", false, 50, Guvenlik::Acik), ("Uzak", false, 20, Guvenlik::Parola)]);
     }
     #[test] fn profil() {
-        let p = |ad: &str, k, pr| profil_xml(ad.as_bytes(), k, DOT11_CIPHER_ALGO_CCMP, pr).map(|p| p.0.clone());
+        let p = |ad: &str, k, pr| profil_xml(ad, ad.as_bytes(), k, DOT11_CIPHER_ALGO_CCMP, pr).map(|p| p.0.clone());
         let x = p("A&B <ş>", DOT11_AUTH_ALGO_RSNA_PSK, Some("gizli\"&12")).unwrap();
         assert!(x.contains("<name>A&amp;B &lt;ş&gt;</name>") && x.contains("<hex>412642203CC59F3E</hex>") && x.contains("<keyMaterial>gizli&quot;&amp;12</keyMaterial>") && x.contains("WPA2PSK</authentication><encryption>AES") && x.contains("passPhrase") && x.contains(">auto<"));
         let u = "a".repeat(64); assert!(p("x", DOT11_AUTH_ALGO_WPA3_SAE, Some(&u)).unwrap().contains("networkKey"));
         let a = p("x", DOT11_AUTH_ALGO_80211_OPEN, None).unwrap(); assert!(!a.contains("sharedKey") && a.contains(">manual<") && a.contains("open</authentication><encryption>none"));
         assert!(p("x", DOT11_AUTH_ALGO_RSNA, None).is_none());
+        // kayıtlı ağın yeni parolası kendi kaydına yazılır; yoksa Windows eski parolayla bağlanmayı denerdi
+        let y = profil_xml("Ev 2", b"Ev", DOT11_AUTH_ALGO_RSNA_PSK, DOT11_CIPHER_ALGO_CCMP, Some("12345678")).unwrap(); assert!(y.0.contains("<name>Ev 2</name><SSIDConfig><SSID><hex>4576</hex><name>Ev</name>"));
         assert_eq!([neden(WLAN_REASON_CODE_MSMSEC_PSK_MISMATCH_SUSPECTED), neden(WLAN_REASON_CODE_KEY_MISMATCH), neden(WLAN_REASON_CODE_NO_VISIBLE_AP), neden(5)], [AgHata::Parola, AgHata::Parola, AgHata::Kapsam, AgHata::Olmadi]);
     }
+    #[test] fn olu_tutamac() { assert!(!std::mem::ManuallyDrop::new(Wlan(HANDLE(std::ptr::null_mut()))).yasiyor()); if let Some(w) = Wlan::ac() { assert!(w.yasiyor()) } }
     /// Yalnız okur, taramaz, konum izni isteyen işlev çağırmaz.
     #[test] fn okuma() { let w = Wlan::ac(); let h = hal(&w); eprintln!("wlan: {}, bağlı: {}, internet: {}, kablo: {:?}, sinyal: {}", w.is_some(), h.bagli.is_some(), h.internet, h.kablo, h.sinyal); }
 }

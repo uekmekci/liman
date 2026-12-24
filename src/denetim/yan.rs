@@ -31,7 +31,7 @@ pub fn ac(panel: &Pencere, s: Sayfa) {
         if acik() == Some(s) { return kapat(true) }
         let Some(y) = pencere().or_else(|| Pencere::ac(Ayar { yer: Some(panel.yer()), en_az: (10.0, 10.0), ..Ayar::yeni(Tur::Panel, "", EN + 2.0 * PAY, 300.0) }, Yan { l: Liste::default(), istenen: 0.0 }).ok()) else { return };
         PENCERE.with(|p| *p.borrow_mut() = Some(y.clone()));
-        if acik() == Some(Sayfa::Bluetooth) { iste(Istek::CihazlariIzle(false)) }
+        if let Some(e) = acik() { birak(e) }
         ACIK.with(|a| *a.borrow_mut() = Some((s, panel.clone())));
         y.ile::<Yan, _>(|v, _| v.l.satiri_kapat());
         y.girdi(|g| { g.odakla(0); g.kaydir_kur(kimlik("alt-liste"), 0.0) });
@@ -43,10 +43,12 @@ pub fn ac(panel: &Pencere, s: Sayfa) {
         panel.yenile();
     })
 }
+/// Listenin aygıtı artık izlenmesin.
+fn birak(s: Sayfa) { iste(if s == Sayfa::Wifi { Istek::AglariBirak } else { Istek::CihazlariIzle(false) }) }
 /// Listeyi kapatır. `odak`: liste kendi isteğiyle kapanıyor, öndelik panele dönsün (panel de kapanıyorsa gerekmez).
 pub fn kapat(odak: bool) {
     let Some((s, panel)) = ACIK.with(|a| a.borrow_mut().take()) else { return };
-    if s == Sayfa::Bluetooth { iste(Istek::CihazlariIzle(false)) }
+    birak(s);
     panel.yenile();
     let Some(y) = pencere() else { return };
     // yazılmış parola bellekte kalmasın (liste o an kendi karesindeyse kare bitince)

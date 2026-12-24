@@ -119,7 +119,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     let s = &k.s;
     s.tikla("Ağları göster"); let y = &k.yan(); assert_eq!((yan::acik(), k.sayfa(), istekler()), (Some(Sayfa::Wifi), Sayfa::Ana, vec![Istek::AglariTara])); k.png("wifi-taraniyor");
     // yanıt gelmezse ışık kendiliğinden söner
-    assert!(durum().ag.araniyor); y.zaman_ileri(12_100.0); assert!(!durum().ag.araniyor);
+    assert!(durum().ag.araniyor); y.zaman_ileri(20_100.0); assert!(!durum().ag.araniyor);
     y.tikla("Ağları yenile"); assert_eq!(istekler(), [Istek::AglariTara]); degistir(|d| d.ag.araniyor = false); y.durul();
     // yeni ağ: satır açılır, parola sorulur
     y.tikla("Komşu 5G"); y.yaz("1234"); y.t(VK_RETURN); y.durul(); assert!(istekler().is_empty()); k.png("wifi-kisa-parola");
@@ -132,7 +132,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     y.t(VK_ESCAPE); y.durul(); assert!(!y.var("Ağ parolası") && durum().ag.hata.is_none() && yan::acik() == Some(Sayfa::Wifi), "Esc önce satırı kapatır");
     // kayıtlı ağ tek tıkla; yanıtsız kalırsa süre dolar
     y.tikla("Ofis, Kayıtlı"); assert!(matches!(&istekler()[..], [Istek::AgaBaglan(o, None)] if o.ad == "Ofis"));
-    y.zaman_ileri(25_100.0); assert_eq!(durum().ag.hata, Some(("Ofis".into(), AgHata::Olmadi))); assert!(durum().ag.deneniyor.is_none()); k.png("wifi-olmadi");
+    y.zaman_ileri(35_100.0); assert_eq!(durum().ag.hata, Some(("Ofis".into(), AgHata::Olmadi))); assert!(durum().ag.deneniyor.is_none()); k.png("wifi-olmadi");
     // açık ağ önce uyarır; kurumsal ağ Windows'a devredilir
     y.tikla("Kafe Misafir, Şifresiz"); assert!(istekler().is_empty()); k.png("wifi-acik-ag"); y.tikla("Bağlan"); assert!(matches!(&istekler()[..], [Istek::AgaBaglan(o, None)] if o.ad == "Kafe Misafir")); degistir(|d| d.ag.deneniyor = None);
     y.tikla("Üniversite"); assert_eq!(istekler(), [Istek::Ac("ms-availablenetworks:".into())]); assert_eq!(k.komutlar.take(), [Komut::PanelKapat]);
@@ -144,7 +144,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     y.tikla("Uçak modu"); assert_eq!(istekler(), [Istek::Ucak(true)]);
     // Esc listeyi kapatır, panel kalır; ikinci Esc paneli kapatır
     y.t(VK_ESCAPE); y.durul(); assert!(yan::acik().is_none() && !y.p.gorunur() && s.p.gorunur());
-    s.t(VK_ESCAPE); s.durul(); s.zaman_ileri(500.0); assert!(!s.p.gorunur()); assert_eq!(istekler(), [Istek::Kapandi]);
+    s.t(VK_ESCAPE); s.durul(); s.zaman_ileri(500.0); assert!(!s.p.gorunur()); assert_eq!(istekler(), [Istek::AglariBirak, Istek::Kapandi]);
 }
 /// Kullanıcının kuralı: liste panelin yanında, ayrı açılır; karodaki okla (üzerine gelince değil); karonun kendisi radyoyu açıp kapar.
 #[test] fn yan_liste() {
@@ -165,7 +165,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     y.tikla("Wi-Fi açık"); assert_eq!(istekler(), [Istek::Wifi(false)]); s.durul(); assert!(s.var("Wi-Fi, Kapalı")); k.png("yan-wifi-kapali");
     degistir(|d| d.ag = dolu().ag); istekler();
     // öbür ok listeyi değiştirir, aynı ok kapatır
-    s.tikla("Aygıtları göster"); let y = k.yan(); assert_eq!((yan::acik(), istekler()), (Some(Sayfa::Bluetooth), vec![Istek::CihazlariIzle(true)])); assert!(y.var("WH-1000XM4") && !y.var("Ofis"));
+    s.tikla("Aygıtları göster"); let y = k.yan(); assert_eq!((yan::acik(), istekler()), (Some(Sayfa::Bluetooth), vec![Istek::AglariBirak, Istek::CihazlariIzle(true)])); assert!(y.var("WH-1000XM4") && !y.var("Ofis"));
     s.tikla("Aygıtları göster"); s.durul(); assert_eq!((yan::acik(), y.p.gorunur(), istekler()), (None, false, vec![Istek::CihazlariIzle(false)])); assert!(s.p.gorunur());
     // boyu içeriği kadardır; çok ağ sığmaz: kayar, satırlar klavyeyle gezilir
     s.tikla("Ağları göster"); let y = k.yan(); assert_eq!(istekler(), [Istek::AglariTara]); degistir(|d| d.ag.araniyor = false); y.durul(); let az = y.p.boyut().1;
@@ -175,7 +175,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     // yazılan parola liste kapanınca bellekte kalmaz; panel kapanınca liste de kapanır
     y.tikla("Ağ 39"); y.yaz("gizli parola"); assert!(k.l(|v| v.parola == "gizli parola"));
     panel::kapat::<DenetimIcerik>(&s.p); s.durul(); assert!(yan::acik().is_none() && !y.p.gorunur() && k.l(|v| v.parola.is_empty() && v.acilan.is_none()));
-    assert_eq!(istekler(), [Istek::Kapandi]);
+    assert_eq!(istekler(), [Istek::AglariBirak, Istek::Kapandi]);
     // kapandıktan sonra gelen yanıt bir şey açmaz
     degistir(|d| d.ag.hata = Some(("Ağ 39".into(), AgHata::Parola))); s.durul(); assert!(yan::acik().is_none() && !y.p.gorunur() && k.l(|v| v.acilan.is_none()));
 }
@@ -184,7 +184,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     let s = &k.s;
     s.tikla("Aygıtları göster"); let y = &k.yan(); assert_eq!(istekler(), [Istek::CihazlariIzle(true)]);
     y.tikla("Mutfak hoparlörü"); assert_eq!(istekler(), [Istek::CihazBagla("3".into(), true)]); k.png("mavi-baglaniyor");
-    y.zaman_ileri(18_100.0); assert!(durum().mavi.deneniyor.is_none() && durum().mavi.hata.as_deref() == Some("3")); k.png("mavi-olmadi");
+    y.zaman_ileri(30_100.0); assert!(durum().mavi.deneniyor.is_none() && durum().mavi.hata.as_deref() == Some("3")); k.png("mavi-olmadi");
     y.tikla("WH-1000XM4"); assert_eq!(istekler(), [Istek::CihazBagla("1".into(), false)]);
     y.tikla("Ayşe'nin telefonu"); y.tikla("Yeni aygıt ekle"); assert_eq!(istekler(), [Istek::Ac("ms-settings:bluetooth".into()), Istek::Ac("ms-settings:bluetooth".into())]);
     y.tikla("Bluetooth açık"); assert_eq!(istekler(), [Istek::Bluetooth(false)]); k.png("mavi-kapali");
@@ -206,7 +206,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     degistir(|d| d.parlaklik.dis = [("a", DisHal::Bilinmiyor), ("b", DisHal::Yanitsiz), ("c", DisHal::Desteklemiyor)].map(|(i, hal)| DisEkran { id: i.into(), ad: format!("Ekran {i}"), hal, deger: 0.0 }).into()); s.durul();
     s.tikla("Ekranları göster"); assert_eq!(istekler(), [Istek::EkranlariYokla(false)]); assert_eq!(durum().parlaklik.dis[0].hal, DisHal::Soruluyor); k.png("ekran-haller");
     s.tikla("Yanıt vermedi, yeniden sor"); assert_eq!(istekler(), [Istek::EkranlariYokla(true)]);
-    s.zaman_ileri(40_100.0); assert!(durum().parlaklik.dis[..2].iter().all(|e| e.hal == DisHal::Yanitsiz));
+    s.zaman_ileri(60_100.0); assert!(durum().parlaklik.dis[..2].iter().all(|e| e.hal == DisHal::Yanitsiz));
     s.tikla("Gece ışığı"); assert_eq!(istekler(), [Istek::Gece(true)]); s.tikla("Geri");
     s.tikla("Görünüm"); s.tikla("Çam"); assert_eq!(ayarlar::al().renk, Some(Renk::h(0x1B3F2F))); k.png("gorunum-cam");
     s.tikla("Duvar kâğıdından"); assert_eq!(ayarlar::al().renk, None);
@@ -243,7 +243,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
         k.s.tikla("Aygıtları göster"); k.yan(); k.png(&format!("konum{konum}-mavi"));
     }
     let k = ac(dolu(), 12.0, 0x3E6A8A, 0);
-    k.v(|v| v.tavan_kur(400.0)); degistir(|_| {}); k.s.durul(); assert_eq!(k.s.p.ile::<Panel<DenetimIcerik>, _>(|v, _| panel::Icerik::boyut(&v.i).1), Some(400.0)); k.png("kucuk-ekran");
+    k.v(|v| v.tavan_kur(400.0)); degistir(|d| d.ses.duzey = 0.5); k.s.durul(); assert_eq!(k.s.p.ile::<Panel<DenetimIcerik>, _>(|v, _| panel::Icerik::boyut(&v.i).1), Some(400.0)); k.png("kucuk-ekran");
     k.s.tekerle(k.s.p.boyut().0 / 2.0, 60.0, -3.0); k.s.tikla("Tüm ayarlar"); k.png("kucuk-ekran-alt");
 }
 /// Geçiş: çizgi bardan yükselir, üstünden geçtiği yer yeni sayfadır; hareket durulur. Klavye odağı görünür.
@@ -290,7 +290,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     y.tikla("Kapat"); dur(&k.s, "liste kapanınca");
     k.s.tikla("Ses çıkışları"); dur(&k.s, "ses sayfası"); k.s.tikla("Geri"); k.s.tikla("Görünüm"); dur(&k.s, "görünüm sayfası"); k.s.tikla("Geri");
     degistir(|d| d.parlaklik.dis[0].hal = DisHal::Bilinmiyor); k.s.tikla("Ekranları göster"); assert_eq!(durum().parlaklik.dis[0].hal, DisHal::Soruluyor); dur(&k.s, "ekrana sorulurken");
-    k.s.zaman_ileri(40_100.0); assert_eq!(durum().parlaklik.dis[0].hal, DisHal::Yanitsiz); dur(&k.s, "ekran yanıt vermedi");
+    k.s.zaman_ileri(60_100.0); assert_eq!(durum().parlaklik.dis[0].hal, DisHal::Yanitsiz); dur(&k.s, "ekran yanıt vermedi");
     let k = ac(Durum::default(), 12.0, 0x3E6A8A, 0); dur(&k.s, "ilk an (hiçbir şey okunmadı)");
 }
 /// Ekran sayfası açıkken takılan ekrana da sorulur; sonsuza dek "bilinmiyor" kalmaz.
@@ -320,3 +320,31 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     s.tikla_yer(c.mx(), c.my()); assert_eq!(istekler(), [], "kapanırken ikinci kez çalıştı");
 }
 fn kuyruga_git(s: &Sahne, x: f32, y: f32) { s.fare(x, y) }
+/// Panel açılınca her aygıt son değerini yineler: değişen yoksa kare çizilmez.
+#[test] fn av_ayni_deger_cizdirmez() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let kare = || { dongu::bekle(60, || false); k.s.p.girdi(|g| *g.hafiza::<u64>(kimlik("denetim-kare"))).unwrap() };
+    let b = kare();
+    let d = (*durum()).clone(); degistir(move |x| *x = d); assert_eq!(kare(), b, "değişmeyen değer paneli çizdirdi");
+    degistir(|d| d.ses.duzey = 0.9); assert!(kare() > b);
+}
+/// Eski aramanın ve denemenin süresi yenisini bitirmez.
+#[test] fn av_eski_sure() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    k.s.tikla("Ağları göster"); let y = k.yan();
+    y.zaman_ileri(15_000.0); degistir(|d| d.ag.araniyor = false); y.durul(); y.tikla("Ağları yenile"); y.zaman_ileri(6_000.0); assert!(durum().ag.araniyor, "ilk aramanın süresi ikincisini bitirdi");
+    y.tikla("Ofis, Kayıtlı"); y.zaman_ileri(30_000.0); degistir(|d| (d.ag.deneniyor, d.ag.hata) = (None, Some(("Ofis".into(), AgHata::Olmadi)))); y.durul();
+    y.tikla("Ofis, Kayıtlı"); y.zaman_ileri(6_000.0); assert_eq!(durum().ag.deneniyor.as_deref(), Some("Ofis"), "ilk denemenin süresi ikincisini bitirdi");
+    istekler();
+}
+/// Dokunmatik yüzeyin küçük adımları birikir; listede kaymış kaydırıcı başlığın üstündeki tekeri almaz.
+#[test] fn av_teker() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0); let s = &k.s;
+    let c = s.bul("Ses düzeyi").unwrap(); let b = durum().ses.duzey;
+    for _ in 0..10 { s.tekerle(c.mx(), c.my(), 0.1) } assert!((durum().ses.duzey - b - 0.02).abs() < 0.011, "bir çentiklik kaydırma: {b} -> {}", durum().ses.duzey);
+    degistir(|d| d.ses.uygulamalar = (0..9).map(|i| uyg(&format!("Uygulama {i}"), 0x4285F4, 0.5, false)).collect());
+    s.tikla("Ses çıkışları ve uygulamalar"); let g = s.bul("Uygulama 0 sesi").unwrap();
+    for _ in 0..20 { s.tekerle(s.bul("Hoparlör").map_or(g.x - 40.0, |k| k.x + 4.0), g.y - 40.0, -1.0) } istekler();
+    let ust = s.bul("Geri").unwrap(); for x in [ust.sag_x() + 60.0, ust.sag_x() + 120.0] { for y in 0..6 { s.tekerle(x, ust.y + y as f32 * 7.0, 1.0) } }
+    assert!(!istekler().iter().any(|i| matches!(i, Istek::UygSes(..))), "görünmeyen kaydırıcı tekeri aldı");
+}

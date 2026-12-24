@@ -91,7 +91,7 @@ pub fn dagit(i: Istek) {
         Parlaklik(_) => &[&PARLAKLIK],
         DisParlaklik(..) | EkranlariYokla(_) => &[&EKRAN],
         Wifi(_) | Bluetooth(_) | Ucak(_) => &[&RADYO],
-        AglariTara | AgaBaglan(..) | AgiKes | AgiUnut(_) => &[&AG],
+        AglariTara | AglariBirak | AgaBaglan(..) | AgiKes | AgiUnut(_) => &[&AG],
         CihazlariIzle(_) | CihazBagla(..) => &[&MAVI],
         Gece(_) | GucModu(_) => &[&GUC],
         Medya(k) => return medya::komut(*k),

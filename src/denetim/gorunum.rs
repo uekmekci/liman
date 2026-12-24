@@ -38,10 +38,12 @@ pub struct DenetimIcerik {
     /// Alt sayfadaki satırlar: ok tuşları bunlar arasında gezer.
     pub l: Liste,
     surukle: Option<Uyg>,
+    /// Tekerin henüz tam yüzdeye varmamış dönüşü.
+    teker: f32,
 }
 
 impl DenetimIcerik {
-    pub fn yeni() -> DenetimIcerik { let mut v = DenetimIcerik { sayfa: Sayfa::Ana, alt: Sayfa::Ana, acik: false, boy: 0.0, tavan: 700.0, kaydiricilar: vec![], l: Liste::default(), surukle: None }; v.boy = v.istenen_boy(); v }
+    pub fn yeni() -> DenetimIcerik { let mut v = DenetimIcerik { sayfa: Sayfa::Ana, alt: Sayfa::Ana, acik: false, boy: 0.0, tavan: 700.0, kaydiricilar: vec![], l: Liste::default(), surukle: None, teker: 0.0 }; v.boy = v.istenen_boy(); v }
     fn dogal_boy(&self) -> f32 { PAY + PAY_BAR + bolumler(&durum()).iter().map(|b| b.1 + b.2).sum::<f32>() }
     /// Az donanımlı PC'de de listeler rahat sığsın.
     fn istenen_boy(&self) -> f32 { self.dogal_boy().max(if self.sayfa == Sayfa::Ana { 0.0 } else { 400.0 }).min(self.tavan) }
@@ -110,7 +112,7 @@ impl DenetimIcerik {
         let medya = a == Ayarlanan::Medya;
         let mut v = Self::deger(&a);
         let s = cizgi::kaydirici(c, id, k, y, ad, &mut v, dolu, medya);
-        self.kaydiricilar.push((k, id, a.clone()));
+        self.kaydiricilar.push((s.etki.kutu, id, a.clone())); // görünen kadarı: listede kayıp başlığın altına giren tekeri almasın
         if medya { let e = &s.etki; if s.tutuluyor { yerinde_degistir(|d| if let Some(m) = &mut d.medya { m.konum = v * m.sure; m.an = zaman() }) } if e.birakti || e.tik { let p = c.p.clone(); self.ayarla(&a, v, &p) } }
         else if s.degisti && Self::sinirla(&a, v) != Self::deger(&a) { let p = c.p.clone(); self.ayarla(&a, v, &p) } else if s.tutuluyor { tut(a) }
         s
@@ -408,7 +410,11 @@ impl Icerik for DenetimIcerik {
             Olay::Bas { d: Dugme::Geri, .. } if self.sayfa != Sayfa::Ana => { self.git(Sayfa::Ana, p); p.yenile(); true }
             Olay::Teker { x, y, dikey, .. } if *dikey != 0.0 => {
                 let Some(a) = self.kaydiricilar.iter().find(|(k, ..)| k.icinde(*x, *y)).map(|k| k.2.clone()) else { return false };
-                self.ayarla(&a, Self::deger(&a) + dikey.signum() * 0.02 * dikey.abs().max(1.0), p);
+                // dokunmatik yüzey çentiğin küçük parçalarını yollar: tam yüzdeler uygulanır, artanı bekler
+                self.teker += dikey * 2.0;
+                let adim = self.teker.trunc();
+                self.teker -= adim;
+                if adim != 0.0 { self.ayarla(&a, Self::deger(&a) + adim * 0.01, p) }
                 true
             }
             Olay::Tus { tus, ctrl: false, alt: false, .. } => {
