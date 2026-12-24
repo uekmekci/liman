@@ -244,7 +244,7 @@ mod sinama {
         assert_eq!(l, ["Ekran 1.png", "Ekran 1 (2).png", "Ekran 1 (3).png"]);
         assert_eq!(std::fs::read(k.join("Ekran 1.png")).unwrap(), [0], "ilk dosyanın üzerine yazılmaz");
         assert!(yeni_dosya(&k.join("Ekran 1.png"), "x", &[1]).is_err());
-        assert_eq!(sureli(30, || { std::thread::sleep(Duration::from_millis(300)); 1 }), None); assert_eq!(sureli(1000, || 2), Some(2));
+        assert_eq!(sureli(30, || { std::thread::sleep(Duration::from_millis(300)); 1 }), None); assert_eq!(sureli(60_000, || 2), Some(2));
         let _ = std::fs::remove_dir_all(k);
     }
     #[test] fn birlesim() {

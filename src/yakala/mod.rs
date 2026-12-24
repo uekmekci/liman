@@ -242,6 +242,7 @@ mod sinama {
         // kaydet: dosya yazılır, bildirimde klasör düğmesi
         let s = ekran_ac(17.0); sec(&s); s.tus(VK_S, true, false, false);
         let b = bildirim_bekle("kaydet", "Kaydedildi ve kopyalandı"); assert!(b.var("Klasörde göster") && b.var("Yolu kopyala"));
+        assert!(b.durulma().is_some_and(|x| x < 1.0), "bildirim durulmuyor");
         assert!(D.with(|d| d.borrow().acik.is_none()), "dondurulmuş ekran bırakılır");
         let k = ayar::klasor().join("Ekran Görüntüleri");
         let d: Vec<_> = std::fs::read_dir(&k).unwrap().flatten().map(|d| d.path()).collect();
@@ -258,7 +259,7 @@ mod sinama {
         // hata, düğmeleriyle
         saatte(22.0, 0x5B3A6E);
         hata("Kopyalanamadı", "Panoyu başka bir program kullanıyor. Biraz sonra yeniden dene.", vec![("Yeniden dene", Rc::new(|| {})), ("Dosyaya kaydet", Rc::new(|| {}))]);
-        let b = bildirim_bekle("hata", "Kopyalanamadı"); b.tikla("Yeniden dene"); b.durul(); assert!(!b.p.acik());
+        let b = bildirim_bekle("hata", "Kopyalanamadı"); assert!(b.durulma().is_some_and(|x| x < 1.0), "hata bildirimi durulmuyor"); b.tikla("Yeniden dene"); b.durul(); assert!(!b.p.acik());
         // başarı kendiliğinden kapanır
         tamam("Kopyalandı", "445 × 196", None, vec![]); let b = bildirim_bekle("kopya", "Kopyalandı"); b.p.girdi(|g| g.fare = None); for _ in 0..4 { b.zaman_ileri(1500.0) } assert!(!b.p.acik());
         ac(vec![], vec![], Tercih::default(), (0, 0)); bildirim_bekle("alinamadi", "Ekran görüntüsü alınamadı"); bildirim::kapat();
@@ -296,6 +297,7 @@ mod sinama {
         let c = Rc::new(RefCell::new(vec![]));
         let k = c.clone(); bildirim::say(3, move |v| k.borrow_mut().push(v));
         let s = bildirim_bekle("sayim", "Vazgeç"); s.zaman_ileri(1100.0); bildirim_bekle("sayim2", "Vazgeç"); assert!(c.borrow().is_empty());
+        assert!(s.durulma().is_some_and(|x| x < 0.5), "geri sayım saniyede bir kareyle yetinmeli"); assert!(c.borrow().is_empty());
         s.zaman_ileri(2000.0); assert_eq!(*c.borrow(), [true]); assert!(!s.p.acik());
         let k = c.clone(); bildirim::say(5, move |v| k.borrow_mut().push(v)); bildirim_bekle("sayim", "Vazgeç").tikla("Vazgeç"); assert_eq!(*c.borrow(), [true, false]);
         let k = c.clone(); bildirim::say(10, move |v| k.borrow_mut().push(v)); assert!(bildirim::hemen()); s.durul(); assert_eq!(c.borrow().len(), 3); assert!(!bildirim::hemen());
@@ -308,9 +310,12 @@ mod sinama {
         let s = ac_ile(17.2, vec![e]); s.surukle((224.0, 160.0), (520.0, 290.0)); s.tikla("Ekrana sabitle");
         let s = sahne_bul::<igne::Igne>().expect("iğne");
         assert_eq!((s.p.yer(), s.p.boyut_px()), ((336 - 24, 240 - 24), (445 + 48, 196 + 48)), "tam kesildiği yerde");
+        assert!(s.durulma().is_some_and(|x| x < 1.0), "sabitlenen görüntü durulmuyor");
         s.surukle((100.0, 60.0), (400.0, 260.0)); assert_eq!(s.p.yer(), (312 + 450, 216 + 300));
         s.tekerle(100.0, 60.0, 3.0); let b = s.p.boyut_px(); assert!((b.0 - 48 - 592).abs() <= 1, "{b:?}");
-        s.fare(100.0, 60.0);
+        s.fare(100.0, 60.0); assert!(s.durulma().is_some_and(|x| x < 1.0), "büyütülmüş, fare üstünde: durulmuyor");
+        // AltGr+C (Ctrl+Alt) kopyalama kısayolu değildir
+        let n0 = CANLI.load(SeqCst); s.tus(VK_C, true, false, true); assert_eq!(CANLI.load(SeqCst), n0, "AltGr+C kopyalama başlattı");
         let mut m = Masa::yeni(1920, 1080, [Renk::SIYAH; 3], Renk::SIYAH); m.resim(&zemin, 0, 0); m.koy(&s.p); m.kaydet(Path::new("target/yakala-igne.png"));
         s.sag_tikla_yer(100.0, 60.0); let q = sahne_bul::<menu::MenuGorunum>().unwrap(); q.kaydet(Path::new("target/yakala-igne-menu.png"), Some((Renk::h(0x223344), Renk::h(0x334455)))); q.tikla("Özgün boyut"); s.durul();
         assert_eq!(s.p.boyut_px(), (445 + 48, 196 + 48));

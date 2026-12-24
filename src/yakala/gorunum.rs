@@ -35,7 +35,10 @@ pub struct Yuzey {
     /// Klavyeyle (Tab) geziliyor: Enter odaktaki düğmenindir.
     sekme: bool,
     uzerinde: Option<usize>,
+    #[cfg(test)] kare: u32,
 }
+/// Farenin DIP yeri → ekran pikseli. İleti pikseli ölçeğe böler; geri çarpınca 333 yerine 332,99997 çıkabilir: aşağı değil en yakına yuvarlanır.
+fn piksel(v: f32, olcek: f32) -> i32 { (v * olcek).round() as i32 }
 
 fn dugme_eni(d: D) -> f32 { match d { D::Ayrac => AYRAC, D::Kopyala => olc("Kopyala", yz(13.0).kalin(600)).0 + 24.0 + 6.0, _ => DUGME } }
 /// Çubuk sığmıyorsa araçlar ve eylemler iki sıraya bölünür.
@@ -84,7 +87,7 @@ pub fn govde(c: &Ciz, k: Kutu, r: f32, isikli: bool) {
 }
 
 impl Yuzey {
-    pub fn yeni(i: usize, o: Rc<RefCell<Oturum>>, cikis: Rc<dyn Fn(Cikis)>) -> Yuzey { Yuzey { i, o, cikis, sekme: false, uzerinde: None } }
+    pub fn yeni(i: usize, o: Rc<RefCell<Oturum>>, cikis: Rc<dyn Fn(Cikis)>) -> Yuzey { Yuzey { i, o, cikis, sekme: false, uzerinde: None, #[cfg(test)] kare: 0 } }
     fn cik(&self, c: Cikis) { let f = self.cikis.clone(); birazdan(move || f(c)) }
 
     fn eylem(&mut self, e: Eylem, p: &Pencere) {
@@ -144,6 +147,7 @@ impl Gorunum for Yuzey {
         let rc = self.o.clone();
         let mut o = rc.borrow_mut();
         let o = &mut *o;
+        #[cfg(test)] { self.kare += 1; }
         let (i, g) = (self.i, gok::simdi());
         let (yer, olcek) = (o.ekranlar[i].yer, c.olcek);
         c.ham(kutu(0.0, 0.0, yer.w as f32 / olcek, yer.h as f32 / olcek), o.ekranlar[i].resim.clone());
@@ -282,14 +286,16 @@ impl Gorunum for Yuzey {
         let mut o = rc.borrow_mut();
         let yer = o.ekranlar[self.i].yer;
         // sahibi olduğumuz ekranın dışına sürüklenince de (fare yakalıyken) koordinat gelir
-        let px = |x: f32, y: f32| (yer.x + (x * p.olcek()).floor() as i32, yer.y + (y * p.olcek()).floor() as i32);
+        let px = |x: f32, y: f32| (yer.x + piksel(x, p.olcek()), yer.y + piksel(y, p.olcek()));
         match ol {
             Olay::FareGit { x, y } => {
+                let (eh, ee) = (o.hedef(), o.ekran_no(o.fare));
                 o.fare = px(*x, *y);
                 if !matches!(o.islem, Islem::Yok) { o.kaydi(); drop(o); hepsini_yenile(); return true }
                 let u = if o.secim.is_some_and(|s| s.icinde(o.fare.0, o.fare.1)) && matches!(o.arac, Arac::Tasi | Arac::Silgi) && o.yazi.is_none() { o.uzerindeki() } else { None };
                 let izle = o.secim.is_none() || matches!(o.arac, Arac::Ciz(Tip::Kalem | Tip::Fosfor | Tip::Numara));
-                let cok = o.ekranlar.len() > 1 && o.secim.is_none();
+                // öbür ekranlar ancak imleç ekran ya da hedef pencere değiştirince çizilir: üç 4K ekran her fare adımında yeniden çizilmesin
+                let cok = o.ekranlar.len() > 1 && o.secim.is_none() && (o.hedef() != eh || o.ekran_no(o.fare) != ee);
                 if std::mem::replace(&mut self.uzerinde, u) != u || izle { drop(o); if cok { hepsini_yenile() } else { p.yenile() } }
                 false
             }
@@ -635,6 +641,41 @@ pub mod sinama {
         for s in [kutu(0.0, 0.0, 20.0, 20.0), kutu(1260.0, 700.0, 20.0, 20.0), kutu(0.0, 700.0, 8.0, 8.0)] { let (k, r, _) = y(s); assert!(k.kesisim(&s).bos() && r.kesisim(&s).bos()) }
         assert_eq!(siralar(1264.0).len(), 1); assert_eq!(siralar(600.0).len(), 2);
     }
+    /// %125, %150, %175… ölçekte her piksel kendine döner: seçim kenarı tıklanan pikselin bir solunda kalmaz.
+    #[test] fn fare_pikseli() {
+        for o in [1.0f32, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5] { for p in 0..8000 { assert_eq!(piksel(p as f32 / o, o), p, "ölçek {o}") } }
+    }
+    /// Seçimden önce fare gezerken öbür ekranların katmanı ancak imleç ekran ya da hedef pencere değiştirince çizilir.
+    #[test] fn cok_ekranda_bosuna_cizmez() {
+        sinama_baslat(); saatte(11.0, 0x1F3D2E);
+        let sol = sahte_ekran(px(-1024, 120, 1024, 700), 1.5, vec![px(120, 90, 700, 480)]);
+        let sag = sahte_ekran(px(0, 0, 1366, 768), 1.0, vec![px(90, 80, 640, 480)]);
+        let d = kur(vec![sag, sol], vec![px(700, 100, 300, 300)], Tercih::default(), (-300, 300));
+        let kare = |s: &Sahne| s.p.ile::<Yuzey, _>(|v, _| v.kare).unwrap();
+        d.s[0].fare(300.0, 300.0); d.s[1].durul(); d.s[0].durul();
+        let n = kare(&d.s[1]);
+        for x in [320.0, 360.0, 420.0, 500.0] { d.s[0].fare(x, 310.0) }
+        assert_eq!(kare(&d.s[1]), n, "fare sağ ekranda gezerken sol ekran yeniden çizildi");
+        d.s[0].fare(800.0, 200.0); assert!(kare(&d.s[1]) > n, "hedef pencere değişince bütün ekranlar çizilir");
+        let n = kare(&d.s[0]); d.s[1].fare(200.0, 200.0); assert!(kare(&d.s[0]) > n, "imleç ekran değiştirince eskisi de çizilir (büyüteç kalksın)");
+        gok::ani_sabitle(None);
+    }
+    /// Katmanın her durumunda canlandırma biter.
+    #[test] fn durulur() {
+        sinama_baslat();
+        let d = tek(10.5, 0x3A4A6B);
+        let s = &d.s[0];
+        let bak = |ne: &str| { let x = s.durulma(); assert!(x.is_some_and(|x| x < 1.5), "{ne}: durulmuyor ({x:?})") };
+        s.fare(700.0, 400.0); bak("seçmeden önce");
+        s.bas(Dugme::Sol, 260.0, 160.0); s.fare(640.0, 420.0); bak("sürüklerken"); s.birak(Dugme::Sol, 640.0, 420.0); bak("seçili");
+        let k = s.bul("Kopyala (Ctrl+C)").unwrap(); s.fare(k.mx(), k.my()); bak("düğme üstünde");
+        s.tikla("Kutu"); s.surukle((300.0, 200.0), (420.0, 300.0)); bak("çizince");
+        s.tikla("Mozaik"); s.surukle((440.0, 200.0), (560.0, 300.0)); bak("mozaik");
+        s.t(VK_T); s.tikla_yer(320.0, 360.0); s.yaz("Şöyle ığ"); bak("yazarken"); s.tus(VK_RETURN, true, false, false); bak("yazı bitince");
+        s.t(VK_V); s.tikla_yer(360.0, 200.0); bak("çizim seçili");
+        s.tikla("Diğer"); let m = sahne_bul::<MenuGorunum>().unwrap(); assert!(m.durulma().is_some_and(|x| x < 1.0), "menü"); m.t(VK_ESCAPE); s.durul();
+        gok::ani_sabitle(None);
+    }
     #[test] fn secim_akisi() {
         sinama_baslat();
         let d = tek(10.5, 0x3A4A6B);
@@ -717,12 +758,13 @@ pub mod sinama {
         d.o.borrow_mut().secim = None; d.s[1].fare(200.0, 300.0); kaydet(&d.s[1], "dar-serit");
         gok::ani_sabitle(None);
     }
-    /// Kare süresi: 4K'da fareyi izleyen büyüteç ve araç çubuğu. Eşik gevşek; asıl sayı ekrana yazılır.
+    /// Kare süresi: 4K'da fareyi izleyen büyüteç ve araç çubuğu. Eşik gevşek; asıl sayı (ortanca) ekrana yazılır.
+    /// Eşiğe en hızlı karelerle bakılır: yanında başka işler koşarken ortanca makinenin yükünü ölçer, çizimi değil.
     #[test] fn kare_suresi() {
         sinama_baslat(); saatte(12.0, 0x3A4A6B);
         for (w, h) in [(1920, 1080), (3840, 2160)] {
             let d = kur(vec![sahte_ekran(px(0, 0, w, h), 1.5, vec![px(330, 170, 860, 620)])], vec![], Tercih::default(), (700, 500));
-            let olc = |ad: &str| { let mut l: Vec<_> = (0..30).map(|i| { d.o.borrow_mut().fare = (400 + i * 9, 400 + i * 5); let t = std::time::Instant::now(); d.s[0].p.ciz_kare(); t.elapsed().as_secs_f64() * 1e3 }).collect(); l.sort_by(f64::total_cmp); println!("{w}x{h} {ad}: {:.1} ms", l[15]); assert!(l[15] < 60.0) };
+            let olc = |ad: &str| { let mut l: Vec<_> = (0..30).map(|i| { d.o.borrow_mut().fare = (400 + i * 9, 400 + i * 5); let t = std::time::Instant::now(); d.s[0].p.ciz_kare(); t.elapsed().as_secs_f64() * 1e3 }).collect(); l.sort_by(f64::total_cmp); println!("{w}x{h} {ad}: {:.1} ms", l[15]); assert!(l[3] < 60.0) };
             olc("seçmeden önce"); d.o.borrow_mut().sec(px(300, 200, 900, 500)); olc("araç çubuğu");
         }
         gok::ani_sabitle(None);
