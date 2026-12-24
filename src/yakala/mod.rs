@@ -374,4 +374,8 @@ mod sinama {
         s.t(VK_ESCAPE); assert!(!s.p.acik());
         gok::ani_sabitle(None);
     }
+    #[test] fn olay_firtinasi() {
+        for t in 1..=20 { let _s = ekran_ac(17.2); firtina_ile(t, 300, |ad, o| t % 3 == 0 || !["Kapat", "Vazgeç"].contains(&ad) && !matches!(o, Olay::Tus { tus: 27 | 13, .. })); for p in pencere::pencereler() { p.kapat() } dongu::pompala(5); }
+        gok::ani_sabitle(None);
+    }
 }

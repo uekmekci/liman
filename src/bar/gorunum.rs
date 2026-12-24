@@ -863,4 +863,9 @@ pub mod sinama {
         assert_eq!(gok::kayma(), 0, "bırakınca şimdiye döner");
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
+    #[test] fn olay_firtinasi() {
+        sinama_baslat(); saatte(17.2, 0x5B3A6E);
+        for t in 1..=4 { let mut v = ornek(|_, _| {}); v.kip = t as u8 % 3; let s = ac(v); firtina(t, 400); for p in pencereler() { p.kapat() } s.durul(); }
+        gok::ani_sabitle(None);
+    }
 }

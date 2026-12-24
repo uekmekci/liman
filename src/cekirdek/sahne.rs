@@ -67,6 +67,64 @@ impl Sahne {
 /// Görünümü V olan (sınama kipinde açılmış) pencerenin sahnesi: menü, iletişim kutusu, alt pencere.
 pub fn sahne_bul<V: Gorunum>() -> Option<Sahne> { dongu::pompala(2); bul_tur::<V>().map(Sahne::al) }
 
+/// Olay fırtınası (sabit tohum): açık bütün pencerelere (menü, yan panel, bildirim de) rastgele fare, tuş, boyut, gizle-göster, sistem olayı ve
+/// aygıt kaybı; arka plan sonuçları araya girer. `korumali`nın yuttuğu çökme de sayılır; sonunda kuyruklar boşalmalıdır.
+#[cfg(test)] pub fn firtina(tohum: u64, adet: u32) { firtina_ile(tohum, adet, |_, _| true) }
+/// `uygun(öğenin adı, olay)` yanlışsa olay gönderilmez: gerçek dosyaya ya da programa uzanan düğmeler dışarıda kalır.
+#[cfg(test)] pub fn firtina_ile(tohum: u64, adet: u32, uygun: impl Fn(&str, &Olay) -> bool) {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering::SeqCst}};
+    let (coktu, eski) = (Arc::new(AtomicBool::new(false)), std::panic::take_hook());
+    let c = coktu.clone(); std::panic::set_hook(Box::new(move |b| { c.store(true, SeqCst); eski(b) }));
+    let mut t = tohum.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    let mut r = move |n: u32| { t = t.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); ((t >> 33) % n as u64) as u32 };
+    let mut iz: std::collections::VecDeque<String> = Default::default();
+    const TUS: [VIRTUAL_KEY; 28] = [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_TAB, VK_RETURN, VK_ESCAPE, VK_SPACE, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_DELETE, VK_BACK, VK_F2, VK_F5, VK_APPS, VK_A, VK_C, VK_V, VK_X, VK_Z, VK_Y, VK_F, VK_S, VK_1, VK_9, VK_INSERT];
+    for no in 0..adet {
+        let l = pencereler();
+        if l.is_empty() { break }
+        let p = &l[r(l.len() as u32) as usize];
+        let (w, h) = p.boyut();
+        // çoğu zaman adlı bir öğenin ortası, arada boşluk ya da pencerenin dışı
+        let oge = p.girdi(|g| { let n = g.bolgeler.len() as u32; if n > 0 { let k = g.bolgeler[r(n) as usize].kutu; (k.mx(), k.my()) } else { (0.0, 0.0) } }).unwrap_or_default();
+        let (x, y) = if r(4) > 0 { oge } else { (r(w as u32 + 60) as f32 - 30.0, r(h as u32 + 60) as f32 - 30.0) };
+        let d = [Dugme::Sol, Dugme::Sol, Dugme::Sol, Dugme::Sag, Dugme::Orta][r(5) as usize];
+        let (ctrl, shift, alt) = (r(4) == 0, r(5) == 0, r(12) == 0);
+        let hh = p.no();
+        let ne = r(40);
+        let ol: Vec<Olay> = match ne {
+            0..=6 => vec![Olay::FareGit { x, y }],
+            7..=15 => vec![Olay::FareGit { x, y }, Olay::Bas { d, x, y, adet: 1 + (r(6) == 0) as u8 }, Olay::Birak { d, x, y }],
+            16 => vec![Olay::Bas { d, x, y, adet: 1 }], 17 => vec![Olay::Birak { d, x, y }], 18 => vec![Olay::FareCikti],
+            19..=20 => vec![Olay::Teker { x, y, dikey: r(7) as f32 - 3.0, yatay: r(3) as f32 - 1.0, ctrl }],
+            21..=27 => { let tus = TUS[r(28) as usize].0; vec![Olay::Tus { tus, ctrl, shift, alt, tekrar: r(6) == 0 }, Olay::TusBirak { tus }] }
+            28..=29 => vec![Olay::Yazi(['a', 'ş', '7', ',', '+', '\u{8}', '😀', ' '][r(8) as usize])],
+            30 => vec![Olay::Odak(r(2) == 0)], 31 => vec![Olay::Etkin(r(2) == 0)],
+            _ => vec![],
+        };
+        iz.push_back(format!("{no}: {} {ne} {ol:?} ({x:.0},{y:.0})", p.boyut().0)); if iz.len() > 14 { iz.pop_front(); }
+        let ad = p.girdi(|g| g.bolgeler.iter().rev().find(|b| b.kutu.x <= x && x < b.kutu.sag_x() && b.kutu.y <= y && y < b.kutu.y + b.kutu.h).map(|b| b.ad.clone())).flatten().unwrap_or_default();
+        for o in ol { if uygun(&ad, &o) { kuyruga(hh, o) } }
+        match ne {
+            32 => { let (x, y) = p.yer(); let o = p.olcek(); p.yerlestir(x, y, ((40 + r(1400)) as f32 * o) as i32, ((40 + r(900)) as f32 * o) as i32) }
+            33 => { p.gizle(); p.goster() } 34 => { p.gizle(); dongu::pompala(0); p.goster() }
+            35 => dongu::sistem_yay([dongu::SistemOlay::Ekran, dongu::SistemOlay::Ayar, dongu::SistemOlay::Tema, dongu::SistemOlay::Saat, dongu::SistemOlay::Guc, dongu::SistemOlay::Gorunurluk, dongu::SistemOlay::Uyandi, dongu::SistemOlay::GorevCubugu, dongu::SistemOlay::BizimAyar][r(9) as usize]),
+            36 => aygit_kaybi_dene(), 37 => super::cizici::sifirla(),
+            38..=39 => dongu::zaman_ileri(r(1500) as f64),
+            _ => {}
+        }
+        // bazen işlenir, bazen birikir; araya arka plan sonucu da girer
+        match r(6) { 0 => {} 1 => dongu::pompala(1), _ => dongu::isle() }
+        if r(3) == 0 { dongu::zaman_ileri(16.0) }
+        if r(2) == 0 { p.ciz_kare(); }
+        assert!(!coktu.load(SeqCst), "çöktü, tohum {tohum}:\n{}", Vec::from(iz).join("\n"));
+    }
+    for p in pencereler() { kuyruga(p.no(), Olay::FareCikti); }
+    dongu::zaman_ileri(30_000.0);
+    assert!(dongu::bekle(20_000, dongu::bos), "durulmadı, tohum {tohum}");
+    for p in pencereler() { p.ciz_kare(); }
+    assert!(!coktu.load(SeqCst), "sonunda çöktü, tohum {tohum}:\n{}", Vec::from(iz).join("\n"));
+}
+
 /// Sahte masaüstü: birden çok pencereyi ekrandaki yerleriyle, çizilmiş bir manzaranın üstünde birleştirir (inceleme ve tanıtım görüntüleri).
 pub struct Masa { en: u32, boy: u32, v: Vec<u8> }
 impl Masa {
@@ -100,4 +158,36 @@ impl Masa {
     }
     pub fn goruntu(&self) -> super::ciz::Resim { super::ciz::Resim::yeni(self.en, self.boy, self.v.clone()) }
     pub fn kaydet(&self, yol: &Path) { if let Some(k) = yol.parent() { let _ = std::fs::create_dir_all(k); } resim::png_yaz(&self.goruntu(), yol).expect("png") }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    use super::super::{ciz::Ciz, menu::Menu, simge, sinama_baslat};
+    #[derive(Default)] struct S { acik: bool, ses: f32, n: u32 }
+    impl Gorunum for S {
+        fn ciz(&mut self, c: &mut Ciz) {
+            let mut a = c.alan.ic(8.0);
+            if c.dugme(a.ust(30.0), None, "Menü", true).tik { let p = c.p.clone(); Menu::<S>::yeni().oge("Bir", simge::KAPAT, "", |v, _| v.n += 1).oge("Kapat", simge::KAPAT, "", |_, p| p.kapat()).ac_farede(&p) }
+            c.anahtar(a.ust(30.0), "Anahtar", &mut self.acik); c.kaydirici(a.ust(24.0), "Ses", &mut self.ses);
+        }
+    }
+    /// Binlerce kez aç, göster, boyutla, sonucu yoldayken gizle ve kapat: kapanan pencereye gelen sonuç zararsızdır, hiçbir pencere kalmaz.
+    #[test] fn ac_kapat() {
+        sinama_baslat();
+        let once = pencereler().len();
+        for i in 0..2000u32 {
+            let p = Pencere::ac(Ayar::yeni(Tur::Normal, "döngü", 60.0 + (i % 7) as f32 * 20.0, 60.0), S::default()).unwrap();
+            let posta = p.posta::<S>(); dongu::is(move || posta.gonder(|v, p| { v.n += 1; p.yenile() }));
+            if i % 3 != 0 { p.goster() }
+            if i % 4 == 0 { p.yerlestir(0, 0, 90 + (i % 50) as i32, 80) }
+            if i % 5 == 0 { p.gizle(); p.goster() }
+            if i % 97 == 0 { aygit_kaybi_dene() }
+            if i % 2 == 0 { dongu::isle() }
+            p.kapat(); if i % 6 == 0 { p.kapat(); p.goster(); p.yenile() }
+        }
+        dongu::zaman_ileri(10_000.0);
+        assert!(dongu::bekle(20_000, || dongu::bos() && pencereler().len() == once), "kalan pencere: {}", pencereler().len() - once);
+    }
+    #[test] fn firtina_bilesenler() { sinama_baslat(); for t in 1..=4 { let s = Sahne::yeni(S::default(), 300.0, 200.0); firtina(t, 1500); s.p.kapat(); s.durul(); for p in pencereler() { p.kapat() } s.durul(); } }
 }

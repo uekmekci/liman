@@ -575,4 +575,8 @@ mod sinama {
         }
         gok::ani_sabitle(None);
     }
+    #[test] fn olay_firtinasi() {
+        sinama_baslat();
+        for t in 1..=6 { let s = ac(Hesap::yeni(ornek(), ""), 392.0, 860.0); firtina_ile(t, 500, |ad, o| t % 2 == 0 || ad != "Kapat" && !matches!(o, Olay::Tus { tus: 27, .. })); for p in pencereler() { p.kapat() } s.durul(); }
+    }
 }

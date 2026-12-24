@@ -574,6 +574,15 @@ pub fn bekle(en_cok_ms: u64, mut kosul: impl FnMut() -> bool) -> bool {
 #[cfg(test)]
 mod sinama {
     use super::*;
+    /// Girdiye bakan ara tur "çık" iletisini yutmaz: yutsaydı program kapanmazdı.
+    #[test] fn cik_yutulmaz() {
+        std::thread::spawn(|| unsafe {
+            let mut m = MSG::default(); let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
+            PostQuitMessage(0);
+            dagit(&MSG { message: WM_ISLE, ..Default::default() });
+            assert!(PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() && m.message == WM_QUIT, "çık iletisi yitti");
+        }).join().unwrap();
+    }
     use crate::cekirdek::sinama_baslat;
     #[test] fn isler() {
         sinama_baslat();

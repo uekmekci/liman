@@ -199,6 +199,8 @@ mod sinama {
         assert!(x.contains("<Priority>4</Priority>") && x.contains("PT0S") && x.contains(r"PC\Ali &lt;veli&gt;") && x.contains("Şu &amp; bu")); assert_eq!(xml_komutu(&x), EXE); assert_eq!(xml_komutu("bozuk"), "");
         assert_eq!((komuttaki(r#""C:\a b\x.exe" -y"#), komuttaki(r"C:\a b\x.exe")), (r"C:\a b\x.exe", r"C:\a b\x.exe"));
     }
+    /// İlk açılışta görevler ana iş parçacığında, ondan önce sorulur: iş parçacığını çok parçalı COM'a sokarsa sürükle-bırak bütün oturum ölür. Yalnız okur.
+    #[test] fn sorgu_com_kipini_bozmaz() { std::thread::spawn(|| { let _ = kayitli_exe_esz(); assert!(unsafe { windows::Win32::System::Ole::OleInitialize(None) }.is_ok()); }).join().unwrap() }
     /// Yalnız okur: `cargo test --profile hizli gercek_acilis -- --ignored --nocapture`
     #[test] #[ignore] fn gercek_acilis() {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }

@@ -265,3 +265,6 @@ impl Drop for Kurulu { fn drop(&mut self) { panel::hemen_kapat::<BaslaticiIcerik
 #[test] fn web() {
     for (s, y) in [("ornek.com", Some("https://ornek.com")), ("https://a.b/c d", None), ("http://yerel.lan/x", Some("http://yerel.lan/x")), ("www.meb.gov.tr", Some("https://www.meb.gov.tr")), ("localhost:3000/a", Some("http://localhost:3000/a")), ("rapor.docx", None), ("3.5", None), ("a..com", None), ("com", None), ("file:///c:/x", None)] { assert_eq!(web_adresi(s).as_deref(), y, "{s}") }
 }
+#[test] fn olay_firtinasi() {
+    for t in 1..=4 { let b = ac(Kur { dolu: t != 3, konum: t as u8 - 1, ..Kur::default() }); firtina(t, 400); for p in pencereler() { p.kapat() } b.s.durul(); }
+}
