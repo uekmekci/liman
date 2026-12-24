@@ -101,11 +101,21 @@ pub(super) fn deger_degisti(p: &Pencere) {
 }
 /// Pencere yok edilmeden: UIA'nın tuttuğu başvurular bırakılır.
 pub(super) fn birak(h: HWND) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
+/// UI Automation kitaplığı ilk kullanıldığında yüklenir ve kurulur: yeni açılmış, yavaş diskli bir makinede (Windows 11 ARM) 2,7 saniye sürdü ve ilk soran
+/// ekran okuyucu ya da kapanan ilk pencere arayüzü o kadar bekletiyordu. İlk kareden sonra arka planda bir kez kurulur.
+pub(super) fn isit() { unsafe { let _ = UiaClientsAreListening(); } birak(HWND::default()) }
 
 #[cfg(test)]
 mod sinama {
     use super::*;
     use crate::cekirdek::{Ciz, Gorunum, yz, sahne::Sahne, sinama_baslat};
+    /// İşçi ileti işlemez: ısıtma ona pencere açarsa herkese gönderilen iletiler (tema, saat) bütün bilgisayarı bekletirdi.
+    #[test] fn isitma() {
+        use windows::Win32::{System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId}, UI::WindowsAndMessaging::EnumThreadWindows};
+        unsafe extern "system" fn var(_: HWND, l: LPARAM) -> BOOL { unsafe { *(l.0 as *mut u32) += 1 } true.into() }
+        let n = std::thread::spawn(|| unsafe { isit(); let mut n = 0u32; let _ = EnumThreadWindows(GetCurrentThreadId(), Some(var), LPARAM(&mut n as *mut u32 as isize)); n }).join().unwrap();
+        assert!(n == 0 && unsafe { GetModuleHandleW(w!("uiautomationcore.dll")) }.is_ok());
+    }
     struct S(u32);
     impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let mut a = c.alan.ic(8.0); if c.dugme(a.ust(30.0), None, "Kaydet", true).tik { self.0 += 1 } let mut b = true; c.anahtar(a.ust(30.0), "Wi-Fi", &mut b); c.kaydirici(a.ust(20.0), "Ses", &mut 0.4); c.secim(a.ust(20.0), "Yer", &["Alt", "Üst"], &mut 1); c.metin_kutusu_ayrinti(9, a.ust(20.0), &mut "gizli şifre".to_string(), "Parola", yz(13.0), true); } }
     #[test] fn agac() {

@@ -499,6 +499,7 @@ pub fn baslat() {
     if !sinama {
         ac("kare", 1 << 18, false, kare_dongusu);
         ac("gozcu", 1 << 18, false, gozcu);
+        birazdan(|| is(super::erisim::isit)); // ilk pencere çiziciye verildikten sonra, ilk soran ekran okuyucudan önce
         sonra(2000, || is(super::aygit::yazi_isit)); // ilk kare ekrana çıktıktan sonra
     }
     uyandir();
