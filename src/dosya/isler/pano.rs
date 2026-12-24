@@ -1,7 +1,7 @@
 //! Dosya panosu ve sürükle-bırak: Windows Gezgini ile ortak biçimler (`CF_HDROP` + `Preferred DropEffect`), posta eki gibi sanal dosyalar,
 //! kendi bölmelerimiz arasında FTP adresleri. Panoyu yavaş bir program tutuyor olabilir: hep arka plandaki tek iş parçacığında açılır.
 use super::{ftp::ftp_mu, geri, kopya, ortak::*, zip_is, *};
-use std::{cell::{OnceCell, RefCell}, sync::{Mutex, atomic::{AtomicUsize, Ordering::*}, mpsc::channel}, time::Duration};
+use std::{cell::RefCell, sync::{Mutex, atomic::{AtomicUsize, Ordering::*}, mpsc::channel}, time::Duration};
 use windows::{
     Win32::{
         Foundation::*, Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY,
@@ -241,11 +241,7 @@ fn etki(yollar: &[String], sanal: bool, hedef: &str, tus: MODIFIERKEYS_FLAGS, iz
 struct Arayuzde<T>(T);
 unsafe impl<T> Send for Arayuzde<T> {}
 unsafe impl<T> Sync for Arayuzde<T> {}
-struct Hedef { h: HWND, yer: Box<dyn Fn(i32, i32) -> (f32, f32)>, f: std::rc::Rc<dyn Fn(BirakOlay) -> Option<String>>, d: RefCell<(Vec<String>, bool)>, yardim: OnceCell<Option<IDropTargetHelper>> }
-impl Hedef {
-    /// Sürüklenen resmi çizen Windows yardımcısı: kurulması soğuk, yavaş bilgisayarda arayüzü 0,7-1,2 sn durdurdu; açılışta değil ilk sürüklemede kurulur.
-    fn yardim(&self) -> Option<&IDropTargetHelper> { self.yardim.get_or_init(|| if self.h.is_invalid() { None } else { unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) }.ok() }).as_ref() }
-}
+struct Hedef { h: HWND, yer: Box<dyn Fn(i32, i32) -> (f32, f32)>, f: std::rc::Rc<dyn Fn(BirakOlay) -> Option<String>>, d: RefCell<(Vec<String>, bool)>, yardim: Option<IDropTargetHelper> }
 #[implement(IDropTarget)]
 struct Birakma(Arayuzde<Hedef>);
 static BILDIREN: Mutex<Option<Bildir>> = Mutex::new(None);
@@ -266,15 +262,15 @@ impl IDropTarget_Impl for Birakma_Impl {
         let l = yollari(o);
         let sanal = l.is_empty() && sunuyor(o, bicim(CFSTR_FILEDESCRIPTORW));
         *z.d.borrow_mut() = (l, sanal);
-        unsafe { *e = self.bak(tus, pt, *e).0; if let Some(y) = z.yardim() { let _ = y.DragEnter(z.h, o, &POINT { x: pt.x, y: pt.y }, *e); } }
+        unsafe { *e = self.bak(tus, pt, *e).0; if let Some(y) = &z.yardim { let _ = y.DragEnter(z.h, o, &POINT { x: pt.x, y: pt.y }, *e); } }
         Ok(())
     }
-    fn DragOver(&self, tus: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> { unsafe { *e = self.bak(tus, pt, *e).0; if let Some(y) = self.0.0.yardim() { let _ = y.DragOver(&POINT { x: pt.x, y: pt.y }, *e); } } Ok(()) }
-    fn DragLeave(&self) -> Result<()> { let z = &self.0.0; *z.d.borrow_mut() = Default::default(); if let Some(y) = z.yardim() { unsafe { let _ = y.DragLeave(); } } (z.f)(BirakOlay::Ayrildi); Ok(()) }
+    fn DragOver(&self, tus: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> { unsafe { *e = self.bak(tus, pt, *e).0; if let Some(y) = &self.0.0.yardim { let _ = y.DragOver(&POINT { x: pt.x, y: pt.y }, *e); } } Ok(()) }
+    fn DragLeave(&self) -> Result<()> { let z = &self.0.0; *z.d.borrow_mut() = Default::default(); if let Some(y) = &z.yardim { unsafe { let _ = y.DragLeave(); } } (z.f)(BirakOlay::Ayrildi); Ok(()) }
     fn Drop(&self, o: Ref<IDataObject>, tus: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         let (z, o) = (&self.0.0, o.ok()?);
         let (etki, x, y) = self.bak(tus, pt, unsafe { *e });
-        if let Some(h) = z.yardim() { unsafe { let _ = h.Drop(o, &POINT { x: pt.x, y: pt.y }, etki); } }
+        if let Some(h) = &z.yardim { unsafe { let _ = h.Drop(o, &POINT { x: pt.x, y: pt.y }, etki); } }
         let (l, sanal) = std::mem::take(&mut *z.d.borrow_mut());
         (z.f)(BirakOlay::Ayrildi);
         // taşımayı biz yapıyoruz: kaynağa "taşındı" denirse dosyaları o siler, işimiz yarım kalırsa ikisi birden gider
@@ -303,7 +299,8 @@ impl IDropTarget_Impl for Birakma_Impl {
     }
 }
 fn birakma(h: HWND, yer: impl Fn(i32, i32) -> (f32, f32) + 'static, f: impl Fn(BirakOlay) -> Option<String> + 'static) -> IDropTarget {
-    Birakma(Arayuzde(Hedef { h, yer: Box::new(yer), f: std::rc::Rc::new(f), d: Default::default(), yardim: OnceCell::new() })).into()
+    let yardim = if h.is_invalid() { None } else { unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) }.ok() };
+    Birakma(Arayuzde(Hedef { h, yer: Box::new(yer), f: std::rc::Rc::new(f), d: Default::default(), yardim })).into()
 }
 pub fn birakma_kur(p: &Pencere, f: impl Fn(BirakOlay) -> Option<String> + 'static) {
     if sinamada() { return }

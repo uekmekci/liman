@@ -223,10 +223,17 @@ if ($bolum -match 'guncelle') {
   }
 }
 
+# takılma ve hata kaydı; --kaldir yerel klasörü sildiği için ondan önce de alınır
+function Kanit {
+  $y = "$env:LOCALAPPDATA\Win Bar Desktop"
+  if (Test-Path "$y\takilma.txt") { Copy-Item "$y\takilma.txt" $cikti; Yaz '--- takilma.txt'; $env:PYTHONIOENCODING = 'utf-8'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; & python "$PSScriptRoot\..\yigin_coz.py" $wbd "$y\takilma.txt" | Select-Object -Last 160 | ForEach-Object { Yaz "  | $_" } }
+  if (Test-Path "$y\hata.txt") { Yaz '--- hata.txt'; Get-Content "$y\hata.txt" -Encoding UTF8 -Tail 60 | ForEach-Object { Yaz "  | $_" } }
+}
 if ($bolum -match 'kaldir') {
   Adim 'çıkış' { Bar-Menusu; Tikla 'Menü' 'Çıkış'; Olsun 'program kapandı' 10 { -not (Acik $BAR) }; Olsun 'görev çubuğu geri geldi' 8 { [U]::CubukEkranda() }; Olsun 'otomatik gizleme eski hâlinde' 5 { [U]::CubukDurum() -eq $script:ilkDurum }; Olsun 'süreç kalmadı' 8 { [U]::Surecler().Count -eq 0 }; Resim 'cikis' }
   Adim 'gezgin yerine' { Yaz "  aç: $(Kos '--gezgin 1')"; Start-Process 'C:\Windows\Web'; Olsun 'klasör bizimle açıldı' 10 { Acik 'Dosyalar' }; Bekle 700; Resim 'gezgin yerine'; Kapat 'Dosyalar'; Yaz "  kapa: $(Kos '--gezgin 0')"; Start-Process 'C:\Windows\Web'; Olsun 'kapatınca Gezgin açıyor' 15 { [U]::Butun() | Where-Object { $_.sinif -eq 'CabinetWClass' } }; Olsun 'bizimki açılmadı' 0 { -not (Acik 'Dosyalar') } }
   Adim 'açılış görevi' { Start-ScheduledTask -TaskName WinBarDesktop -ErrorAction SilentlyContinue; Kabuk-Hazir; Bekle 1500; Olsun 'soru yeniden sorulmuyor' 0 { -not (Acik 'Soru') }; Olsun 'görev çubuğu gizlendi' 10 { -not [U]::CubukEkranda() }; Resim 'gorevle acildi' }
+  Kanit
   Adim 'kaldırma' {
     Baslat-Kabuk '--kaldir'; Olsun 'kaldırma ne yaptığını söyledi' 25 { [U]::Kutu() }; Bekle 400; Resim 'kaldirildi'; [U]::Tus('enter'); Olsun 'süreç kalmadı' 12 { [U]::Surecler().Count -eq 0 }
     Olsun 'açılış kaydı silindi' 4 { -not (Acilis-Kaydi) }; Olsun 'görev çubuğu ekranda' 5 { [U]::CubukEkranda() }; Olsun 'otomatik gizleme eski hâlinde' 3 { [U]::CubukDurum() -eq $script:ilkDurum }; Yaz "  kalan yerel klasör: $(Test-Path "$env:LOCALAPPDATA\Win Bar Desktop") ; exe'nin yanında: $((Get-ChildItem $ev).Name -join ', ')"; Izin-Yok
@@ -234,9 +241,7 @@ if ($bolum -match 'kaldir') {
 }
 
 [U]::Bitir()
-$y = "$env:LOCALAPPDATA\Win Bar Desktop"
-if (Test-Path "$y\takilma.txt") { Copy-Item "$y\takilma.txt" $cikti; Yaz '--- takilma.txt'; $env:PYTHONIOENCODING = 'utf-8'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; & python "$PSScriptRoot\..\yigin_coz.py" $wbd "$y\takilma.txt" | Select-Object -Last 160 | ForEach-Object { Yaz "  | $_" } }
-if (Test-Path "$y\hata.txt") { Yaz '--- hata.txt'; Get-Content "$y\hata.txt" -Encoding UTF8 -Tail 60 | ForEach-Object { Yaz "  | $_" } }
+Kanit
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1002; StartTime = (Get-Date).AddMinutes(-30) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'WinBarDesktop' } | ForEach-Object { Yaz "  WINDOWS HATA KAYDI: $($_.Message -replace '\s+', ' ')" }
 Yaz "SONUÇ: $gecen tamam, $($kalanlar.Count) olmadı"; $kalanlar | ForEach-Object { Yaz "  - $_" }
 if ($kalanlar.Count) { exit 1 }

@@ -42,8 +42,9 @@ fn ayarla(s: &mut impl Sistem, ac: bool, exe: &str, kim: &str) -> bool {
     else { s.gorev_sil(AD); s.sil(ONAY, AD); s.yaz(RUN, AD, &format!("\"{exe}\"")); }
     acik(s)
 }
-/// Exe taşındıysa ya da eski adla kayıtlıysa düzeltir; kapalıysa (Görev Yöneticisi'nden kapatıldıysa da) dokunmaz. Dönen: "kapalı", "yerinde", "görev", "kayıt".
+/// Exe taşındıysa ya da eski adla kayıtlıysa düzeltir; kapalıysa (Görev Yöneticisi'nden kapatıldıysa da) dokunmaz. Dönen: "geçici", "kapalı", "yerinde", "görev", "kayıt".
 fn onar_ic(s: &mut impl Sistem, exe: &str, kim: &str) -> &'static str {
+    if gecici(exe) { return "geçici" } // zip'in içinden açılan kopya yarın yok: kurulu kopyanın kayıtları kalsın
     if gezgin_acik(s) && s.oku(&format!(r"{SINIF}\Directory\shell\wbd\command"), "").as_deref() != Some(&gezgin_komutu(exe)) { gezgin_ayarla(s, true, exe); }
     let eski = !eski_giris(s).is_empty();
     if !eski && !acik(s) { return "kapalı" }
@@ -128,10 +129,10 @@ pub fn kayitli_exe_esz() -> Option<String> {
     let g = s.gorevler.as_ref().and_then(|k| unsafe { k.GetTask(&BSTR::from(AD)).ok()?.Xml().ok() }).map(|x| xml_exe(&String::from_utf16_lossy(&x))).filter(|k| !k.is_empty());
     g.or_else(|| [AD].iter().chain(&ESKI).find_map(|a| s.oku(RUN, a)).map(|d| komuttaki(&d).into()))
 }
-fn gecici(exe: &str) -> bool { let k = |y: &std::path::Path| std::fs::canonicalize(y).unwrap_or_else(|_| y.into()); k(exe.as_ref()).starts_with(k(&std::env::temp_dir())) }
+fn gecici(exe: &str) -> bool { ayar::gecici(exe.as_ref()) }
 /// Exe taşındıysa kaydı düzeltir (açılışta, düşük öncelikte). Zorla kapatılmış önceki kopyadan gizli kalan görev çubuğunu da geri getirir.
 pub fn onar() { if !sinamada() && ayar::deneme().is_empty() { is(|| { super::cubuk::artigi_temizle_esz(); super::prtsc::tazele_esz(); onar_esz(); }) } }
-/// `--acilis`: onarır ve sonucu söyler ("kapalı", "yerinde", "görev", "kayıt").
+/// `--acilis`: onarır ve sonucu söyler ("geçici", "kapalı", "yerinde", "görev", "kayıt").
 pub fn onar_esz() -> &'static str { onar_ic(&mut Win::yeni(), &exe(), &sid()) }
 /// Klasörler Windows Gezgini yerine Dosyalar ile açılsın mı.
 pub fn gezgin_oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(false)) } is_sonra(|| gezgin_acik(&Win { gorevler: None }), f) }
@@ -170,7 +171,10 @@ mod sinama {
     }
     #[test] fn onarma() {
         assert_eq!((xml_komutu(&gorev_xml(EXE, "S-1")), xml_komutu("<Command>C:\\2.x.exe</Command>")), (EXE.into(), String::new())); assert_eq!(xml_exe("<Command>C:\\a &amp; b\\2.x.exe</Command>"), r"C:\a & b\2.x.exe");
-        let g = std::env::temp_dir().join(format!("wbd-gecici-{}.exe", std::process::id())); std::fs::write(&g, b"").unwrap(); assert!(gecici(&g.to_string_lossy()) && !gecici(&exe())); let _ = std::fs::remove_file(g);
+        let g = std::env::temp_dir().join(format!("wbd-gecici-{}.exe", std::process::id())); std::fs::write(&g, b"").unwrap(); assert!(gecici(&g.to_string_lossy()) && !gecici(&exe()));
+        // zip'in içinden açılan kopya, kurulu kopyanın görevini ve klasör kaydını kendine çevirmez: geçici klasör silinince ikisi de boşa düşerdi
+        let mut s = Sahte::default().gorevli(EXE, true); gezgin_ayarla(&mut s, true, EXE); let k = s.k.clone();
+        let d = onar_ic(&mut s, &g.to_string_lossy(), ""); let _ = std::fs::remove_file(g); assert_eq!(d, "geçici"); assert_eq!((s.gorev(AD).unwrap().0, s.k), (EXE.into(), k));
         assert_eq!(onar_ic(&mut Sahte::default(), EXE, ""), "kapalı");
         let mut s = Sahte::default().gorevli(r"C:\eski\WinBarDesktop.exe", true); assert_eq!(onar_ic(&mut s, EXE, ""), "görev"); assert_eq!(s.gorev(AD).unwrap().0, EXE); assert_eq!(onar_ic(&mut s, EXE, ""), "yerinde");
         let mut s = Sahte::default().koy(RUN, "Kabuk", r#""C:\x\Kabuk.exe" -a"#); assert_eq!(onar_ic(&mut s, EXE, ""), "görev"); assert!(s.oku(RUN, "Kabuk").is_none());

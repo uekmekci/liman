@@ -106,16 +106,24 @@ pub(super) fn deger_degisti(p: &Pencere) {
 }
 /// Pencere yok edilmeden: UIA'nın tuttuğu başvurular bırakılır.
 pub(super) fn birak(h: HWND) { if SORULDU.load(Relaxed) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } } }
+/// UIA ilk çağrıda kitaplığını yükler ve hizmetlerine bağlanır: yeni açılmış bir Windows 11 ARM makinede 2,7-5 sn sürdü.
+/// Açılıştan az sonra arka planda bir kez kurulur; ilk soran ekran okuyucu arayüzü bekletmez.
+pub(super) fn isit() { unsafe { UiaReturnRawElementProvider(HWND::default(), WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
 
 #[cfg(test)]
 mod sinama {
     use super::*;
-    /// Kimse sormadıysa kapanan pencere UIA kitaplığını yüklemez: ilk yükleme arayüzü ARM'da 2,7 sn durdurdu.
-    #[test] fn sorulmadan_kitaplik_yuklenmez() {
-        let yuklu = || unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(w!("uiautomationcore.dll")) }.is_ok();
-        let once = yuklu(); birak(HWND::default()); assert_eq!(yuklu(), once);
-    }
     use crate::cekirdek::{Ciz, Gorunum, yz, sahne::Sahne, sinama_baslat};
+    /// Kimse sormadıysa kapanan pencere kitaplığı yüklemez; onu arka plandaki ısıtma yükler. İşçi ileti işlemez: ısıtma ona pencere açarsa
+    /// herkese gönderilen iletiler (tema, saat) bütün bilgisayarı bekletirdi.
+    #[test] fn isitma() {
+        use windows::Win32::{System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId}, UI::WindowsAndMessaging::EnumThreadWindows};
+        unsafe extern "system" fn var(_: HWND, l: LPARAM) -> BOOL { unsafe { *(l.0 as *mut u32) += 1 } true.into() }
+        let yuklu = || unsafe { GetModuleHandleW(w!("uiautomationcore.dll")) }.is_ok();
+        let once = yuklu(); birak(HWND::default()); assert_eq!(yuklu(), once);
+        let n = std::thread::spawn(|| unsafe { isit(); let mut n = 0u32; let _ = EnumThreadWindows(GetCurrentThreadId(), Some(var), LPARAM(&mut n as *mut u32 as isize)); n }).join().unwrap();
+        assert!(n == 0 && yuklu());
+    }
     struct S(u32);
     impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { let mut a = c.alan.ic(8.0); if c.dugme(a.ust(30.0), None, "Kaydet", true).tik { self.0 += 1 } let mut b = true; c.anahtar(a.ust(30.0), "Wi-Fi", &mut b); c.kaydirici(a.ust(20.0), "Ses", &mut 0.4); c.secim(a.ust(20.0), "Yer", &["Alt", "Üst"], &mut 1); c.metin_kutusu_ayrinti(9, a.ust(20.0), &mut "gizli şifre".to_string(), "Parola", yz(13.0), true); } }
     #[test] fn agac() {
