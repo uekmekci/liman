@@ -23,6 +23,8 @@ struct Boya { ana: Renk, soluk: Renk, vurgu: Renk }
 /// Outfit'in taban çizgisi satır kutusunun tepesinden 1 em aşağıdadır.
 fn taban(c: &Ciz, x: f32, w: f32, y: f32, m: &str, s: Yz) { c.yazi(kutu(x, y - s.boyut, w, s.boyut * 1.3), m, s.baslik().ustte()); }
 
+thread_local! { /** Ekrana sığan boy: `yerlestir` seçer. */ pub static BOYUT: std::cell::Cell<u8> = const { std::cell::Cell::new(1) }; }
+
 #[derive(Default)]
 pub struct Saat {
     /// Koyu yazı mı, gölgenin gücü, koyu yazının tonu.
@@ -39,7 +41,7 @@ impl Saat {
         let (_, d, h) = renk.oklch(); self.ton = if d < 0.02 { 260.0 } else { h };
     }
     #[cfg(test)] pub fn koyu_mu(&self) -> bool { self.koyu }
-    fn olcu() -> Olcu { let a = ayarlar::al(); olcu(a.saat_stil, a.saat_boyut) }
+    pub fn olcu() -> Olcu { olcu(ayarlar::al().saat_stil, BOYUT.get()) }
     /// Güneşin ortası (pencere içinde) ve yarıçapı.
     pub fn gunes(&self, g: &Gok) -> ((f32, f32), f32) { let o = Self::olcu(); let r = o.f * 0.13; ((o.kenar + r + (o.cizgi - 2.0 * r) * g.yol, o.ust - g.tirmanis * o.tepe), r) }
     /// Pencere içindeki x'in güneş yolundaki oranı.
