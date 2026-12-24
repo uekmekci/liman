@@ -140,6 +140,9 @@ struct Yuzey {
     ham: Option<(usize, ID2D1Bitmap1)>,
 }
 
+/// Aygıttaki resimlerin toplamı bunu aşınca son karelerde çizilmeyenler bırakılır (bayt).
+const RESIM_SINIR: usize = 64 << 20;
+
 struct Cizici { ay: Option<Aygit>, yuzey: HashMap<isize, Yuzey> }
 
 /// Aygıta bağlı her şey; aygıt kaybolursa toptan yenilenir.
@@ -153,7 +156,8 @@ struct Aygit {
     firca: ID2D1SolidColorBrush,
     dc: IDCompositionDevice,
     duraklar: HashMap<Vec<u32>, ID2D1GradientStopCollection>,
-    resim: HashMap<u64, (ID2D1Bitmap1, u64)>,
+    /// Kimlik → aygıttaki resim, son çizildiği kare, bayt.
+    resim: HashMap<u64, (ID2D1Bitmap1, u64, usize)>,
     simge_yol: HashMap<usize, ID2D1PathGeometry1>,
     simge: HashMap<(usize, u32, u32), ID2D1GeometryRealization>,
     kare: u64,
@@ -202,7 +206,7 @@ fn yol(d2: &ID2D1Factory1, p: &[Parca]) -> Option<ID2D1PathGeometry1> {
 /// Görselin hareketi: kübik yavaşlama, v(1-t)³ açılımı; çıkışta tersine hızlanma.
 fn canlandir(ay: &Aygit, v: &IDCompositionVisual, h: &Hareket) -> Result<()> {
     unsafe {
-        let sn = h.ms as f64 / 1000.0;
+        let sn = h.ms.max(1) as f64 / 1000.0; // sıfıra bölünmesin
         let egri = |bas: f32, son: f32| -> Result<IDCompositionAnimation> {
             let a = ay.dc.CreateAnimation()?;
             let (f, s) = (bas - son, sn as f32);
@@ -267,8 +271,7 @@ impl Cizici {
             Gorev::Kare(_) => {}
             Gorev::Birak(h) => {
                 kilit(&BITEN).retain(|x| x.0 != h);
-                // bırakılan yüzeyin belleğini hemen geri ver
-                if self.yuzey.remove(&h).is_some() { if let Some(ay) = &self.ay { unsafe { let _ = ay.dc.Commit(); ay.d3c.ClearState(); ay.d3c.Flush(); } } }
+                if self.yuzey.remove(&h).is_some() { if let Some(ay) = &mut self.ay { ay.bellegi_ver() } }
             }
             Gorev::Hareket(h, x) => if let (Some(ay), Some(z)) = (&self.ay, self.yuzey.get(&h).and_then(|y| y.z.as_ref())) { let _ = canlandir(ay, &z.gorsel, &x); },
             Gorev::Sifirla => self.sifirla(),
@@ -376,11 +379,25 @@ impl Aygit {
         }
     }
 
+    /// Bir pencere gizlendi: belleğini hemen geri ver. Yüzeyi bırakmak yetmez: WARP ve Direct2D boşalan belleği kendi havuzunda tutar
+    /// (ölçüldü: hava paneli 66 yerine 43 MB). Boştayken kare gelmediğinden resimler de `kare_basi`yı beklemeden burada bırakılır.
+    fn bellegi_ver(&mut self) {
+        self.resim.clear();
+        unsafe {
+            let _ = self.dc.Commit();
+            self.d3c.ClearState();
+            self.d3c.Flush();
+            if let Ok(d) = self.g.GetDevice() { d.ClearResources(0) }
+            if let Ok(d) = self.d3d.cast::<IDXGIDevice3>() { d.Trim() }
+        }
+    }
+
     /// Her kare başında: uzun süredir çizilmeyen resimleri bırak.
     fn kare_basi(&mut self) {
         self.kare += 1;
         let k = self.kare;
         if k % 120 == 0 { self.resim.retain(|_, v| k - v.1 < 600) }
+        if self.resim.values().map(|v| v.2).sum::<usize>() > RESIM_SINIR { self.resim.retain(|_, v| k - v.1 < 8) } // hızla kaydırılan küçük resimler
         if self.simge.len() > 800 { self.simge.clear() } // canlandırılan boyutlar birikmesin
     }
 
@@ -407,7 +424,7 @@ impl Aygit {
         let kare = self.kare;
         if let Some(k) = self.resim.get_mut(&r.kimlik()) { k.1 = kare; return Some(k.0.clone()) }
         let b = unsafe { self.g.CreateBitmap(D2D_SIZE_U { width: r.en, height: r.boy }, Some(r.veri.as_ptr() as _), r.en * 4, &ozellik(D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_BITMAP_OPTIONS_NONE)).ok()? };
-        self.resim.insert(r.kimlik(), (b.clone(), kare));
+        self.resim.insert(r.kimlik(), (b.clone(), kare, r.veri.len()));
         Some(b)
     }
 
@@ -499,6 +516,16 @@ mod sinama {
             c.yol_doldur(&Yol::kur(|y| { y.cizgi(0.0, 0.0); y.git(120.0, 50.0); y.cizgi(130.0, 50.0); y.cizgi(130.0, 60.0); y.cizgi(120.0, 60.0); y.kapat(); y.cizgi(0.0, 0.0) }), kirmizi);
         });
         assert_eq!([nokta(&v, 40, 5, 5), nokta(&v, 40, 15, 5), nokta(&v, 40, 25, 5), nokta(&v, 40, 5, 15)], [[255, 0, 0], [255, 255, 255], [255, 0, 0], [255, 255, 255]], "kök kayması, dolgu ve yol");
+    }
+    #[test] fn resim_bellegi() {
+        let mut ay = Aygit::kur().unwrap();
+        // hızla kaydırılan 400 küçük resim (100 MB): toplam sınırda kalır
+        for _ in 0..400 { ay.kare_basi(); let r = Resim::yeni(256, 256, vec![0; 256 * 256 * 4]); assert!(ay.bitmap(&r).is_some()); }
+        assert!(ay.resim.values().map(|v| v.2).sum::<usize>() <= RESIM_SINIR + (1 << 20), "{} resim tutuluyor", ay.resim.len());
+        ay.bellegi_ver();
+        assert!(ay.resim.is_empty(), "gizlenen pencerenin resimleri bellekte kaldı");
+        // geri verilen bellekten sonra çizim sürer
+        assert!(ay.bitmap(&Resim::yeni(2, 2, vec![255; 16])).is_some());
     }
     #[test] fn acik_kalan_kirpma() {
         sinama_baslat();
