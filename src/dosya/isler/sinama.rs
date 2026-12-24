@@ -4,8 +4,8 @@ use std::{collections::BTreeMap, os::windows::fs::OpenOptionsExt, sync::{Mutex, 
 
 /// Geri alma yığını ve çakışma soranı süreçte tek: bu sınamalar sırayla koşar, artık kutu öğesi bırakmaz.
 pub struct Tek(#[allow(dead_code)] MutexGuard<'static, ()>);
-pub fn tek() -> Tek { static T: Mutex<()> = Mutex::new(()); let t = Tek(kilit(&T)); geri::bosalt(); yanitla(vec![]); t }
-impl Drop for Tek { fn drop(&mut self) { let l = geri::kutudakiler(); geri::bosalt(); kutu::sinama::temizle(&l) } }
+pub fn tek() -> Tek { static T: Mutex<()> = Mutex::new(()); let t = Tek(kilit(&T)); geri::bosalt(); kutu::sinama::temizle(); yanitla(vec![]); t }
+impl Drop for Tek { fn drop(&mut self) { geri::bosalt(); let n = kutu::sinama::temizle(); if n > 0 { eprintln!("kutuda {n} sınama öğesi kaldı") } } }
 static SORULAR: Mutex<Vec<(String, usize)>> = Mutex::new(Vec::new());
 /// Çakışma sorularına sırayla bu yanıtları verir.
 pub fn yanitla(y: Vec<(CakismaYanit, bool)>) { kilit(&SORULAR).clear(); let y = Mutex::new(y.into_iter()); cakisma_soran(Arc::new(move |c, f| { kilit(&SORULAR).push((c.kaynak.ad, c.kalan)); let (a, h) = kilit(&y).next().expect("beklenmeyen soru"); f(a, h) })) }
@@ -16,6 +16,8 @@ pub fn agac(k: &str) -> BTreeMap<String, Option<Vec<u8>>> {
     while let Some(d) = y.pop() { listele(&d, &mut |x| { t.insert(x.oge.yol[k.len() + 1..].to_string(), if x.oge.klasor { if !x.baglanti { y.push(x.oge.yol) } None } else { Some(oku(&x.oge.yol)) }); true }).unwrap() }
     t
 }
+/// Klasörde sonunda `n` öğe kalır. (Virüs tarayıcısı, silinen dosyayı kısa süre başka adla tutabiliyor.)
+pub fn adet_olur(k: &str, n: usize) { let mut m = 0; assert!(dongu::bekle(5000, || { m = 0; listele(k, &mut |_| { m += 1; true }).unwrap(); m == n }), "yarım dosya kaldı: {m}") }
 fn kur(ad: &str) -> (String, String) {
     let k = alan(ad);
     yaz(&format!(r"{k}\a\bir.txt"), "bir"); yaz(&format!(r"{k}\a\alt\iki.bin"), vec![7u8; 3_000_000]); yaz(&format!(r"{k}\a\alt\derin\çğş #1.txt"), "üç"); std::fs::create_dir_all(uzun(&format!(r"{k}\a\boş"))).unwrap(); yaz(&format!(r"{k}\tek.txt"), "tek");
@@ -114,14 +116,12 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let f = std::fs::File::create(uzun(&birlestir(&k, "dev.bin"))).unwrap(); f.set_len(3 << 30).unwrap(); drop(f); // yalnız yer ayırır: kurması anlık, kopyası uzun
     let mut ara = 0;
     let (s, l) = bekle_iken(|b| kopyala(y(&k, &["dev.bin"]), h.clone(), false, b), |d, i| { if d.oran > 0.0 { ara += 1; i.et() } });
-    assert!(!s.tamam && s.ileti.starts_with("Durduruldu"), "{s:?} {l:?}"); assert!(ara > 0); assert!(agac(&h).is_empty(), "yarım dosya kaldı"); assert!(geri_adi().is_none()); assert!(var(&birlestir(&k, "dev.bin")));
+    assert!(!s.tamam && s.ileti.starts_with("Durduruldu"), "{s:?} {l:?}"); assert!(ara > 0); adet_olur(&h, 0); assert!(geri_adi().is_none()); assert!(var(&birlestir(&k, "dev.bin")));
     std::fs::remove_file(uzun(&birlestir(&k, "dev.bin"))).unwrap();
 }
 #[test] fn silme_ve_kutu() {
     let _t = tek();
     let (k, _) = kur("sil");
-    // yarıda kalmış önceki bir sınamanın attıkları (tam özgün yolla)
-    for a in ["a", "tek.txt"] { let yol = birlestir(&k, a); for _ in 0..5 { if kutu::bul(&yol).is_none() { break } kutu::sinama::temizle(&[kutu::Kutuda { yol: yol.clone(), yer: None }]) } }
     let once = agac(&k);
     let (s, _) = bekle(|b| sil(y(&k, &["a", "tek.txt"]), false, b)); assert!(s.tamam, "{s:?}"); assert_eq!(s.ileti, "2 öğe geri dönüşüm kutusuna taşındı"); assert_eq!(agac(&k).len(), 1);
     let l = geri::kutudakiler(); assert_eq!(l.len(), 2); for x in &l { let (a, b) = (x.yer.clone().unwrap(), kutu::bul(&x.yol).expect("kayıttan da bulunur")); assert!(ayni(&a, &b), "{a} {b}") }

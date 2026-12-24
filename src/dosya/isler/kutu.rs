@@ -174,15 +174,18 @@ pub fn geri_koy(l: &[Kutuda]) -> Vec<String> {
 #[cfg(test)]
 pub mod sinama {
     use super::*;
-    /// Sınamanın kutuya attığını, yalnız onu, kalıcı siler.
-    pub fn temizle(l: &[Kutuda]) {
-        for k in l {
-            let Some(r) = k.yer.clone().filter(|r| var(r)).or_else(|| bul(&k.yol)) else { continue };
-            if !k.yol.contains(r"\target\sinama\") || !anahtar(&r).contains(r"\$RECYCLE.BIN\") || !son_ad(&r).starts_with("$R") { eprintln!("beklenmeyen kutu yolu, dokunulmadı"); continue }
-            let y = uzun(&r);
-            let _ = if y.is_dir() { std::fs::remove_dir_all(&y) } else { std::fs::remove_file(&y) };
-            let _ = std::fs::remove_file(uzun(&birlestir(ust_klasor(&r), &format!("$I{}", &son_ad(&r)[2..]))));
+    /// Kutuda özgün yolu bu çalışma kopyasının `target\sinama\` klasöründe olanları tek tek siler; başka hiçbir öğeye dokunmaz. Dönen: kalan.
+    pub fn temizle() -> usize {
+        let bizim = anahtar(&format!(r"{}\target\sinama\", env!("CARGO_MANIFEST_DIR").replace('/', "\\")));
+        let d = format!("{}$Recycle.Bin\\{}", birim_koku(env!("CARGO_MANIFEST_DIR")), kullanici_sid().unwrap());
+        let (mut l, mut kalan) = (Vec::new(), 0);
+        let _ = listele(&d, &mut |x| { if x.oge.ad.starts_with("$I") && let Some((y, _)) = std::fs::read(uzun(&x.oge.yol)).ok().and_then(|v| kayit_coz(&v)) && anahtar(&y).starts_with(&bizim) { l.push(x.oge.yol) } true });
+        for i in l {
+            let r = uzun(&birlestir(&d, &format!("$R{}", &son_ad(&i)[2..])));
+            let _ = if r.is_dir() { std::fs::remove_dir_all(&r) } else { std::fs::remove_file(&r) };
+            if r.exists() || std::fs::remove_file(uzun(&i)).is_err() { kalan += 1 }
         }
+        kalan
     }
     #[test] fn kayitlar() {
         let y: Vec<u8> = "C:\\a\\b\0".encode_utf16().flat_map(|x| x.to_le_bytes()).collect();

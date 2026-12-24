@@ -1,5 +1,5 @@
 //! FTP sınaması: 127.0.0.1'de, bellekteki dosya sistemiyle küçük bir FTP sunucusu (iş parçacıkları, geçici kapı).
-use super::{ftp::*, ortak::sinama::*, sinama::{agac, sorular, tek, yanitla}, *};
+use super::{ftp::*, ortak::sinama::*, sinama::{adet_olur, agac, sorular, tek, yanitla}, *};
 use std::{collections::BTreeMap, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, sync::{Mutex, atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::*}}, time::{Duration, Instant}};
 
 type Dosyalar = BTreeMap<String, Option<Vec<u8>>>;
@@ -158,7 +158,7 @@ const BIR_MB: usize = 1 << 20;
     // sunucu dolu; ortasında durdur: iki tarafta da yarım dosya kalmaz, var olan dosya durur
     s.o.dolu.store(true, SeqCst); let r = yuk("y2.bin"); assert!(r.ileti.contains("sunucuda yer kalmadı (552"), "{r:?}"); s.o.dolu.store(false, SeqCst);
     s.o.agir.store(true, SeqCst); let b0 = Instant::now(); yaz(&birlestir(&k, "y3.bin"), &v); let (r, _) = bekle_iken(|b| kopyala(vec![birlestir(&k, "y3.bin")], s.kok(), false, b), |d, i| if d.oran > 0.05 { i.et() }); assert!(r.ileti.starts_with("Durduruldu"), "{r:?}"); assert!(dongu::bekle(3000, || !s.var("y3.bin")));
-    yaz(&format!(r"{h}\b.bin"), "eski"); yanitla(vec![(CakismaYanit::UzerineYaz, true)]); let (r, _) = bekle_iken(|b| kopyala(vec![s.y("b.bin")], h.clone(), false, b), |d, i| if d.oran > 0.05 { i.et() }); assert!(r.ileti.starts_with("Durduruldu"), "{r:?}"); assert_eq!(agac(&h).len(), 1); assert_eq!(oku(&format!(r"{h}\b.bin")), b"eski"); assert!(b0.elapsed() < Duration::from_secs(8)); s.o.agir.store(false, SeqCst);
+    yaz(&format!(r"{h}\b.bin"), "eski"); yanitla(vec![(CakismaYanit::UzerineYaz, true)]); let (r, _) = bekle_iken(|b| kopyala(vec![s.y("b.bin")], h.clone(), false, b), |d, i| if d.oran > 0.05 { i.et() }); assert!(r.ileti.starts_with("Durduruldu"), "{r:?}"); adet_olur(&h, 1); assert_eq!(oku(&format!(r"{h}\b.bin")), b"eski"); assert!(b0.elapsed() < Duration::from_secs(8)); s.o.agir.store(false, SeqCst);
     // sunucu susuyor: iptal beklemeyi keser
     s.o.sus.store(true, SeqCst); havuzu_bosalt(&s.kok()); let b0 = Instant::now(); let (r, _) = bekle_iken(|b| uzak_indir(s.y("b.bin"), b), |_, i| i.et()); assert_eq!(r.ileti, "Durduruldu"); assert!(b0.elapsed() < Duration::from_secs(2));
     let _ = std::fs::remove_dir_all(pano::gecici_kok());

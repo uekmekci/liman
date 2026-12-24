@@ -47,6 +47,7 @@ pub fn adres_coz(m: &str) -> String {
     if m.is_empty() { return PC.into() }
     if arama::katla(&m) == "ağ" { return AG.into() }
     if m.len() == 2 && m.ends_with(':') { return format!("{m}\\") } // "C:" sürücünün kökü demek
+    if m.get(1..3).is_some_and(|k| k == ":\\" || k == ":/") { return std::path::absolute(&m).map_or(m, |y| y.to_string_lossy().into()) } // "..", "/" çözülsün
     m
 }
 
@@ -266,7 +267,7 @@ mod sinama {
         for (y, u) in [(PC, PC), (AG, PC), ("ftp://s/a/b", "ftp://s/a"), ("ftp://s/a", "ftp://s"), ("ftp://s", AG), (r"\\pc", AG), (r"\\pc\ortak", r"\\pc"), (r"\\pc\ortak\x", r"\\pc\ortak"), (r"C:\a", r"C:\"), (r"C:\", PC), (r"Z:\", PC)] { assert_eq!(ust(y), u, "{y}") }
         assert_eq!(zincir("ftp://s/a/b"), [PC, AG, "ftp://s", "ftp://s/a", "ftp://s/a/b"]); assert_eq!(zincir(r"\\pc\ortak\x"), [PC, AG, r"\\pc", r"\\pc\ortak", r"\\pc\ortak\x"]); assert_eq!(zincir(r"C:\a\b"), [PC, r"C:\", r"C:\a", r"C:\a\b"]); assert_eq!(zincir(""), [PC]);
         for (y, a) in [(PC, "Bu bilgisayar"), (AG, "Ağ"), ("ftp://ali@s:2121", "ali@s:2121"), ("ftp://s/a/ç d", "ç d"), (r"\\pc", "pc"), (r"\\pc\ortak", "ortak"), (r"C:\a\b", "b"), (r"C:\", r"C:\")] { assert_eq!(gorunen_ad(y), a) }
-        for (m, y) in [(r"\\pc\", r"\\pc"), ("//pc/ortak/", r"\\pc\ortak"), ("ftp.ornek.org/pub/", "ftp://ftp.ornek.org/pub"), (r"\\", AG), ("AĞ", AG), (" \"C:\\a b\" ", r"C:\a b"), ("C:", r"C:\"), ("", PC), ("FTP://S/A/", "ftp://s/A")] { assert_eq!(adres_coz(m), y, "{m}") } assert!(adres_coz("%SystemRoot%\\x").to_lowercase().ends_with(r"windows\x"));
+        for (m, y) in [(r"\\pc\", r"\\pc"), ("//pc/ortak/", r"\\pc\ortak"), ("ftp.ornek.org/pub/", "ftp://ftp.ornek.org/pub"), (r"\\", AG), ("AĞ", AG), (" \"C:\\a b\" ", r"C:\a b"), ("C:", r"C:\"), (r"C:\a\..\b/c", r"C:\b\c"), ("", PC), ("FTP://S/A/", "ftp://s/A")] { assert_eq!(adres_coz(m), y, "{m}") } assert!(adres_coz("%SystemRoot%\\x").to_lowercase().ends_with(r"windows\x"));
         assert!(sunucu_mu(r"\\pc") && sunucu_mu(r"\\pc\") && !sunucu_mu(r"\\pc\ortak") && !sunucu_mu(r"C:\") && !sunucu_mu(r"\\"));
     }
     #[test] fn bilinenler() {
