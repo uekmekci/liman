@@ -104,10 +104,19 @@ impl BaslaticiIcerik {
     }
     fn hedef_simgesi(&mut self, c: &Ciz, k: Kutu, h: &Hedef, ad: &str) {
         match h {
-            Hedef::Kayit(i) => self.simge_ciz(c, k, &self.katalog.l[*i].yol, ad),
-            Hedef::Sabit(u) if u.klasor() => self.grup_ciz(c, k, &u.uyeler.iter().map(|x| (x.yol.as_str(), x.ad.as_str())).collect::<Vec<_>>()),
-            Hedef::Sabit(u) => self.simge_ciz(c, k, &u.yol, ad),
-            Hedef::Grup(i) => { let l: Vec<(&str, &str)> = self.gruplar.get(*i).map(|g| g.yollar.iter().filter_map(|y| self.katalog.bul(y)).map(|i| (self.katalog.l[i].yol.as_str(), self.katalog.l[i].ad.as_str())).take(4).collect()).unwrap_or_default(); self.grup_ciz(c, k, &l) }
+            Hedef::Kayit(i) => {
+                let x = &self.katalog.l[*i];
+                if x.cins == Cins::Uygulama && !self.simgeler.contains_key(&x.yol) { let y = x.yol.clone(); self.simge_gerek(&y) }
+                self.simge_ciz(c, k, &self.katalog.l[*i].yol, ad)
+            }
+            Hedef::Sabit(u) if u.klasor() => { for x in u.uyeler.iter().take(4) { self.simge_gerek(&x.yol) } self.grup_ciz(c, k, &u.uyeler.iter().map(|x| (x.yol.as_str(), x.ad.as_str())).collect::<Vec<_>>()) }
+            Hedef::Sabit(u) => { self.simge_gerek(&u.yol); self.simge_ciz(c, k, &u.yol, ad) }
+            Hedef::Grup(i) => {
+                let l: Vec<(&str, &str)> = self.gruplar.get(*i).map(|g| g.yollar.iter().filter_map(|y| self.katalog.bul(y)).map(|i| (self.katalog.l[i].yol.as_str(), self.katalog.l[i].ad.as_str())).take(4).collect()).unwrap_or_default();
+                let eksik: Vec<String> = l.iter().filter(|x| !self.simgeler.contains_key(x.0)).map(|x| x.0.to_string()).collect();
+                self.grup_ciz(c, k, &l);
+                for y in eksik { self.simge_gerek(&y) }
+            }
             Hedef::Dosya(d) => {
                 let a = Self::dosya_anahtari(d);
                 self.simge_al(a.clone(), &d.yol);
@@ -225,7 +234,7 @@ impl BaslaticiIcerik {
             for (y, ad) in baslik.iter().filter(|b| gorunur(b.0, 30.0)) { c.yazi(kutu(k.x, k.y + y - o, k.w, 26.0), ad, baslik_yz()); }
             for (h, y) in harf.iter().filter(|h| gorunur(h.1, 40.0)) { c.yazi(kutu(k.x, k.y + y - o, OYUK - 8.0, 40.0), &h.to_string(), yz(20.0).baslik().kalin(500).renk(if simdiki == Some(*h) { t().vurgu } else { t().soluk.alfa(0.86) })); }
             for (i, y) in yer.iter().enumerate().filter(|(_, y)| gorunur(y.k.y, y.k.h)) { self.oge(c, i, y, y.k.kay(k.x, k.y - o)) }
-            if ek > 0.0 { c.yazi(kutu(k.x, k.y + self.boy - o, k.w, 26.0), if self.dizin_yok { "Windows araması kapalı; Masaüstü, Belgeler ve İndirilenler’e bakıldı." } else { "Dosyalar aranıyor…" }, yz(12.0).renk(t().soluk)); }
+            if ek > 0.0 { c.yazi(kutu(k.x, k.y + self.boy - o, k.w, 26.0), if self.dizin_yok { "Windows araması kapalı; yalnız kişisel klasörlerine bakıldı." } else { "Dosyalar aranıyor…" }, yz(12.0).renk(t().soluk)); }
             o
         });
         (self.yer, self.baslik, self.harf) = (yer, baslik, harf);
@@ -277,7 +286,7 @@ impl BaslaticiIcerik {
             }
         }
         if let Hedef::Dosya(d) = &y.h { c.ipucu(&e, &d.yol) } else if kesik { c.ipucu(&e, &y.ad) }
-        if e.tik { let h = y.h.clone(); let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 && !sinamada(); sonra_yap(c.p, move |v, _| v.calistir(&h, ctrl)) }
+        if e.tik { let k = self.kalici(&y.h); let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 && !sinamada(); sonra_yap(c.p, move |v, _| if let Some(h) = k(v) { v.calistir(&h, ctrl) }) }
         if e.sag { self.secili = Some(i); self.menu(&y.h).ac_farede(c.p) }
         if e.surukle.is_some() && self.tasinan.is_none() && (self.hedef_yolu(&y.h).is_some() || matches!(y.h, Hedef::Grup(_))) { self.tasinan = Some(Tasinan { h: y.h.clone(), ad: y.ad.clone(), disarida: false }) }
     }
@@ -290,7 +299,8 @@ impl BaslaticiIcerik {
         if !arama && self.sayfa == Sayfa::Ev && gecen < 0.3 { return c.sonra(310) }
         let (s, m, a) = if arama { (simge::ARA, "Eşleşen bir şey yok", "Daha kısa yazmayı ya da başka bir kelimeyi dene.") }
             else if self.sayfa != Sayfa::Ev { (simge::KLASOR, "Bu grup şimdilik boş", "İçindeki uygulamalar bu bilgisayarda bulunamadı.") }
-            else if gecen < 10.0 { c.sonra(10_010 - (gecen * 1000.0) as u32); (simge::UYGULAMALAR, "Uygulamalar okunuyor…", "") } else { (simge::UYGULAMALAR, "Uygulama listesi okunamadı", "Dosyaları, ayarları ve web adreslerini yine de arayabilirsin.") };
+            // süre tutulmaz: yavaş bilgisayarda süren okuma "okunamadı" diye gösterilmesin; başarısız okumayı konak bildirir ve yeniden dener
+            else if !self.okunamadi { (simge::UYGULAMALAR, "Uygulamalar okunuyor…", "Dosyaları, ayarları ve web adreslerini şimdiden arayabilirsin.") } else { (simge::UYGULAMALAR, "Uygulama listesi okunamadı", "Yeniden denenecek. Dosyaları ve ayarları yine de arayabilirsin.") };
         let ust = if self.yer.is_empty() { 0.0 } else { self.boy };
         let mut b = kutu(k.x, k.y + ust, k.w, (k.h - ust).max(0.0)).ortala(k.w, 104.0);
         c.simge_kalin(b.ust(36.0), s, t().soluk.alfa(0.7), 1.6);

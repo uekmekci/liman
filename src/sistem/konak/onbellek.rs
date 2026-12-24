@@ -94,6 +94,8 @@ impl Paket {
         let Ok(png) = resim::png(r) else { return };
         let k = kayit(anahtar, muhur, &png);
         self.ile(|a| {
+            // derleme yalnız açılışta yapılır: tek oturumda dosya sınırsız büyümesin
+            if a.d.metadata().is_ok_and(|m| m.len() > self.tavan * 2) { return None }
             a.d.write_all(&k).ok()?; // tek yazma: aynı anda ekleyen öbür sürecimizle karışmaz
             let son = a.d.seek(SeekFrom::Current(0)).ok()?;
             a.dizin.insert(anahtar, Yer { bas: son - png.len() as u64, boy: png.len() as u32, muhur })
@@ -151,6 +153,8 @@ mod sinama {
         let p = ac(); let mut n = 0u64; while fs::metadata(&y).map_or(0, |m| m.len()) <= 20_000 { p.koy(n, 1, &r(n as u8)); n += 1 } drop(p);
         let p = ac(); p.al(0, 1); assert!(fs::metadata(&y).unwrap().len() <= 12_000);
         assert!(p.al(0, 1).is_none() && p.al(n - 1, 1).is_some(), "en yeniler kalmalı");
+        // aynı oturumda tavanın iki katında durur
+        for i in 0..2000 { p.koy(10_000 + i, 1, &r(i as u8)) } let boy = fs::metadata(&y).unwrap().len(); assert!((40_000..42_000).contains(&boy), "{boy}"); drop(p);
         assert!(ozetli_yaz(&y, b"abc")); assert_eq!(ozetli_oku(&y).unwrap(), b"abc"); fs::write(&y, b"12345678abc").unwrap(); assert!(ozetli_oku(&y).is_none());
     }
 }

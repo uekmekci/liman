@@ -35,9 +35,9 @@ struct Ileti { yazi: String, hata: bool, /** ilk çizildiği an */ an: Option<f6
 
 pub struct BaslaticiIcerik {
     dis: Rc<dyn Dis>, p: Option<Pencere>,
-    katalog: Katalog, geldi: bool, kuruldu: f64,
+    katalog: Katalog, geldi: bool, /** ilk okuma başarısız oldu (konak yeniden dener) */ okunamadi: bool, kuruldu: f64, /** kaçıncı açılış */ acilis: u64, /** dosya adları bu açılışta tazelendi */ adlar: u64,
     simgeler: HashMap<String, Resim>, istenen: HashSet<String>,
-    sabit: Vec<Uyg>, gruplar: Vec<Grup>, /** gruplar.txt yok: liste gelince hazır gruplar kurulur */ grupsuz: bool,
+    sabit: Vec<Uyg>, gruplar: Vec<Grup>, /** gruplar ve kullanım diskten geldi: ondan önce yazılmaz */ okundu: bool, /** gruplar.txt yok: liste gelince hazır gruplar kurulur */ grupsuz: bool,
     kullanim: Kullanim, son: Vec<Dosya>,
     sorgu: String, dosya: Vec<Dosya>, ara_no: u64, araniyor: Option<f64>, dizin_yok: bool,
     sayfa: Sayfa, adlama: Option<(AdNe, String)>, secili: Option<usize>, duyur: bool, tasinan: Option<Tasinan>,
@@ -65,7 +65,7 @@ fn web_adresi(s: &str) -> Option<String> {
 impl BaslaticiIcerik {
     fn yeni(dis: Rc<dyn Dis>) -> BaslaticiIcerik {
         BaslaticiIcerik {
-            dis, p: None, katalog: Katalog::kur(&[]), geldi: false, kuruldu: zaman(), simgeler: HashMap::new(), istenen: HashSet::new(), sabit: vec![], gruplar: vec![], grupsuz: false, kullanim: Kullanim::default(), son: vec![],
+            dis, p: None, katalog: Katalog::kur(&[]), geldi: false, okunamadi: false, kuruldu: zaman(), acilis: 0, adlar: 0, simgeler: HashMap::new(), istenen: HashSet::new(), sabit: vec![], gruplar: vec![], okundu: false, grupsuz: false, kullanim: Kullanim::default(), son: vec![],
             sorgu: String::new(), dosya: vec![], ara_no: 0, araniyor: None, dizin_yok: false, sayfa: Sayfa::Ev, adlama: None, secili: None, duyur: false, tasinan: None,
             yer: vec![], baslik: vec![], harf: vec![], boy: 0.0, kirli: true, yer_en: 0.0, liste: (Kutu::default(), 0.0), harf_istek: None, ileti: None, bekleyen: None, #[cfg(test)] sinir: None,
         }
@@ -79,16 +79,27 @@ impl BaslaticiIcerik {
             let (g, k) = (ayar::oku(gruplar::DOSYA), ayar::oku(kullanim::DOSYA));
             // var olup okunamayan dosyanın üstüne hazır gruplar yazılmaz
             let yok = g.is_none() && !ayar::yol(gruplar::DOSYA).exists();
-            s.gonder(move |v, _| { let v = &mut v.i; v.gruplar = g.as_deref().map(gruplar::oku).unwrap_or_default(); v.grupsuz = yok; if let Some(k) = k { v.kullanim = Kullanim::oku(&k) } v.hazir_gruplar(); v.kirli = true })
+            s.gonder(move |v, _| { let v = &mut v.i; 
+                // okunana dek yapılanlar dosyadakilerin üstüne yazılmaz, onlara eklenir
+                let (yeni, once) = (std::mem::take(&mut v.gruplar), std::mem::take(&mut v.kullanim));
+                (v.gruplar, v.grupsuz, v.okundu) = (g.as_deref().map(gruplar::oku).unwrap_or_default(), yok && yeni.is_empty(), true);
+                if let Some(k) = k { v.kullanim = Kullanim::oku(&k) }
+                if !yeni.is_empty() { v.gruplar.extend(yeni); v.gruplari_yaz() }
+                for y in once.yollar() { v.say(y) }
+                v.hazir_gruplar(); v.kirli = true
+            })
         });
         let s = p.posta::<P>();
         self.dis.uygulamalar(Box::new(move |l| s.gonder(move |v, _| v.i.liste_geldi(&l))));
         self.simge_iste();
     }
     fn liste_geldi(&mut self, l: &[crate::sistem::konak::Uygulama]) {
-        if l.is_empty() { return } // iskelet ya da başarısız okuma: eldeki liste kalır
-        self.geldi = true;
+        if l.is_empty() { self.okunamadi = !self.geldi; return } // başarısız okuma: eldeki liste kalır
+        (self.geldi, self.okunamadi) = (true, false);
         self.katalog = Katalog::kur(l);
+        // sıra numaraları kaydı: eski yerleşim başka uygulamayı gösterir (kare çizilmeden gelen Enter onu açardı)
+        self.yer.clear();
+        self.tasima_iptal();
         self.kirli = true;
         self.secili = self.secili.filter(|_| !self.sorgu.is_empty());
         // alınamayan simgeler yeniden denenir
@@ -102,14 +113,28 @@ impl BaslaticiIcerik {
         self.gruplar = gruplar::varsayilan(self.katalog.harfler.iter().flat_map(|h| &h.1).map(|i| { let k = &self.katalog.l[*i]; (k.ad.as_str(), k.yol.as_str()) }));
         self.gruplari_yaz();
     }
-    fn gruplari_yaz(&mut self) { self.kirli = true; dis::kaydet(gruplar::DOSYA, gruplar::yaz(&self.gruplar)) }
+    fn gruplari_yaz(&mut self) { self.kirli = true; if self.okundu { dis::kaydet(gruplar::DOSYA, gruplar::yaz(&self.gruplar)) } }
 
     // ---------- simgeler
-    /// Bütün uygulamaların simgesi önceden istenir: panel açıldığında ilk karede hazır olsun. Önce ilk görünecekler.
-    fn simge_iste(&mut self) {
-        let l: Vec<String> = self.sabit.iter().flat_map(|u| if u.klasor() { u.uyeler.iter().collect::<Vec<_>>() } else { vec![u] }).map(|u| u.yol.clone())
-            .chain(self.gruplar.iter().flat_map(|g| g.yollar.iter().filter(|y| self.katalog.bul(y).is_some()).take(4)).cloned()).chain(self.katalog.harfler.iter().flat_map(|h| &h.1).map(|i| self.katalog.l[*i].yol.clone())).collect();
-        for y in l { if !y.starts_with("wbd:") { self.simge_al(y.clone(), &y) } }
+    /// Panel açılınca ilk karede görünenler: sabitlenenler, grupların ilk dördü, listenin başı.
+    fn ilk_simgeler(&self) -> Vec<String> {
+        self.sabit.iter().flat_map(|u| if u.klasor() { u.uyeler.iter().collect::<Vec<_>>() } else { vec![u] }).map(|u| u.yol.clone())
+            .chain(self.gruplar.iter().flat_map(|g| g.yollar.iter().filter(|y| self.katalog.bul(y).is_some()).take(4)).cloned()).chain(self.katalog.harfler.iter().flat_map(|h| &h.1).take(16).map(|i| self.katalog.l[*i].yol.clone())).filter(|y| !y.starts_with("wbd:")).collect()
+    }
+    /// İlk karede görünenlerin simgesi önceden istenir; gerisi çizilirken, yalnız görünen satır için (`simge_gerek`). Konak en son isteneni önce verir: sondan başa.
+    fn simge_iste(&mut self) { for y in self.ilk_simgeler().into_iter().rev() { self.simge_al(y.clone(), &y) } }
+    fn simge_gerek(&mut self, yol: &str) { if !yol.starts_with("wbd:") && !self.simgeler.contains_key(yol) && !self.istenen.contains(yol) { self.simge_al(yol.into(), yol) } }
+    /// Panel bir süredir kapalı: ilk kare için gerekenler dışındaki simgeler ve dosya adı listesi bırakılır (bir sonraki açılışta yine gelir).
+    fn birak(&mut self) {
+        let tut: HashSet<String> = self.ilk_simgeler().into_iter().chain(self.son.iter().map(Self::dosya_anahtari)).collect();
+        self.simgeler.retain(|y, _| tut.contains(y));
+        self.istenen.retain(|y| self.simgeler.contains_key(y));
+        dosyalar::bosalt();
+    }
+    /// Liste yenilenince sıra numaraları kayar: sonraya kalan iş (menü, tık) hedefini yoluyla yeniden bulur.
+    fn kalici(&self, h: &Hedef) -> impl Fn(&BaslaticiIcerik) -> Option<Hedef> + Clone + 'static {
+        let (h, yol) = (h.clone(), if let Hedef::Kayit(i) = h { Some(self.katalog.l.get(*i).map(|k| k.yol.clone()).unwrap_or_default()) } else { None });
+        move |v| match &yol { Some(y) => v.katalog.bul(y).map(Hedef::Kayit), None => Some(h.clone()) }
     }
     fn simge_al(&mut self, anahtar: String, yol: &str) {
         if self.simgeler.contains_key(&anahtar) || !self.istenen.insert(anahtar.clone()) { return }
@@ -137,6 +162,11 @@ impl BaslaticiIcerik {
         self.dosya.retain(|d| s.bul(&esle::Ad::yeni(&d.ad)).is_some());
         let no = sayfa_no(&self.sayfa, true);
         if let Some(p) = &self.p { p.girdi(|g| g.kaydir_kur(no, 0.0)); }
+        // klasörler her açılışta değil, ilk harfte okunur: uygulama açıp geçene diski taratma
+        if s.boy() > 0 && std::mem::replace(&mut self.adlar, self.acilis) != self.acilis && let Some(p) = &self.p {
+            let p = p.posta::<P>();
+            self.dis.adlari_tazele(Box::new(move || p.gonder(|v, _| if v.i.sorgu.trim().chars().count() >= 2 { v.i.dis.adlarda_ara(v.i.sorgu.trim(), v.i.yanitla()) })));
+        }
         if s.boy() < 2 { self.dosya.clear(); dizin::vazgec(); return }
         self.araniyor = Some(zaman());
         self.dis.dosya_ara(self.sorgu.trim(), self.yanitla());
@@ -176,10 +206,15 @@ impl BaslaticiIcerik {
             Hedef::Grup(i) => self.sayfa_ac(Sayfa::Grup(*i)),
             Hedef::Dosya(d) => if yonetici && d.yol.to_lowercase().ends_with(".exe") { self.dis.yonetici(&d.yol); kabuk::komut(Komut::PanelKapat) } else { self.ac(d.yol.clone(), d.ad.clone(), false) },
             Hedef::Web(u) => self.ac(u.clone(), u.clone(), false),
-            Hedef::Hesap(s) => { let s = s.replace('.', ""); pano::yazi_koy(&s); self.bildir(format!("{s} kopyalandı"), false) }
+            Hedef::Hesap(s) => { let s = s.replace('.', ""); self.kopyala(&s, format!("{s} kopyalandı")) }
         }
     }
-    fn say(&mut self, yol: &str) { self.kullanim.say(yol, crate::gok::unix()); dis::kaydet(kullanim::DOSYA, self.kullanim.yaz()) }
+    /// Pano başka programda kilitliyse "kopyalandı" denmez.
+    fn kopyala(&mut self, s: &str, oldu: String) {
+        let p = self.p.as_ref().map(|p| p.posta::<P>());
+        pano::yazi_koy_sonra(s, move |t| if let Some(p) = p { p.gonder(move |v, _| v.i.bildir(if t { oldu } else { "Kopyalanamadı: pano şu an başka bir programda. Yeniden dene.".into() }, !t)) });
+    }
+    fn say(&mut self, yol: &str) { self.kullanim.say(yol, crate::gok::unix()); if self.okundu { dis::kaydet(kullanim::DOSYA, self.kullanim.yaz()) } }
     /// Panel, program açılınca kapanır; açılamadıysa açık kalıp söyler. Yavaş programda 150 ms sonra yine de kapanır.
     fn ac(&mut self, yol: String, ad: String, ogren: bool) {
         let Some(p) = self.p.clone() else { return };
@@ -218,21 +253,22 @@ impl BaslaticiIcerik {
     // ---------- menüler
     fn menu(&self, h: &Hedef) -> Menu<P> {
         let m = Menu::<P>::yeni();
-        let ac = |m: Menu<P>, ad: &str| { let h = h.clone(); m.oge(ad, simge::DIS_BAG, "Enter", move |v, _| v.i.calistir(&h, false)) };
+        let k = self.kalici(h);
+        let ac = |m: Menu<P>, ad: &str| { let k = k.clone(); m.oge(ad, simge::DIS_BAG, "Enter", move |v, _| if let Some(h) = k(&v.i) { v.i.calistir(&h, false) }) };
         match h {
             Hedef::Grup(i) => { let i = *i; self.grup_menusu(ac(m, "Aç"), i) }
             Hedef::Web(_) => ac(m, "Tarayıcıda aç"),
             Hedef::Hesap(_) => { let h = h.clone(); m.oge("Sonucu kopyala", simge::KOPYALA, "Enter", move |v, _| v.i.calistir(&h, false)) }
-            Hedef::Dosya(d) => { let (y, z) = (d.yol.clone(), d.yol.clone()); ac(m, "Aç").oge("Klasöründe göster", simge::KLASOR_ACIK, "", move |v, _| { v.i.dis.klasorde(&y); kabuk::komut(Komut::PanelKapat) }).oge("Yolu kopyala", simge::KOPYALA, "", move |v, _| { pano::yazi_koy(&z); v.i.bildir("Yol kopyalandı".into(), false) }) }
+            Hedef::Dosya(d) => { let (y, z) = (d.yol.clone(), d.yol.clone()); ac(m, "Aç").oge("Klasöründe göster", simge::KLASOR_ACIK, "", move |v, _| { v.i.dis.klasorde(&y); kabuk::komut(Komut::PanelKapat) }).oge("Yolu kopyala", simge::KOPYALA, "", move |v, _| v.i.kopyala(&z, "Yol kopyalandı".into())) }
             _ => {
                 let mut m = ac(m, "Aç");
                 let (Some(yol), Some(u)) = (self.hedef_yolu(h), self.hedef_uyg(h)) else { return m };
-                if !yol.starts_with("wbd:") { let h = h.clone(); m = m.oge("Yönetici olarak aç", simge::KALKAN, "Ctrl+Enter", move |v, _| v.i.calistir(&h, true)); }
+                if !yol.starts_with("wbd:") { let k = k.clone(); m = m.oge("Yönetici olarak aç", simge::KALKAN, "Ctrl+Enter", move |v, _| if let Some(h) = k(&v.i) { v.i.calistir(&h, true) }); }
                 if !u.exe.is_empty() && !yol.starts_with("wbd:") { let e = u.exe.clone(); m = m.oge("Dosya konumunu aç", simge::KLASOR_ACIK, "", move |v, _| { v.i.dis.klasorde(&e); kabuk::komut(Komut::PanelKapat) }); }
-                let s = kabuk::sabitli(&u);
+                let (s, ad) = (kabuk::sabitli(&u), u.ad.clone());
                 m = m.ayrac().oge(if s { "Bardan kaldır" } else { "Bara sabitle" }, if s { simge::IGNE_KALDIR } else { simge::IGNE }, "", move |_, p| sabitle(u, p));
                 let mut a = Menu::<P>::yeni();
-                for (i, g) in self.gruplar.iter().enumerate().filter(|g| !g.1.yollar.contains(&yol)) { let (y, h) = (yol.clone(), h.clone()); a = a.oge(&g.ad, simge::KLASOR, "", move |v, _| { let ad = v.i.hedef_uyg(&h).map(|u| u.ad).unwrap_or_default(); v.i.gruba_ekle(i, &y, &ad) }); }
+                for (i, g) in self.gruplar.iter().enumerate().filter(|g| !g.1.yollar.contains(&yol)) { let (y, ad) = (yol.clone(), ad.clone()); a = a.oge(&g.ad, simge::KLASOR, "", move |v, _| v.i.gruba_ekle(i, &y, &ad)); }
                 let y = yol.clone();
                 m = m.alt("Gruba ekle", simge::KLASOR_EKLE, a.ayrac().oge("Yeni grup…", simge::EKLE, "", move |v, _| v.i.adla(AdNe::Yeni(y))));
                 if let Sayfa::Grup(i) = self.sayfa { if self.sorgu.is_empty() { m = m.oge("Gruptan çıkar", simge::CIKAR, "", move |v, _| v.i.gruptan_cikar(i, &yol)) } }
@@ -327,6 +363,9 @@ impl Icerik for BaslaticiIcerik {
     }
     fn acildi(&mut self, p: &Pencere) {
         self.sabit = kabuk::sabitler();
+        self.acilis += 1;
+        // alınamayan simgeler bu açılışta yeniden denenir
+        self.istenen.retain(|y| self.simgeler.contains_key(y));
         (self.adlama, self.tasinan, self.bekleyen) = (None, None, None);
         if self.ileti.as_ref().is_some_and(|i| i.an.is_some()) { self.ileti = None }
         p.girdi(|g| for a in [false, true] { g.kaydir_kur(sayfa_no(&Sayfa::Ev, a), 0.0) });
@@ -334,10 +373,13 @@ impl Icerik for BaslaticiIcerik {
         self.simge_iste();
         let s = p.posta::<P>();
         self.dis.son_dosyalar(Box::new(move |l| s.gonder(move |v, _| if v.i.son != l { v.i.son = l; if v.i.sorgu.is_empty() { v.i.kirli = true; v.i.secili = None } })));
-        let s = p.posta::<P>();
-        self.dis.tazele(Box::new(move || s.gonder(|v, _| if v.i.sorgu.trim().chars().count() >= 2 { v.i.dis.adlarda_ara(v.i.sorgu.trim(), v.i.yanitla()) })));
+        self.dis.tazele();
     }
-    fn kapandi(&mut self, _p: &Pencere) { self.ara_no += 1; dizin::vazgec(); self.tasima_iptal() }
+    fn kapandi(&mut self, p: &Pencere) {
+        self.ara_no += 1; dizin::vazgec(); self.tasima_iptal();
+        let (p, no) = (p.clone(), self.acilis);
+        sonra(120_000, move || { p.ile::<P, _>(|v, _| if v.i.acilis == no { v.i.birak() }); });
+    }
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) { self.sayfayi_ciz(c, k) }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         match o {

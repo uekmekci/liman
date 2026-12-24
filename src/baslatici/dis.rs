@@ -8,8 +8,10 @@ pub trait Dis {
     fn uygulamalar(&self, f: Box<dyn Fn(Arc<Vec<Uygulama>>) + Send + Sync>);
     fn simge_hazir(&self, yol: &str) -> Option<Resim>;
     fn simge(&self, yol: &str, f: Box<dyn FnOnce(Option<Resim>) + Send>);
-    /// Panel açıldı: dosya adlarını tazele; yenisi geldikçe `f`.
-    fn tazele(&self, f: Box<dyn Fn() + Send + Sync>);
+    /// Panel açıldı: uygulama listesini tazele.
+    fn tazele(&self);
+    /// Yazılmaya başlandı: dosya adlarını tazele; yenisi geldikçe `f`.
+    fn adlari_tazele(&self, f: Box<dyn Fn() + Send + Sync>);
     fn son_dosyalar(&self, f: Box<dyn FnOnce(Vec<Dosya>) + Send>);
     fn dosya_ara(&self, yazi: &str, f: Yaniti);
     /// Yalnız kendi ad listemizde (tarama bitince yeniden).
@@ -26,7 +28,8 @@ impl Dis for Gercek {
     fn uygulamalar(&self, f: Box<dyn Fn(Arc<Vec<Uygulama>>) + Send + Sync>) { konak::uygulamalari_izle(f) }
     fn simge_hazir(&self, yol: &str) -> Option<Resim> { konak::simge_hazir(yol, 96) }
     fn simge(&self, yol: &str, f: Box<dyn FnOnce(Option<Resim>) + Send>) { konak::simge(yol, 96, f) }
-    fn tazele(&self, f: Box<dyn Fn() + Send + Sync>) { dosyalar::tazele(move || f()) }
+    fn tazele(&self) { konak::uygulamalari_tazele() }
+    fn adlari_tazele(&self, f: Box<dyn Fn() + Send + Sync>) { dosyalar::tazele(move || f()) }
     fn son_dosyalar(&self, f: Box<dyn FnOnce(Vec<Dosya>) + Send>) { is_sonra(|| dosyalar::son_dosyalar_esz(4), f) }
     fn dosya_ara(&self, yazi: &str, f: Yaniti) {
         dizin::vazgec();
@@ -37,9 +40,9 @@ impl Dis for Gercek {
         // iki harfte dizine sorulmaz; son yanıt kendi listemizinkidir
         let kisa = s.boy() < 3;
         if !kisa { let f = f.clone(); dizin::ara(yazi, move |y| f(y)) }
-        is(move || f(Yanit { l: dosyalar::ara_esz(&s), bitti: kisa, dizin_yok: false }))
+        is(move || f(Yanit { l: dosyalar::ara_esz(&s), bitti: kisa && !dosyalar::ilk_tarama(), dizin_yok: false }))
     }
-    fn adlarda_ara(&self, yazi: &str, f: Yaniti) { let s = Sorgu::yeni(yazi); is(move || f(Yanit { l: dosyalar::ara_esz(&s), ..Default::default() })) }
+    fn adlarda_ara(&self, yazi: &str, f: Yaniti) { let s = Sorgu::yeni(yazi); is(move || f(Yanit { l: dosyalar::ara_esz(&s), bitti: s.boy() < 3 && !dosyalar::ilk_tarama(), dizin_yok: false })) }
     fn hesapla(&self, ifade: &str) -> Option<String> { hesap::motor::hesapla(ifade) }
     fn ac(&self, yol: &str, f: Box<dyn FnOnce(bool) + Send>) { calistir::ac(yol, f) }
     fn yonetici(&self, yol: &str) { calistir::yonetici(yol) }

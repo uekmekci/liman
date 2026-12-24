@@ -86,10 +86,11 @@ pub fn calistir() -> ! {
         /// Çöken iş de yanıt verir: kabuk boşuna beklemesin.
         fn dene<T>(f: impl FnOnce() -> T) -> Option<T> { catch_unwind(AssertUnwindSafe(f)).ok() }
         match i {
-            Istek::Simge(yol, b) => simge.calistir(move || { #[cfg(test)] sinama_tuzagi(&yol); y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, false)).flatten())) }),
-            Istek::Kucuk(yol, b) => kucuk.calistir(move || y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, true)).flatten()))),
-            Istek::Uygulamalar() => genel.calistir(move || y.yaz(no, Yanit::Uygulamalar(dene(kabuk_is::uygulamalar).flatten().unwrap_or_default()))),
-            Istek::Coz(yol) => genel.calistir(move || y.yaz(no, Yanit::Cozum(dene(|| kabuk_is::coz(&yol)).unwrap_or_else(Cozum::default)))),
+            // her iş başlarken haber verir: kabuk süreyi gönderdiği andan değil buradan sayar
+            Istek::Simge(yol, b) => simge.calistir(move || { y.yaz(no, Yanit::Basladi()); #[cfg(test)] sinama_tuzagi(&yol); y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, false)).flatten())) }),
+            Istek::Kucuk(yol, b) => kucuk.calistir(move || { y.yaz(no, Yanit::Basladi()); y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, true)).flatten())) }),
+            Istek::Uygulamalar() => genel.calistir(move || { y.yaz(no, Yanit::Basladi()); y.yaz(no, Yanit::Uygulamalar(dene(kabuk_is::uygulamalar).flatten().unwrap_or_default())) }),
+            Istek::Coz(yol) => genel.calistir(move || { y.yaz(no, Yanit::Basladi()); y.yaz(no, Yanit::Cozum(dene(|| kabuk_is::coz(&yol)).unwrap_or_else(Cozum::default))) }),
             Istek::Izle() => if !std::mem::replace(&mut izleniyor, true) { let _ = std::thread::Builder::new().name("izle".into()).spawn(move || izle(&[FOLDERID_AppsFolder, FOLDERID_Programs, FOLDERID_CommonPrograms].map(bilinen), Duration::from_secs(3), move |o| y.yaz(0, o))); },
             Istek::Menu(yollar, zemin, genis) => {
                 // son dört menü çalıştırılabilir kalır; en eskisi bırakılır ve boştaysa dairesi yeniden kullanılır
@@ -98,6 +99,7 @@ pub fn calistir() -> ! {
                 let d = d.unwrap_or_else(Daire::yeni);
                 menuler.push((no, d.clone()));
                 d.calistir(move || {
+                    y.yaz(no, Yanit::Basladi());
                     let sahip = sahip_pencere();
                     #[cfg(test)] sinama_tuzagi(yollar.first().map_or("", |y| y));
                     let m = dene(|| KabukMenu::ac(sahip, &yollar, zemin, genis)).and_then(|m| m.ok()).filter(|m| !m.ogeler.is_empty());
@@ -220,6 +222,8 @@ unsafe extern "system" fn izle_islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 #[cfg(test)]
 fn sinama_tuzagi(yol: &str) {
     if yol.contains("TAKIL") { std::thread::sleep(Duration::from_secs(600)) }
+    // yalnız ilk denemede yavaş: yüklü bilgisayarda sıra bulamayan sağlam öğe
+    if yol.contains("YAVAS") { let m = format!("{yol}.denendi"); if !std::path::Path::new(&m).exists() { let _ = std::fs::write(&m, b""); std::thread::sleep(Duration::from_secs(9)) } }
     if yol.contains("COK") { dongu::bitir(77) }
 }
 
@@ -236,11 +240,14 @@ mod sinama {
             unsafe { let _ = windows::Win32::System::Ole::OleInitialize(None); SHParseDisplayName(&HSTRING::from(k2.as_path()), None, &mut p, 0, None).unwrap(); }
             izle(&[Some(Pidl(p))], Duration::from_millis(300), move |_| { let _ = g.send(()); })
         });
-        std::thread::sleep(Duration::from_millis(500));
-        assert!(a.try_recv().is_err());
-        for i in 0..5 { std::fs::write(k.join(format!("{i}.lnk")), b"x").unwrap(); std::thread::sleep(Duration::from_millis(40)); }
-        a.recv_timeout(Duration::from_secs(5)).expect("değişiklik bildirilmedi");
-        std::thread::sleep(Duration::from_millis(500)); assert!(a.try_recv().is_err(), "birleştirilmedi");
-        std::fs::remove_file(k.join("0.lnk")).unwrap(); a.recv_timeout(Duration::from_secs(5)).expect("silme bildirilmedi");
+        // Kabuk bildirimleri kendi sırasıyla, yüklü bilgisayarda saniyeler sonra dağıtır; kaydın bittiğini de söylemez: süre tutulmaz, olay beklenir.
+        let durul = || { let mut n = 0; while a.recv_timeout(Duration::from_millis(1500)).is_ok() { n += 1 } n };
+        assert_eq!(durul(), 0, "değişiklik yokken bildirim");
+        let mut ilk = 0;
+        while a.recv_timeout(Duration::from_secs(2)).is_err() { ilk += 1; assert!(ilk < 30, "değişiklik bildirilmedi"); std::fs::write(k.join(format!("ilk{ilk}.lnk")), b"x").unwrap(); }
+        durul();
+        for i in 0..8 { std::fs::write(k.join(format!("{i}.lnk")), b"x").unwrap(); }
+        a.recv_timeout(Duration::from_secs(60)).expect("toplu değişiklik bildirilmedi"); assert!(durul() < 3, "birleştirilmedi");
+        std::fs::remove_file(k.join("0.lnk")).unwrap(); a.recv_timeout(Duration::from_secs(60)).expect("silme bildirilmedi");
     }
 }

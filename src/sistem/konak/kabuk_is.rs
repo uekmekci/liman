@@ -1,6 +1,6 @@
 //! Yardımcı sürecin kabuk işleri: yüklü uygulamalar, kısayol çözme, sağ tık menüsü. Hepsi tek iş parçacıklı COM dairesinde çağrılır.
 use super::{Cozum, MenuOge, UYGULAMALAR, Uygulama, protokol::Kurulu};
-use crate::sistem::simge_cikar::{Pidl, bitmap, metin};
+use crate::sistem::simge_cikar::{Pidl, bitmap, metin, ulasilir, uzakta};
 use windows::{
     Win32::{
         Foundation::*, Globalization::*, Graphics::Gdi::HBITMAP,
@@ -25,7 +25,8 @@ fn programi(o: &IShellItem2) -> String {
     const ARACI: [&str; 13] = ["cmd", "powershell", "pwsh", "control", "mmc", "rundll32", "explorer", "msiexec", "wscript", "cscript", "java", "javaw", "pythonw"];
     if !diskte(&h) || !h.to_ascii_lowercase().ends_with(".exe") || ARACI.contains(&govde(&h).to_ascii_lowercase().as_str()) && !ozellik(o, &PKEY_Link_Arguments).is_empty() { String::new() } else { h }
 }
-/// "Tüm uygulamalar" (`shell:AppsFolder`), ada göre sıralı. Bir öğe bile okunamazsa None: eksik liste "kaldırıldı" sanılmasın.
+/// "Tüm uygulamalar" (`shell:AppsFolder`), ada göre sıralı. Sayım yarıda kesilirse None: eksik liste "kaldırıldı" sanılmasın.
+/// Tek tek okunamayan öğe (bozuk kayıt, boş ad) atlanır: biri yüzünden bütün liste sonsuza dek "okunamadı" kalmasın.
 pub fn uygulamalar() -> Option<Vec<Kurulu>> {
     unsafe {
         let k: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None).ok()?;
@@ -36,9 +37,8 @@ pub fn uygulamalar() -> Option<Vec<Kurulu>> {
             e.Next(&mut b, Some(&mut n)).ok()?;
             if n == 0 { break }
             for o in b.into_iter().take(n as usize) {
-                let o: IShellItem2 = o?.cast().ok()?;
-                let ad = yazi(o.GetDisplayName(SIGDN_NORMALDISPLAY))?;
-                let no = yazi(o.GetDisplayName(SIGDN_PARENTRELATIVEPARSING))?;
+                let Some(o) = o.and_then(|o| o.cast::<IShellItem2>().ok()) else { continue };
+                let (Some(ad), Some(no)) = (yazi(o.GetDisplayName(SIGDN_NORMALDISPLAY)), yazi(o.GetDisplayName(SIGDN_PARENTRELATIVEPARSING))) else { continue };
                 let (paket, hedef) = (ozellik(&o, &PAKET_KLASORU), ozellik(&o, &PKEY_Link_TargetParsingPath));
                 l.push(Kurulu { u: Uygulama { ad, yol: format!("{UYGULAMALAR}{no}"), exe: programi(&o) }, iz: if hedef.is_empty() { paket } else { hedef } });
             }
@@ -50,13 +50,14 @@ pub fn uygulamalar() -> Option<Vec<Kurulu>> {
 /// Kullanıcının dilinde alfabetik sıra (ç, ğ, ı, ö, ş, ü yerinde).
 fn sirala(a: &str, b: &str) -> std::cmp::Ordering {
     let u = |s: &str| s.encode_utf16().collect::<Vec<_>>();
-    unsafe { CompareStringEx(PCWSTR::null(), LINGUISTIC_IGNORECASE | NORM_LINGUISTIC_CASING, &u(a), &u(b), None, None, None) }.0.cmp(&2)
+    // eşit ya da karşılaştırılamadı (0): sıra yine tutarlı olsun, tutarsız sıralamada `sort` paniğe girer
+    match unsafe { CompareStringEx(PCWSTR::null(), LINGUISTIC_IGNORECASE | NORM_LINGUISTIC_CASING, &u(a), &u(b), None, None, None) } { CSTR_LESS_THAN => std::cmp::Ordering::Less, CSTR_GREATER_THAN => std::cmp::Ordering::Greater, _ => a.cmp(b) }
 }
 
 /// Kısayol, uygulama kimliği ya da program yolu → program, kimlik, görünen ad.
 pub fn coz(yol: &str) -> Cozum {
     let kucuk = yol.to_lowercase();
-    let var = |p: &str| p.starts_with(r"\\") || std::path::Path::new(p).is_file(); // ağdaki hedef yoklanmaz: kapalı sunucu saniyelerce bekletir
+    let var = |p: &str| uzakta(p) || std::path::Path::new(p).is_file(); // ağdaki hedef yoklanmaz: kapalı sunucu saniyelerce bekletir
     let exe = if kucuk.starts_with("shell:") || kucuk.ends_with(".lnk") {
         let Ok(o) = (unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(yol), None) }) else { return Cozum { ad: govde(yol).into(), ..Default::default() } };
         let kisayol = kucuk.ends_with(".lnk");
@@ -65,7 +66,7 @@ pub fn coz(yol: &str) -> Cozum {
         let ad = if kisayol { govde(yol).to_string() } else { yazi(unsafe { o.GetDisplayName(SIGDN_NORMALDISPLAY) }).unwrap_or_default() };
         return Cozum { exe: if !h.is_empty() && var(&h) { h } else { String::new() }, kimlik, ad };
     } else { yol };
-    Cozum { exe: if var(exe) { exe.into() } else { String::new() }, kimlik: String::new(), ad: aciklama(exe).unwrap_or_else(|| govde(exe).into()) }
+    Cozum { exe: if var(exe) { exe.into() } else { String::new() }, kimlik: String::new(), ad: Some(exe).filter(|e| ulasilir(e)).and_then(aciklama).unwrap_or_else(|| govde(exe).into()) }
 }
 /// Programın sürüm bilgisindeki açıklaması ("Microsoft Edge").
 fn aciklama(exe: &str) -> Option<String> {
@@ -211,6 +212,7 @@ mod sinama {
     #[test] fn alfabe() {
         let mut l = ["Zil", "çizim", "Şef", "ırmak", "İncir", "Cam", "Dal", "ığdır", "Izgara", "sel"].to_vec(); l.sort_by(|a, b| sirala(a, b));
         let y = |a: &str| l.iter().position(|x| *x == a).unwrap();
+        assert!(sirala("Izgara", "ızgara").is_ne() && sirala("a", "a").is_eq()); // büyük-küçük farkı bile kararlı sıra verir
         assert!(y("Cam") < y("çizim") && y("çizim") < y("Dal") && y("sel") < y("Şef") && y("Şef") < y("Zil"));
     }
 }

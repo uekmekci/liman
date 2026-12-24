@@ -1,7 +1,7 @@
 //! Kabuk ile yardımcı süreç arasındaki ikili dil: önce selam, sonra çerçeveler: [uzunluk u32][iş numarası u32][içerik]; sayılar küçük uçlu.
 use super::{Cozum, MenuOge, Uygulama};
 use crate::cekirdek::Resim;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 
 /// Yardımcı hazır olunca bunu yazar; öncesinde gelen her şey (başka bir kitaplığın yazdıkları) atılır.
 pub const SELAM: [u8; 16] = *b"\x01WBD-KONAK-3.0\r\n";
@@ -24,9 +24,17 @@ impl<T: Veri> Veri for Option<T> {
     fn yaz(&self, y: &mut Vec<u8>) { self.is_some().yaz(y); if let Some(v) = self { v.yaz(y) } }
     fn oku(o: &mut &[u8]) -> Option<Self> { Some(if bool::oku(o)? { Some(T::oku(o)?) } else { None }) }
 }
+thread_local! { static DERINLIK: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
 impl<T: Veri> Veri for Vec<T> {
     fn yaz(&self, y: &mut Vec<u8>) { (self.len() as u32).yaz(y); for v in self { v.yaz(y) } }
-    fn oku(o: &mut &[u8]) -> Option<Self> { let n = u32::oku(o)?; let mut l = Vec::new(); for _ in 0..n { l.push(T::oku(o)?) } Some(l) }
+    fn oku(o: &mut &[u8]) -> Option<Self> {
+        // iç içe liste (alt menü) sınırlı: bozuk çerçeve okuyanın yığınını taşırmasın
+        struct Cik; impl Drop for Cik { fn drop(&mut self) { DERINLIK.set(DERINLIK.get() - 1) } }
+        if DERINLIK.get() >= 16 { return None }
+        DERINLIK.set(DERINLIK.get() + 1);
+        let _c = Cik;
+        let n = u32::oku(o)?; let mut l = Vec::new(); for _ in 0..n { l.push(T::oku(o)?) } Some(l)
+    }
 }
 impl Veri for Resim {
     fn yaz(&self, y: &mut Vec<u8>) { self.en.yaz(y); self.boy.yaz(y); y.extend_from_slice(&self.veri) }
@@ -59,6 +67,8 @@ ileti!(#[derive(Clone, Debug)] Yanit {
     1 Resim(r: Option<Resim>), 2 Uygulamalar(l: Vec<Kurulu>), 3 Cozum(c: Cozum), 4 Menu(l: Vec<MenuOge>),
     // olaylar (iş numarası 0)
     20 UygulamaDegisti(), 21 IliskiDegisti(),
+    // iş numarasıyla: yardımcı o işe şimdi başladı (süre buradan sayılır)
+    22 Basladi(),
 });
 
 /// Tek parça çerçeve (borudan tek yazmayla geçer).
@@ -70,7 +80,6 @@ pub fn cerceve(no: u32, v: &impl Veri) -> Vec<u8> {
     y[..4].copy_from_slice(&n.to_le_bytes());
     y
 }
-pub fn cerceve_yaz(y: &mut impl Write, no: u32, v: &impl Veri) -> io::Result<()> { y.write_all(&cerceve(no, v))?; y.flush() }
 /// Sıradaki çerçeve. Uzunluğu saçma ya da içeriği bozuksa hata: karşı taraf güvenilmezdir, bağlantı kapatılır.
 pub fn cerceve_oku<T: Veri>(o: &mut impl Read) -> io::Result<(u32, T)> {
     let mut b = [0; 4];
@@ -106,7 +115,15 @@ mod sinama {
         gidis_donus(Yanit::Resim(None)); gidis_donus(Yanit::Resim(Some(r.clone())));
         gidis_donus(Yanit::Uygulamalar(vec![Kurulu { u: Uygulama { ad: "a".into(), yol: "b".into(), exe: "".into() }, iz: "ç".into() }]));
         gidis_donus(Yanit::Menu(vec![MenuOge { ad: "Gönder".into(), simge: Some(r), komut: 9, etkin: true, alt: vec![MenuOge { ayrac: true, ..Default::default() }], ..Default::default() }]));
-        gidis_donus(Yanit::UygulamaDegisti());
+        gidis_donus(Yanit::UygulamaDegisti()); gidis_donus(Yanit::Basladi());
+    }
+    /// Yüz bin kat iç içe alt menü: çökmeden geri çevrilir.
+    #[test] fn derin_cerceve() {
+        let kat = [0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]; // ad "", simge yok, komut 0, üç bayrak, alt: 1 öğe
+        let mut v = vec![4u8, 1, 0, 0, 0]; for _ in 0..100_000 { v.extend(kat) }
+        let mut c = ((v.len() + 4) as u32).to_le_bytes().to_vec(); c.extend(7u32.to_le_bytes()); c.extend(v);
+        assert!(cerceve_oku::<Yanit>(&mut &c[..]).is_err());
+        gidis_donus(Yanit::Menu(vec![MenuOge { alt: vec![MenuOge { alt: vec![MenuOge { alt: vec![MenuOge::default()], ..Default::default() }], ..Default::default() }], ..Default::default() }]));
     }
     #[test] fn selam() {
         let mut v = b"running 1 test\n\x01\x01WBD-KO".to_vec(); v.extend(SELAM); v.push(42);
