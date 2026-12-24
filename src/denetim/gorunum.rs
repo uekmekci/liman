@@ -441,6 +441,7 @@ impl Icerik for DenetimIcerik {
         iste(Istek::Acildi);
         self.boyla(p);
     }
+    fn tasindi(&mut self) { birazdan(yan::yerlestir) }
     fn kapandi(&mut self, p: &Pencere) {
         yan::kapat(false);
         self.acik = false;

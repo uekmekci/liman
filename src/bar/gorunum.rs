@@ -215,7 +215,7 @@ impl BarGorunum {
         }
         let mut m = Menu::<BarGorunum>::yeni().baslik(&u.ad);
         if u.yol.starts_with("pencere:") { let l = o.pencereler.clone(); return m.oge("Pencereyi kapat", simge::KAPAT, "", move |v, p| for h in l { v.yap(Eylem::PencereyiKapat(h), p) }).tehlikeli() }
-        if !o.pencereler.is_empty() && !u.yol.starts_with("wbd:") { m = m.oge("Yeni pencere", simge::YENI_PENCERE, "Orta tık", move |v, p| v.yap(Eylem::YeniPencere(i), p)).ayrac() }
+        if !o.pencereler.is_empty() && !u.yol.starts_with("wbd:") { let x = u.clone(); m = m.oge("Yeni pencere", simge::YENI_PENCERE, "Orta tık", move |v, p| if let Some(i) = v.ogeler.iter().position(|o| o.u.yol == x.yol) { v.yap(Eylem::YeniPencere(i), p) }).ayrac() }
         let x = u.clone();
         m = m.oge(if o.sabitli { "Sabitlemeyi kaldır" } else { "Bara sabitle" }, if o.sabitli { simge::IGNE_KALDIR } else { simge::IGNE }, "", move |v, p| v.sabit_degis(p, |l| degistir(l, &x)));
         let mut alt = Menu::<BarGorunum>::yeni();
@@ -685,6 +685,17 @@ pub mod sinama {
             s.p.kapat(); s.durul();
         }
         gok::ani_sabitle(None);
+    }
+    /// Menü açıkken bardan bir program kapanırsa sıra kayar: "Yeni pencere" yine menüsü açılan programı açar.
+    #[test] fn menu_acikken_kayan_sira() {
+        sinama_baslat(); saatte(13.0, 0x2C5F7C);
+        let l = Rc::new(RefCell::new(Vec::new())); let l2 = l.clone();
+        let s = ac(ornek(move |e, _| l2.borrow_mut().push(e)));
+        s.sag_tikla("Edge"); s.p.ile::<BarGorunum, _>(|v, _| { v.ogeler.remove(0); }); s.durul();
+        l.borrow_mut().clear(); sahne_bul::<MenuGorunum>().unwrap().tikla("Yeni pencere"); s.durul();
+        let i = s.p.ile::<BarGorunum, _>(|v, _| v.ogeler.iter().position(|o| o.u.ad == "Edge")).flatten().unwrap();
+        assert!(matches!(l.borrow()[..], [Eylem::YeniPencere(x)] if x == i));
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
     #[test] fn az_kare() {
         // tıklama halkası, sönen dalga, küçük gösterge değişimi: gözle görülmeyen sonu için çizim sürmez

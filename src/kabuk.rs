@@ -98,6 +98,9 @@ fn ogeler(sabit: &[Uyg], m: &Masa, eski: &[Oge], cozum: &HashMap<String, konak::
     l
 }
 
+/// Panelin eteğiyle oturabilmesi için barın çizgisi ne kadar uzun olmalı.
+fn gereken(t: PanelTur, p: &Pencere, yon: Yon) -> f32 { match t { PanelTur::Baslatici => panel::gereken::<BaslaticiIcerik>(p, yon), PanelTur::Denetim => panel::gereken::<DenetimIcerik>(p, yon), PanelTur::Klasor => panel::gereken::<KlasorIcerik>(p, yon), PanelTur::Ad => panel::gereken::<AdIcerik>(p, yon), PanelTur::Onizleme => panel::gereken::<OnizlemeIcerik>(p, yon), PanelTur::Soru => panel::gereken::<SoruIcerik>(p, yon) } }
+
 impl Kabuk {
     fn bar<R>(&self, f: impl FnOnce(&mut BarGorunum) -> R) -> Option<R> { let r = self.bar.ile::<BarGorunum, _>(|v, _| f(v)); self.bar.yenile(); r }
     /// Barı ekranın kenarına serer (pencere kenar boyunca tam uzunlukta; bar ortasında durur).
@@ -109,6 +112,11 @@ impl Kabuk {
         let kal = ((gorunum::KALIN + gorunum::PAY + gorunum::KENAR) * o).round() as i32;
         self.bar(|v| { v.yon = Yon::yeni(a.konum); v.en_uzun = (if a.konum >= 2 { h } else { w }) as f32 / o - 2.0 * gorunum::UC; });
         match a.konum { 0 => self.bar.yerlestir(x, y + h - kal, w, kal), 1 => self.bar.yerlestir(x, y, w, kal), 2 => self.bar.yerlestir(x, y, kal, h), _ => self.bar.yerlestir(x + w - kal, y, kal, h) }
+        // açık panel çizgisiyle birlikte gider
+        let Some((t, p)) = self.acik.and_then(|t| Some((t, self.pencere(t)?))) else { return };
+        self.bar(|v| v.en_az = gereken(t, &p, Yon::yeni(a.konum)));
+        let y = self.bar_yeri();
+        match t { PanelTur::Baslatici => panel::tasi::<BaslaticiIcerik>(&p, y), PanelTur::Denetim => panel::tasi::<DenetimIcerik>(&p, y), PanelTur::Klasor => panel::tasi::<KlasorIcerik>(&p, y), PanelTur::Ad => panel::tasi::<AdIcerik>(&p, y), PanelTur::Onizleme => panel::tasi::<OnizlemeIcerik>(&p, y), PanelTur::Soru => panel::tasi::<SoruIcerik>(&p, y) }
     }
     fn bar_yeri(&self) -> BarYeri {
         let (b, o, y) = (self.bar.boyut(), self.bar.olcek(), self.bar.yer());
@@ -179,7 +187,7 @@ impl Kabuk {
         self.acik = Some(t);
         self.gorunurluk();
         let yon = Yon::yeni(ayarlar::al().konum);
-        let az = match t { PanelTur::Baslatici => panel::gereken::<BaslaticiIcerik>(&p, yon), PanelTur::Denetim => panel::gereken::<DenetimIcerik>(&p, yon), PanelTur::Klasor => panel::gereken::<KlasorIcerik>(&p, yon), PanelTur::Ad => panel::gereken::<AdIcerik>(&p, yon), PanelTur::Onizleme => panel::gereken::<OnizlemeIcerik>(&p, yon), PanelTur::Soru => panel::gereken::<SoruIcerik>(&p, yon) };
+        let az = gereken(t, &p, yon);
         let once = self.bar_yeri().uzun;
         self.bar(|v| v.en_az = az);
         let y = self.bar_yeri();
@@ -242,7 +250,8 @@ impl Kabuk {
             Eylem::Sabitler(m) => { if let Some(l) = self.bar.ile::<BarGorunum, _>(|v, _| v.sabitler()) { sabit_kur(l) } ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur(); self.klasoru_tazele() }
             Eylem::Onizle(i, u) => {
                 let Some(o) = oge(self, i) else { return };
-                if self.acik.is_some_and(|a| a != PanelTur::Onizleme) { return }
+                // imleç sağ tıklanan simgede kaldı: önizleme açılan menünün önüne geçmesin
+                if self.acik.is_some_and(|a| a != PanelTur::Onizleme) || bul_tur::<menu::MenuGorunum>().is_some() { return }
                 let l: Vec<PencereBilgi> = o.pencereler.iter().filter_map(|h| self.masa.pencereler.iter().find(|p| p.h == *h).cloned()).collect();
                 if l.is_empty() { return }
                 let sekme = l.iter().filter(|p| sekmeler::sekmeli(&p.exe)).map(|p| (p.h, p.baslik.clone())).collect::<Vec<_>>();

@@ -39,6 +39,8 @@ pub trait Icerik: 'static {
     /// Panel açıldı / kapandı.
     fn acildi(&mut self, _p: &Pencere) {}
     fn kapandi(&mut self, _p: &Pencere) {}
+    /// Açık panel barla birlikte başka yere taşındı.
+    fn tasindi(&mut self) {}
     /// Klavye alır mı (önizleme almaz).
     fn etkinlesir(&self) -> bool { true }
 }
@@ -47,7 +49,7 @@ pub struct Panel<I: Icerik> {
     pub i: I,
     yer: BarYeri,
     /// Çizgide panelin açıldığı yer (u) ve panelin başı.
-    capa: f32, bas: f32,
+    capa: f32, hiza: f32, bas: f32,
     /// Ekranda panele kalan yer (çizgi boyunca, çizgiden dışarı).
     sinir: (f32, f32),
     acik: bool,
@@ -57,7 +59,7 @@ pub struct Panel<I: Icerik> {
 }
 
 impl<I: Icerik> Panel<I> {
-    pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon::yeni(0), kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, bas: 0.0, sinir: (9999.0, 9999.0), acik: false, kapandiginda: None, yenilenen: None } }
+    pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon::yeni(0), kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, hiza: 0.0, bas: 0.0, sinir: (9999.0, 9999.0), acik: false, kapandiginda: None, yenilenen: None } }
     /// Panelin çizgi boyunca eni ve çizgiden uzaklığı.
     fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); let (en, d) = if self.yer.yon.dikey() { (h, w) } else { (w, h) }; (en.min(self.sinir.0), d.min(self.sinir.1)) }
     pub fn acik_mi(&self) -> bool { self.acik }
@@ -67,9 +69,12 @@ impl<I: Icerik> Panel<I> {
 /// Panelin eteğiyle birlikte oturabilmesi için gereken çizgi uzunluğu.
 pub fn gereken<I: Icerik>(p: &Pencere, yon: Yon) -> f32 { p.ile::<Panel<I>, _>(|v, _| { let b = v.i.boyut(); if yon.dikey() { b.1 } else { b.0 } }).unwrap_or(0.0) + 2.0 * (20.0 + ETEK) }
 /// Paneli çizgide `capa`ya (barın u ekseni) bağlı açar. `hiza`: panel çapanın neresinde dursun (0 baş, 0.5 orta, 1 son).
-pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
+pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) { yerles::<I>(p, yer, capa, hiza, false) }
+/// Bar yer değiştirdi (Windows görev çubuğu gizlendi ya da döndü, ayar değişti): açık panel çizgisiyle birlikte gider, içeriği baştan başlamaz.
+pub fn tasi<I: Icerik>(p: &Pencere, yer: BarYeri) { if let Some((c, h)) = p.ile::<Panel<I>, _>(|v, _| (v.acik && v.yer != yer).then_some((v.capa + (yer.uzun - v.yer.uzun) / 2.0, v.hiza))).flatten() { yerles::<I>(p, yer, c, h, true) } }
+fn yerles<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32, tasindi: bool) {
     let b = p.ile::<Panel<I>, _>(|v, p| {
-        (v.yer, v.capa, v.acik) = (yer, capa, true);
+        (v.yer, v.capa, v.hiza, v.acik) = (yer, capa, hiza, true);
         // 1366×768 %150'de ekran 911×512 DIP'tir: panel çizgiden ekranın öbür kenarına kadar olan yere sığar
         let (e, o) = (p.ekran_px(), yer.olcek);
         let kalan = match yer.yon.konum { 0 => yer.kok.1 - e.1, 1 => e.1 + e.3 - yer.kok.1, 2 => e.0 + e.2 - yer.kok.0, _ => yer.kok.0 - e.0 } as f32 / o;
@@ -80,7 +85,7 @@ pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
         v.bas = if encok < enaz { (yer.uzun - en) / 2.0 } else { (capa - en * hiza).clamp(enaz, encok) };
         // çizgi ekran pikseline otursun
         v.bas = (v.bas * yer.olcek).round() / yer.olcek;
-        v.i.acildi(p);
+        if tasindi { v.i.tasindi() } else { v.i.acildi(p) }
         (en, d)
     });
     let Some((en, d)) = b else { return };
@@ -118,7 +123,7 @@ pub fn hemen_kapat<I: Icerik>(p: &Pencere) {
 fn menuyu_bekle<I: Icerik>(p: Pencere) {
     sonra(60, move || {
         if bul_tur::<menu::MenuGorunum>().is_some() { return menuyu_bekle::<I>(p) }
-        if !p.gorunur() { return }
+        if !p.gorunur() || p.ile::<Panel<I>, _>(|v, _| v.acik) != Some(true) { return }
         let on = unsafe { GetForegroundWindow() };
         if on == p.hwnd() { return }
         let mut pid = 0;
@@ -135,7 +140,8 @@ impl<I: Icerik> Gorunum for Panel<I> {
         if !self.acik && s <= 0.004 {
             if ACIK.get().is_some_and(|a| a.0 == c.p.no()) { self.bildir(None) }
             let p = c.p.clone();
-            birazdan(move || p.gizle());
+            // sıra gelene kadar yeniden açılmış olabilir
+            birazdan(move || if p.ile::<Panel<I>, _>(|v, _| v.acik) != Some(true) { p.gizle() });
             return;
         }
         if self.acik || ACIK.get().is_none_or(|a| a.0 == c.p.no()) { self.bildir(Some((c.p.no(), self.bas, self.bas + en, (s.min(1.0) * 16.0).round() / 16.0))) }
@@ -183,6 +189,8 @@ impl<I: Icerik> Gorunum for Panel<I> {
         }
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
+        // çizgiye inen panel artık tıklama ve tuş almaz: ikinci tık işi iki kez yapar, kapanmış panelin yanına liste açardı
+        if !self.acik && matches!(o, Olay::Bas { .. } | Olay::Tus { .. }) { return true }
         if self.i.olay(o, p) { return true }
         match o {
             Olay::Etkin(false) if self.i.etkinlesir() && self.acik => { let p = p.clone(); if bul_tur::<menu::MenuGorunum>().is_some() { menuyu_bekle::<I>(p) } else { birazdan(move || kapat::<I>(&p)) } true }
@@ -246,6 +254,36 @@ pub mod sinama {
         assert!(acik().is_none() && !p.gorunur(), "Esc paneli çizgiye indirir");
         p.kapat(); b.p.kapat(); b.durul();
         crate::gok::ani_sabitle(None);
+    }
+    /// Kapanışın son karesi "gizle" der; o sıradayken panel yeniden açılırsa açık kalır (yoksa açık sanılan görünmez panel, boşa giden tıklama).
+    #[test] fn kapanirken_acilan() {
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        let (b, yer) = bar_kur((1920, 1080), 0);
+        let p = pencere(Bos(560.0, 480.0)); let s = Sahne { p: p.clone() };
+        p.girdi(|g| g.sakin = false);
+        let kare = || { crate::cekirdek::dongu::zaman_ileri(12.0); p.yenile(); p.ciz_kare() };
+        ac::<Bos>(&p, yer, 33.0, 0.0); for _ in 0..60 { kare() }
+        kapat::<Bos>(&p); let mut n = 0; while acik().is_some() && n < 200 { kare(); n += 1 }
+        assert!(n > 1 && n < 200); ac::<Bos>(&p, yer, 33.0, 0.0); s.durul();
+        assert!(p.gorunur() && p.ile::<Panel<Bos>, _>(|v, _| v.acik_mi()) == Some(true));
+        p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
+    }
+    /// Panel açıkken bar yer değiştirirse (açılışta görev çubuğu geç gizlenir, ayardan başka kenar seçilir) panel çizgide kalır.
+    #[test] fn barla_tasinir() {
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        struct Sayan(u32, u32);
+        impl Icerik for Sayan { fn boyut(&self) -> (f32, f32) { (420.0, 360.0) } fn ciz(&mut self, _: &mut Ciz, _: Kutu) {} fn acildi(&mut self, _: &Pencere) { self.0 += 1 } fn tasindi(&mut self) { self.1 += 1 } }
+        let (b, yer) = bar_kur((1920, 1080), 0);
+        let p = pencere(Sayan(0, 0)); let s = Sahne { p: p.clone() };
+        let say = || p.ile::<Panel<Sayan>, _>(|v, _| (v.i.0, v.i.1)).unwrap();
+        tasi::<Sayan>(&p, yer); assert!(!p.gorunur(), "kapalı panel açılmaz");
+        ac::<Sayan>(&p, yer, yer.uzun / 2.0, 0.5); s.durul(); let y = p.yer();
+        let alt = BarYeri { kok: (yer.kok.0, yer.kok.1 - 72), ..yer };
+        tasi::<Sayan>(&p, alt); tasi::<Sayan>(&p, alt); s.durul(); assert_eq!((p.yer(), say()), ((y.0, y.1 - 72), (1, 1)));
+        // başka kenar: sağdaki çizginin ortasında, solunda durur
+        let sag = BarYeri { yon: Yon::yeni(3), kok: (1900, 100), uzun: 800.0, olcek: yer.olcek }; tasi::<Sayan>(&p, sag); s.durul();
+        let (y, k) = (p.yer(), p.boyut_px()); assert!(y.0 + k.0 == 1900 && ((y.1 + k.1 / 2) as f32 - 100.0 - 400.0 * yer.olcek).abs() < 3.0, "{y:?} {k:?}");
+        p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);
     }
     #[test] fn bari_az_yenile() {
         // bar yalnız panel yükselirken / inerken yenilenir: açık paneldeki imleç yanıp sönmesi barı çizdirmez
