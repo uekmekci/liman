@@ -86,8 +86,12 @@ impl IToggleProvider_Impl for Dugum_Impl {
     fn ToggleState(&self) -> Result<ToggleState> { Ok(if self.oge()?.acik == Some(true) { ToggleState_On } else { ToggleState_Off }) }
 }
 
+/// Bir ekran okuyucu ağacımızı sordu mu. Sormadıysa bırakılacak bir şey yoktur.
+static SORULDU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// UIA ilk çağrıda kitaplığını yükler ve hizmetlerine bağlanır: bir ARM makinede 5 sn sürdü. Açılıştan az sonra arka planda bir kez.
+pub(super) fn isit() { unsafe { UiaReturnRawElementProvider(HWND::default(), WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
 /// WM_GETOBJECT yanıtı.
-pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) } }
+pub(super) fn yanitla(h: HWND, w: WPARAM, l: LPARAM) -> LRESULT { SORULDU.store(true, std::sync::atomic::Ordering::Relaxed); unsafe { UiaReturnRawElementProvider(h, w, l, &IRawElementProviderSimple::from(Kok { h: h.0 as isize })) } }
 /// Klavye odağı değişti: ekran okuyucu yeni öğeyi okusun.
 pub(super) fn odak_degisti(p: &Pencere) { if !super::sinamada() && unsafe { UiaClientsAreListening() }.as_bool() { if let Some(k) = p.girdi(|g| g.odak()).filter(|k| *k != 0) { unsafe { let _ = UiaRaiseAutomationEvent(&IRawElementProviderSimple::from(Dugum { h: p.no(), kimlik: k }), UIA_AutomationFocusChangedEventId); } } } }
 /// Odaktaki öğe klavyeyle değişti (anahtar, kaydırıcı, seçenek): yeni değeri adında, ekran okuyucu yeniden okusun.
@@ -100,7 +104,7 @@ pub(super) fn deger_degisti(p: &Pencere) {
     }
 }
 /// Pencere yok edilmeden: UIA'nın tuttuğu başvurular bırakılır.
-pub(super) fn birak(h: HWND) { unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
+pub(super) fn birak(h: HWND) { if !SORULDU.load(std::sync::atomic::Ordering::Relaxed) { return } unsafe { UiaReturnRawElementProvider(h, WPARAM(0), LPARAM(0), None::<&IRawElementProviderSimple>); } }
 
 #[cfg(test)]
 mod sinama {

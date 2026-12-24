@@ -500,7 +500,7 @@ pub fn baslat() {
     if !sinama {
         ac("kare", 1 << 18, false, kare_dongusu);
         ac("gozcu", 1 << 18, false, gozcu);
-        sonra(2000, || is(super::aygit::yazi_isit)); // ilk kare ekrana çıktıktan sonra
+        sonra(2000, || is(|| { super::aygit::yazi_isit(); super::erisim::isit() })); // ilk kare ekrana çıktıktan sonra
     }
     uyandir();
 }

@@ -304,9 +304,15 @@ fn birakma(h: HWND, yer: impl Fn(i32, i32) -> (f32, f32) + 'static, f: impl Fn(B
 }
 pub fn birakma_kur(p: &Pencere, f: impl Fn(BirakOlay) -> Option<String> + 'static) {
     if sinamada() { return }
-    let (p2, h) = (p.clone(), p.hwnd());
-    let d = birakma(h, move |x, y| { let (o, (ox, oy, ..)) = (p2.olcek(), p2.ekranda(kutu(0.0, 0.0, 0.0, 0.0))); ((x - ox) as f32 / o, (y - oy) as f32 / o) }, f);
-    if let Err(e) = unsafe { RegisterDragDrop(h, &d) } { crate::cekirdek::ayar::kaydet_satir("hata.txt", &format!("bırakma hedefi kurulamadı: {:#x}", e.code().0)) }
+    let p = p.clone();
+    let kur = Arayuzde(move || {
+        let (p2, h) = (p.clone(), p.hwnd());
+        if !unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() { return } // o arada kapanmış
+        let d = birakma(h, move |x, y| { let (o, (ox, oy, ..)) = (p2.olcek(), p2.ekranda(kutu(0.0, 0.0, 0.0, 0.0))); ((x - ox) as f32 / o, (y - oy) as f32 / o) }, f);
+        if let Err(e) = unsafe { RegisterDragDrop(h, &d) } { crate::cekirdek::ayar::kaydet_satir("hata.txt", &format!("bırakma hedefi kurulamadı: {:#x}", e.code().0)) }
+    });
+    // sürükleme yardımcısı kabuk kitaplıklarını yükler: soğuk diskte arayüz 1,2 sn duruyordu. Önce arka planda bir kez kurulup bırakılır
+    is_sonra(|| { let _ = std::thread::spawn(|| unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); drop(CoCreateInstance::<_, IUnknown>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)); CoUninitialize(); }).join(); }, move |_| { let k = kur; (k.0)() })
 }
 
 #[cfg(test)]

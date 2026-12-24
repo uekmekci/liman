@@ -499,8 +499,9 @@ pub fn calistir(acilista: &[String]) -> ! {
     if tasinacak && let Some(e) = onceki.or_else(acilis::kayitli_exe_esz).filter(|e| !e.starts_with(r"\\")) { ayar::tasin_esz(&e) } // ölü ağ yeri açılışı bekletmesin
     cubuk::kabuk_bekle_esz(); // oturum açılışında Gezgin hazır olmadan pencere açmak onu çökertebiliyor
     aygit::kabuk_sureci();
-    dongu::baslat();
+    // döngüden önce: çizim aygıtı ilk açılışta 1 sn sürebiliyor (yazılımsal çizimde), o sırada penceremiz olsaydı herkese ileti yollayan programlar da beklerdi
     if let Err(h) = aygit::dene() { soyle(&format!("Win Bar Desktop bu bilgisayarda çizim yapamıyor, bu yüzden açılamadı.\n\n{}\n\nWindows görev çubuğuna dokunulmadı.", h.message())); dongu::bitir(0) }
+    dongu::baslat();
     // bir kurulum ya da Windows Update dosyalarımız için bizi kapatırsa sonra yeniden açsın (çökme ve takılma bekçinin işi)
     unsafe { let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(windows::core::w!("--yeniden"), windows::Win32::System::Recovery::RESTART_NO_CRASH | windows::Win32::System::Recovery::RESTART_NO_HANG | windows::Win32::System::Recovery::RESTART_NO_REBOOT); }
     ayarlar::yukle();
