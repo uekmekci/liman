@@ -93,7 +93,7 @@ fn en_cok_esz(islemci: bool) -> Vec<(String, String)> {
     let once = kilit(&SON).take().filter(|o| (Duration::from_millis(400)..Duration::from_secs(5)).contains(&o.0.elapsed())).unwrap_or_else(|| { let o = ornek(&oku_esz()); std::thread::sleep(Duration::from_millis(500)); o });
     let l = oku_esz();
     let yeni = ornek(&l);
-    let p = islemci_payi(&once, &l, (yeni.0 - once.0).as_secs_f64(), std::thread::available_parallelism().map_or(1, |n| n.get()));
+    let p = islemci_payi(&once, &l, (yeni.0 - once.0).as_secs_f64(), islemciler());
     *kilit(&SON) = Some(yeni);
     p.into_iter().map(|(a, y)| (a, yuzde_yazi(y))).filter(|x| x.1 != "%0,0").collect()
 }
