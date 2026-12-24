@@ -61,14 +61,12 @@ impl Durum {
 /// `h` penceresinin süresi doldu: bekleyen ipucu onunsa verir. Fare bu arada başka penceremizdeki bir öğeye geçmişse bekleyen onundur ve
 /// kendi süresini bekler: eski pencerenin zamanlayıcısı onu alırsa balon yanlış pencereye göre yerleşir, vaktinden önce çıkardı.
 fn suresi_dolan(d: &mut Durum, h: isize) -> Option<(u64, String, Kutu)> { if d.sahip == h { d.bekleyen.take() } else { None } }
+fn balon_boyu(yazi: &str) -> (f32, f32) { let en = olc(yazi, yz(12.0)).0.min(360.0) + 1.0; (en + 32.0, olc_sarili(yazi, yz(12.0).sar(16.0), en) + 24.0) }
 /// Süre doldu: balonu öğenin üstünde (sığmazsa altında) göster.
 pub(super) fn goster(p: &Pencere) {
     let Some((id, yazi, k)) = D.with(|d| suresi_dolan(&mut d.borrow_mut(), p.no())) else { return };
     if super::menu::acik() { return D.with(|d| d.borrow_mut().sus = id) } // menünün üstüne binmesin
-    let s = yz(12.0).sar(16.0);
-    let en = olc(&yazi, yz(12.0)).0.min(360.0) + 1.0;
-    let boy = olc_sarili(&yazi, s, en);
-    let (w, h) = (en + 32.0, boy + 24.0);
+    let (w, h) = balon_boyu(&yazi);
     let b = match D.with(|d| d.borrow().balon.clone()) { Some(b) => b, None => { let Ok(b) = Pencere::ac(Ayar::yeni(Tur::Katman, "İpucu", w, h), Balon { yazi: String::new() }) else { return }; D.with(|d| d.borrow_mut().balon = Some(b.clone())); b } };
     D.with(|d| d.borrow_mut().yazi = yazi.clone());
     b.ile::<Balon, _>(|v, _| v.yazi = yazi);
@@ -89,6 +87,17 @@ mod sinama {
         let mut d = Durum { sahip: 2, bekleyen: Some((7, "Ses".into(), kutu(0.0, 0.0, 10.0, 10.0))), ..Default::default() };
         assert!(suresi_dolan(&mut d, 1).is_none() && d.bekleyen.is_some(), "eski pencerenin zamanlayıcısı yeni pencerenin ipucunu aldı");
         assert_eq!(suresi_dolan(&mut d, 2).map(|b| b.0), Some(7));
+    }
+    /// Balon kendi ölçüsüne sığar (uzun yazı satırlara bölünür) ve durulur.
+    #[test] fn balon() {
+        use crate::cekirdek::{sahne::Sahne, sinama_baslat};
+        sinama_baslat();
+        for (ad, y) in [("kisa", "Ses"), ("uzun", "Masaüstü saati bir pencerenin altında kalınca saat bara geçer; uzun açıklamalar satırlara bölünür, kırpılmaz ğüşıöç")] {
+            let (w, h) = balon_boyu(y); assert!(w <= 393.0);
+            let s = Sahne::yeni(Balon { yazi: y.into() }, w, h);
+            assert!(s.durulma().is_some_and(|x| x < 0.1)); assert_eq!(s.sonraki(), None);
+            s.kaydet(std::path::Path::new(&format!("target/sinama/cekirdek-ipucu/{ad}.png")), Some((Renk::h(0x3D6FE0), Renk::h(0xFF9A5C))));
+        }
     }
     #[test] fn basilan_oge_susar() {
         let y = |n: u64| Some((n, "Ses".to_string(), kutu(0.0, 0.0, 10.0, 10.0)));

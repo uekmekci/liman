@@ -23,7 +23,8 @@ impl Ciz<'_> {
     /// Basma alanı çubuğun tepesine kadar uzanır; görünen levha içeridedir.
     fn pencere_dugmesi(&mut self, k: Kutu, s: Simge, ad: &str, kapat: bool) -> Etki {
         let id = kimlik(("pencere", if kapat { "kapat" } else { ad }));
-        let e = self.bolge_ayrinti(id, k, Imlec::Ok, true, ad, Rol::Dugme);
+        // kapat pencerenin köşesine dayanır: kaplı pencerede imleci köşeye atıp tıklamak kapatır
+        let e = self.bolge_ayrinti(id, if kapat { Kutu { w: k.w + 6.0, ..k } } else { k }, Imlec::Ok, true, ad, Rol::Dugme);
         let (t, g) = (t(), self.gec(kimlik((id, "g")), e.uzerinde));
         let l = k.ortala(32.0, 28.0);
         self.dolgu(l, 8.0, if kapat { t.uyari } else { t.uzeri }.alfa(g * if e.basili { 0.7 } else { 1.0 }));
@@ -42,4 +43,29 @@ pub fn sigdir(p: &Pencere) {
     let ((x, y, w, h), (cx, cy, cw, ch)) = ({ let (a, b) = (p.yer(), p.boyut_px()); (a.0, a.1, b.0, b.1) }, p.calisma_px());
     let (gw, gh) = (w.min(cw - 16), h.min(ch - 16));
     if (gw, gh) != (w, h) || y < cy || y + h > cy + ch { p.yerlestir(if gw < w { cx + (cw - gw) / 2 } else { x }, cy + (ch - gh) / 2, gw, gh) }
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    use crate::cekirdek::{pencere::Gorunum, sahne::Sahne, sinama_baslat};
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    #[derive(Default)] struct S { kapat: u32 }
+    impl Gorunum for S {
+        fn ciz(&mut self, c: &mut Ciz) { c.dolgu(c.alan, 0.0, t().panel); let a = c.baslik_cubugu(kutu(0.0, 0.0, c.alan.w, 40.0), true); c.yazi(a.ic2(12.0, 0.0), "Başlık", yz(13.0)); }
+        fn olay(&mut self, o: &Olay, _: &Pencere) -> bool { if matches!(o, Olay::Kapat) { self.kapat += 1; return true } false }
+    }
+    #[test] fn baslik() {
+        sinama_baslat();
+        let s = Sahne::yeni(S::default(), 360.0, 80.0);
+        let kapat = |s: &Sahne| s.p.ile::<S, _>(|v, _| v.kapat).unwrap();
+        assert!(s.durulma().is_some_and(|x| x < 1.0)); assert_eq!(s.sonraki(), None);
+        let k = s.bul("Kapat").unwrap();
+        s.fare(k.mx(), k.my()); assert!(s.durulma().is_some_and(|x| x < 1.0));
+        s.kaydet(std::path::Path::new("target/sinama/cekirdek-baslik.png"), None);
+        s.tikla("Kapat"); assert_eq!(kapat(&s), 1, "kapat düğmesi görünüme sorar");
+        // köşeye dayanan imleç de düğmeyi bulur
+        s.tikla_yer(359.5, 0.5); assert_eq!(kapat(&s), 2);
+        s.p.girdi(|g| g.odakla(0)); s.t(VK_TAB); s.t(VK_SPACE); assert_eq!(kapat(&s), 3, "klavyeyle");
+    }
 }

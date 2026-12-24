@@ -127,6 +127,11 @@ mod sinama {
         // sekme sonraki öğeye (Alt) geçer, boşluk onu seçer; ok tuşu artık kaydırıcıya gitmez
         s.t(VK_TAB); s.t(VK_SPACE); assert_eq!(al(&s), (true, 0, 11));
         s.t(VK_RIGHT); assert!((deger(&s) - 0.05).abs() < 0.001);
+        // hiçbir durumda çizim sürüp gitmez: üzerinde, basılı, odakta
+        let k = s.bul("Kaydet").unwrap();
+        s.fare(k.mx(), k.my()); assert!(s.durulma().is_some_and(|x| x < 1.0));
+        s.bas(Dugme::Sol, k.mx(), k.my()); assert!(s.durulma().is_some_and(|x| x < 1.0)); s.birak(Dugme::Sol, k.mx(), k.my());
+        s.tikla("Wi-Fi"); assert!(s.durulma().is_some_and(|x| x < 1.5)); assert_eq!(s.sonraki(), None); s.tikla("Wi-Fi");
         // dar kutu ve boş seçenek listesi çökmez, değer sayı kalır
         struct Dar(f32);
         impl Gorunum for Dar { fn ciz(&mut self, c: &mut Ciz) { c.kaydirici(kutu(0.0, 0.0, 12.0, 20.0), "Dar", &mut self.0); let mut i = 0; c.secim(kutu(0.0, 30.0, 100.0, 30.0), "Boş", &[], &mut i); } }
