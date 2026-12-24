@@ -10,6 +10,7 @@ Rust, yalnız Microsoft'un `windows` paketi. Hedef: zayıf PC'de bile (2 çekird
 | `--dosya [yol]`, `--hesap`, `--yakala` | araçlar | takılırsa kabuk etkilenmez, kapanınca belleği gider |
 | `--konak` | kabuk eklentileri: simge, küçük resim, sağ tık menüsü | üçüncü taraf kodu yükler; takılırsa öldürülür |
 | `--medya` | çalan parça | Windows.Media.MediaControl.dll bazı sürümlerde süreci düşürüyor |
+| `--ekran` | harici ekran parlaklığı (DDC/CI) | ekran kartı sürücüsünde dakikalarca takılabiliyor |
 | `--bekci <pid>` | bekçi | kabuk düşerse görev çubuğunu geri getirir, yeniden başlatır |
 | `--geri` | tek seferlik | görev çubuğunu geri getirir |
 | `--tani` | tek seferlik | bu bilgisayarda akıcılığı ölçer, `tani.txt` yazar |

@@ -98,6 +98,8 @@ pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
     p.goster();
     p.yenile();
 }
+/// Açık panelin içeriği boy değiştirdi: aynı çapada yeniden yerleştirir (`acildi` yeniden çağrılır).
+pub fn boyut_degisti<I: Icerik>(p: &Pencere, hiza: f32) { if let Some((y, c)) = p.ile::<Panel<I>, _>(|v, _| v.acik.then_some((v.yer, v.capa))).flatten() { ac::<I>(p, y, c, hiza) } }
 /// Paneli kapatır (çizgiye geri iner).
 pub fn kapat<I: Icerik>(p: &Pencere) { if p.ile::<Panel<I>, _>(|v, p| { let a = v.acik; if a { v.acik = false; v.i.kapandi(p); if let Some(f) = v.kapandiginda.clone() { f() } } a }) == Some(true) { p.yenile() } }
 

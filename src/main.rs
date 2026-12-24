@@ -21,6 +21,7 @@ fn main() {
     if var("--geri").is_some() { sistem::cubuk::geri_yukle_esz(); return }
     if var("--bekci").is_some() { sistem::cubuk::bekci(deger("--bekci").and_then(|p| p.parse().ok()).unwrap_or(0)) }
     if var("--konak").is_some() { sistem::konak::calistir() }
+    if var("--ekran").is_some() { denetim::ekran_calistir() }
     if var("--medya").is_some() { sistem::medya::calistir() }
     if var("--dosya").is_some() {
         // "C:\" kaydı `C:"` olarak gelir: Windows'un tırnak kuralı
