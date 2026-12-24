@@ -142,9 +142,7 @@ thread_local! { static OLAYLAR: RefCell<Vec<Ev>> = const { RefCell::new(Vec::new
 static ONDEKI: AtomicIsize = AtomicIsize::new(0);
 fn at(e: Ev) { OLAYLAR.with(|o| if let Ok(mut o) = o.try_borrow_mut() { o.push(e) }) }
 
-struct Kanca(HWINEVENTHOOK);
-impl Drop for Kanca { fn drop(&mut self) { unsafe { let _ = UnhookWinEvent(self.0); } } }
-fn kanca(bas: u32, son: u32, pid: u32, ek: u32) -> Option<Kanca> { let h = unsafe { SetWinEventHook(bas, son, None, Some(olay), pid, 0, WINEVENT_OUTOFCONTEXT | ek) }; (!h.is_invalid()).then_some(Kanca(h)) }
+fn kanca(bas: u32, son: u32, pid: u32, ek: u32) -> Option<Kanca> { Kanca::kur(bas, son, pid, ek, olay) }
 unsafe extern "system" fn olay(_: HWINEVENTHOOK, ne: u32, h: HWND, nesne: i32, cocuk: i32, _: u32, _: u32) {
     if nesne != OBJID_WINDOW.0 || cocuk != 0 || h.is_invalid() { return }
     let ust = || unsafe { GetAncestor(h, GA_PARENT) == GetDesktopWindow() };

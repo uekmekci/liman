@@ -1,7 +1,7 @@
 //! `sistem` modüllerinin ortak yardımcıları: tutamaç, süreç ve pencere kimliği.
 use windows::{
     Wdk::System::SystemInformation::{NtQuerySystemInformation, SYSTEM_INFORMATION_CLASS},
-    Win32::{Foundation::*, Storage::FileSystem::{GetLogicalDrives, QueryDosDeviceW}, Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser}, System::Threading::*, UI::WindowsAndMessaging::*},
+    Win32::{Foundation::*, Storage::FileSystem::{GetLogicalDrives, QueryDosDeviceW}, Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser}, System::Threading::*, UI::{Accessibility::*, WindowsAndMessaging::*}},
     core::*,
 };
 
@@ -9,6 +9,12 @@ use windows::{
 pub struct Tutamac(pub HANDLE);
 unsafe impl Send for Tutamac {}
 impl Drop for Tutamac { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
+
+/// WinEvent kancası; bırakılınca sökülür. Haberler, kuran iş parçacığının ileti döngüsüne gelir.
+pub struct Kanca(HWINEVENTHOOK);
+type KancaIslevi = unsafe extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32);
+impl Kanca { pub fn kur(bas: u32, son: u32, pid: u32, ek: u32, f: KancaIslevi) -> Option<Kanca> { let h = unsafe { SetWinEventHook(bas, son, None, Some(f), pid, 0, WINEVENT_OUTOFCONTEXT | ek) }; (!h.is_invalid()).then_some(Kanca(h)) } }
+impl Drop for Kanca { fn drop(&mut self) { unsafe { let _ = UnhookWinEvent(self.0); } } }
 
 /// Sıfırla biten UTF-16 tampon → yazı.
 pub fn yazi(b: &[u16]) -> String { String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]) }

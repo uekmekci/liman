@@ -34,7 +34,8 @@ pub fn ilk_mi(kanal: &str) -> bool {
         Err(e) => e.code() != ERROR_ACCESS_DENIED.to_hresult(), // yönetici olarak çalışan kopyamız var
     }
 }
-fn var_mi(kanal: &str) -> bool { match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &kilit_adi(kanal)) } { Ok(h) => { drop(Tutamac(h)); true } Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult() } }
+/// Bu kanalda çalışan bir süreç var mı (kendimiz de sayılırız).
+pub fn var_mi(kanal: &str) -> bool { match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &kilit_adi(kanal)) } { Ok(h) => { drop(Tutamac(h)); true } Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult() } }
 
 fn paketle(k: &[String]) -> Vec<u8> {
     let g: Vec<u8> = k.iter().flat_map(|s| s.bytes().filter(|b| *b != 0).chain([0])).collect();
