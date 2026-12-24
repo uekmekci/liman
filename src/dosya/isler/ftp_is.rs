@@ -77,7 +77,7 @@ fn yerel_plan(i: &Is, yol: &str, hedef: &str, hatalar: &mut Vec<String>) -> R<Ve
     let mut y = vec![(bilgi(yol).map_err(yerel)?, hedef.to_string())];
     while let Some((k, hedef)) = y.pop() {
         if i.dur() { return Err(Hata::Durdu) }
-        if k.oge.klasor && k.baglanti { continue }
+        if k.oge.klasor && k.baglanti { hatalar.push(format!("{}: klasör bağlantısı; yüklenmedi", k.oge.ad)); continue }
         if k.oge.klasor && let Err(e) = listele_(&k.oge.yol, &mut |x| { let h = format!("{hedef}/{}", x.oge.ad); y.push((x, h)); true }) { hatalar.push(hata_satiri(&k.oge.yol, e)) }
         plan.push(Kalem { a: k.oge.yol, b: hedef, klasor: k.oge.klasor, boyut: k.oge.boyut, tarih: k.oge.tarih });
     }
@@ -87,7 +87,7 @@ use super::ortak::listele as listele_;
 
 // ---------- aktarma
 /// Kopan bağlantıda artan beklemelerle birkaç kez daha; iptal beklemeyi keser.
-fn yeniden(i: &Is, n: &mut u32) -> bool { *n += 1; for _ in 0..(5 << *n) { if i.dur() { return false } std::thread::sleep(Duration::from_millis(100)) } *n <= 4 }
+fn yeniden(i: &Is, n: &mut u32) -> bool { *n += 1; if *n > 4 { return false } for _ in 0..(5 << *n) { if i.dur() { return false } std::thread::sleep(Duration::from_millis(100)) } true }
 /// Dosya geçici adla iner, bitince yerine konur: yarım dosya görünmez, var olan dosya boşuna kaybolmaz.
 fn indir_dosya(o: &mut Oturum, i: &Is, k: &Kalem, s: &Sayac) -> R<()> {
     let ad = son_ad(&k.b);
@@ -179,20 +179,24 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
     // ---- sorular: ilk bayttan önce
     let mut isler = Vec::new();
     let mut cakisan = Vec::new();
+    // bu işte verilmiş adlar doludur: sunucudaki `Not.txt` ile `NOT.TXT` (ya da ayrı klasörlerden iki `a.txt`) birbirinin üzerine yazılmaz
+    let mut alinan = HashSet::new();
     for (y, s) in kaynaklar.iter().zip(satirlar) {
         let oge = if alis { let Some(s) = &s else { continue }; s.oge(y.rsplit_once('/').map_or("", |x| x.0)) } else { match bilgi(y) { Ok(b) => b.oge, Err(e) => { hatalar.push(hata_satiri(y, e)); continue } } };
         let mut ad = if veris { oge.ad.clone() } else { ad_temizle(&oge.ad) };
         let ayni_yer = alis && y.rsplit_once('/').is_some_and(|(u, _)| u == hedef);
         if ayni_yer && tasi { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
         if alis && hedef.starts_with(&format!("{y}/")) || hedef == *y { hatalar.push(format!("{}: klasör kendi içine aktarılamaz", oge.ad)); continue }
-        if ayni_yer { ad = kopya_adi(&ad, oge.klasor, |a| dolu.contains_key(&anahtar(a))) } else if let Some(e) = dolu.get(&anahtar(&ad)) { cakisan.push((isler.len(), oge.clone(), e.clone())) }
+        let dolu_mu = |a: &str| dolu.contains_key(&anahtar(a)) || alinan.contains(&anahtar(a));
+        if ayni_yer { ad = kopya_adi(&ad, oge.klasor, dolu_mu) } else if alinan.contains(&anahtar(&ad)) { ad = bos_ad(&ad, oge.klasor, dolu_mu) } else if let Some(e) = dolu.get(&anahtar(&ad)) { cakisan.push((isler.len(), oge.clone(), e.clone())) }
+        alinan.insert(anahtar(&ad));
         isler.push((y.to_string(), s, ad, oge, false, false)); // …, üzerine yaz, atla
     }
     let (mut hep, mut kalan) = (None, cakisan.len());
     for (j, a, b) in cakisan {
         kalan -= 1;
         let y = match hep { Some(y) => y, None => { i.yaz(ne, -1.0, "yanıtın bekleniyor"); let (y, h) = kopya::sor(i, a, b, kalan); if h { hep = Some(y) } y } };
-        match y { CakismaYanit::Vazgec => return Err(Hata::Durdu), CakismaYanit::Atla => isler[j].5 = true, CakismaYanit::UzerineYaz => isler[j].4 = true, CakismaYanit::IkisiniDeTut => isler[j].2 = bos_ad(&isler[j].2, isler[j].3.klasor, |a| dolu.contains_key(&anahtar(a))) }
+        match y { CakismaYanit::Vazgec => return Err(Hata::Durdu), CakismaYanit::Atla => isler[j].5 = true, CakismaYanit::UzerineYaz => isler[j].4 = true, CakismaYanit::IkisiniDeTut => { isler[j].2 = bos_ad(&isler[j].2, isler[j].3.klasor, |a| dolu.contains_key(&anahtar(a)) || alinan.contains(&anahtar(a))); alinan.insert(anahtar(&isler[j].2)); } }
         if !isler[j].4 { dolu.insert(anahtar(&isler[j].2), isler[j].3.clone()); }
     }
     isler.retain(|x| !x.5);

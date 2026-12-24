@@ -120,6 +120,8 @@ static ESKI_KOD: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 fn eski_kod(kok: &str) -> bool { kilit(&ESKI_KOD).as_ref().is_some_and(|k| k.contains(&kok.to_lowercase())) }
 pub struct Ftp { pub kok: String, a: Akis, gelen: Vec<u8>, taban: String, ozellik: HashSet<String>, tls: bool, iptal: Iptal, son: Instant, /** PASV olmadı, EPSV ile sürdür */ epsv: bool, /** aktarma yarıda kaldı: yanıtlar kaydı, bağlantı yeniden kullanılamaz */ pub yarim: bool }
 const VERI_SURESI: Duration = Duration::from_secs(60);
+/// Bir klasörün listesi en çok bu kadar bayt (yüz binlerce satır): gerisini yollayan sunucu belleği dolduramaz.
+const LISTE_SINIRI: u64 = 64 << 20;
 impl Ftp {
     /// Bağlanır, gerekiyorsa şifreler, oturum açar.
     fn baglan(kok: &str, iptal: &Iptal) -> R<Ftp> {
@@ -155,7 +157,7 @@ impl Ftp {
     fn coz(&self, v: &[u8]) -> String { match std::str::from_utf8(v) { Ok(s) => s.into(), Err(_) => { kilit(&ESKI_KOD).get_or_insert_default().insert(self.kok.to_lowercase()); sayfadan(1254, v) } } }
     /// Tam bir yanıt (çok satırlı olabilir): (kod, metin).
     fn yanit(&mut self) -> R<(u16, String)> {
-        let (mut top, mut ilk) = (String::new(), None::<String>);
+        let (mut top, mut ilk, mut okunan) = (String::new(), None::<String>, 0usize);
         loop {
             while !self.gelen.contains(&b'\n') {
                 let mut t = [0; 4096];
@@ -167,6 +169,8 @@ impl Ftp {
             let i = self.gelen.iter().position(|b| *b == b'\n').unwrap();
             let l = self.coz(&self.gelen[..i]);
             self.gelen.drain(..=i);
+            okunan += i + 1;
+            if okunan > 1 << 20 { return Err(Hata::Ileti("Bu bir FTP sunucusu değil".into())) } // sonu gelmeyen çok satırlı yanıt
             let l = l.trim_end();
             let kod = l.get(..3).filter(|k| k.bytes().all(|b| b.is_ascii_digit())).map(String::from);
             if top.len() < 1 << 16 { top += l; top.push('\n') }
@@ -219,7 +223,8 @@ impl Ftp {
             let a = match self.veri_ac(if mlsd { "MLSD" } else { "LIST" }, 0) { Err(Hata::Ileti(_)) if mlsd => { self.ozellik.retain(|o| !o.starts_with("ML")); continue } r => r? };
             let Some(mut a) = a else { return Ok(vec![]) };
             let mut v = Vec::new();
-            a.read_to_end(&mut v)?;
+            (&mut a).take(LISTE_SINIRI + 1).read_to_end(&mut v)?;
+            if v.len() as u64 > LISTE_SINIRI { return Err(Hata::Ileti("Klasörün listesi alınamayacak kadar büyük".into())) } // bağlantı `yarim` kalır: yeniden kullanılmaz
             a.bitir();
             self.veri_bitti()?;
             let s = self.coz(&v);
@@ -267,11 +272,20 @@ pub fn al(kok: &str, iptal: &Iptal) -> R<Ftp> {
 pub fn birak(mut f: Ftp) {
     if f.yarim { return }
     f.iptal_degis(&Iptal::default()); f.son = Instant::now();
+    static SUPURUCU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let mut h = kilit(&HAVUZ);
     if h.iter().any(|x| x.kok == f.kok) { return }
     h.push(f);
+    // süresi dolanlara "QUIT" diyen TEK iş parçacığı (her bırakışta bir tane açılırsa klasör gezerken yüzlercesi birikir); havuz boşalınca biter
+    if SUPURUCU.swap(true, std::sync::atomic::Ordering::SeqCst) { return }
     drop(h);
-    let _ = std::thread::Builder::new().stack_size(1 << 17).spawn(|| { std::thread::sleep(BOSTA + Duration::from_secs(1)); let g: Vec<Ftp> = { let mut h = kilit(&HAVUZ); let (a, b) = std::mem::take(&mut *h).into_iter().partition(|f| f.son.elapsed() >= BOSTA); *h = b; a }; for mut f in g { f.a.soket().sure = Duration::from_secs(1); let _ = f.komut("QUIT"); } });
+    let supur = || loop {
+        std::thread::sleep(Duration::from_secs(5));
+        let (g, bitti): (Vec<Ftp>, bool) = { let mut h = kilit(&HAVUZ); let (a, b) = std::mem::take(&mut *h).into_iter().partition(|f| f.son.elapsed() >= BOSTA); *h = b; if h.is_empty() { SUPURUCU.store(false, std::sync::atomic::Ordering::SeqCst) } (a, h.is_empty()) };
+        for mut f in g { f.a.soket().sure = Duration::from_secs(1); let _ = f.komut("QUIT"); }
+        if bitti { return }
+    };
+    if std::thread::Builder::new().name("ftp havuzu".into()).stack_size(1 << 17).spawn(supur).is_err() { SUPURUCU.store(false, std::sync::atomic::Ordering::SeqCst) }
 }
 
 /// `227 … (h1,h2,h3,h4,p1,p2)`: parantezsiz yazan sunucular da var.

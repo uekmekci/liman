@@ -204,3 +204,18 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let t = Arc::new(Mutex::new(None)); let t2 = t.clone(); toplam_boyut(vec![birlestir(&k, "ağaç"), kucuk.clone()], Iptal::default(), move |b| *kilit(&t2) = Some(b)); assert!(dongu::bekle(10_000, || kilit(&t).is_some())); assert_eq!(*kilit(&t), Some(5031));
     drop(kilit_); assert!(iz(&format!(r"{k}\yok"), u64::MAX, &Iptal::default()).is_err());
 }
+/// Sürücüler arası klasör taşıması yarıda kaldı (bir dosya kilitliydi): geri alma, gidenleri geri getirir; kaynakta kalan durur, hiçbir şey kaybolmaz.
+#[test] fn yarim_tasima_geri_alinir() {
+    let _t = tek();
+    let k = alan("yarim"); for a in ["a.txt", "b.txt", r"alt\c.txt"] { yaz(&format!(r"{k}\F\{a}"), a) } std::fs::create_dir(uzun(&birlestir(&k, "h"))).unwrap(); let h = birlestir(&k, "h"); let once = agac(&birlestir(&k, "F"));
+    let f = std::fs::OpenOptions::new().read(true).share_mode(0).open(uzun(&format!(r"{k}\F\b.txt"))).unwrap();
+    let (k2, h2) = (k.clone(), h.clone());
+    let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: true, bos_yer: None }, b, move |i| kopya::kopyala_is(i, &y(&k2, &["F"]), &h2, true)));
+    drop(f);
+    assert!(!s.tamam && s.ileti.contains("b.txt"), "{s:?}"); assert_eq!(agac(&birlestir(&k, "F")).keys().cloned().collect::<Vec<_>>(), ["b.txt"]); assert_eq!(agac(&birlestir(&h, "F")).len(), 3);
+    assert_eq!(geri_adi().as_deref(), Some("taşıma (1 öğe)")); let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&birlestir(&k, "F")), once); assert!(!var(&birlestir(&h, "F")));
+    // yinele bu kez hepsini taşır; ortasında durdurulan taşıma da aynı yoldan geri alınır
+    let (s, _) = bekle(yinele); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&birlestir(&h, "F")), once); assert!(!var(&birlestir(&k, "F"))); assert!(bekle(geri_al).0.tamam); assert_eq!(agac(&birlestir(&k, "F")), once);
+    // yerinde dosya varsa (klasör değil) yine dokunulmaz
+    yaz(&birlestir(&k, "tek"), "1"); let (s, _) = bekle(|b| kopyala(y(&k, &["tek"]), h.clone(), true, b)); assert!(s.tamam); yaz(&birlestir(&k, "tek"), "2"); let (s, _) = bekle(geri_al); assert!(s.ileti.contains("zaten var"), "{s:?}"); assert_eq!(oku(&birlestir(&k, "tek")), b"2"); assert_eq!(oku(&birlestir(&h, "tek")), b"1");
+}

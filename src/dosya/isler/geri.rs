@@ -52,7 +52,9 @@ fn koy(l: &[Kutuda]) -> Sonucu { match kutu::geri_koy(l).into_iter().next() { So
 fn ad(l: &[(String, String)]) -> Sonucu { kopya::adlandir(l).map(|_| l.iter().map(|x| x.1.clone()).collect()).map_err(|e| e.1) }
 /// Önce bütün çiftler denetlenir: biri bile olmuyorsa hiçbiri taşınmaz.
 fn tasi(i: &Is, l: &[(String, String)]) -> Sonucu {
-    for (e, y) in l { if !var(e) { return Err(format!("bulunamadı: {e}")) } if var(y) { return Err(format!("zaten var: {y}")) } let _ = std::fs::create_dir_all(uzun(ust_klasor(y))); }
+    // yarıda kalan klasör taşımasında kaynak klasör de yerinde durur: iki gerçek klasör birleşir (aynı adlı dosyalar sorulur), başka her dolu ad reddedilir
+    let klasor = |p: &str| bilgi(p).is_ok_and(|k| k.oge.klasor && !k.baglanti);
+    for (e, y) in l { if !var(e) { return Err(format!("bulunamadı: {e}")) } if var(y) && !(klasor(e) && klasor(y)) { return Err(format!("zaten var: {y}")) } let _ = std::fs::create_dir_all(uzun(ust_klasor(y))); }
     let o = kopya::kos(i, l.to_vec(), true);
     if o.vazgecti { return Err("durduruldu".into()) }
     match o.hatalar.into_iter().next() { Some(h) => Err(h), None => { for u in l.iter().flat_map(|(e, y)| [ust_klasor(e), ust_klasor(y)]).collect::<std::collections::HashSet<_>>() { duyur(u) } Ok(l.iter().map(|x| x.1.clone()).collect()) } }
