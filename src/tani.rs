@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::{Foundation::{LPARAM, WPARAM}, Graphics::Gdi::*, System::{Registry::*, SystemInformation::*}, UI::WindowsAndMessaging::*};
 
 #[derive(Default)]
-struct Olcu { kare: u32, tik: Option<Instant>, cok: bool, satir: usize, oyna: bool }
+struct Olcu { kare: u32, tik: Option<Instant>, cok: bool, satir: usize, oyna: bool, /** düğmenin son çizimdeki hâli */ uzerinde: bool, basili: bool }
 impl Gorunum for Olcu {
     fn ciz(&mut self, c: &mut Ciz) {
         self.kare += 1;
@@ -14,7 +14,9 @@ impl Gorunum for Olcu {
         c.dolgu(c.alan, 20.0, t().panel);
         c.isik(c.alan, 20.0, n(200.0, 0.0), 300.0, 120.0, &[(0.0, Renk::BEYAZ.alfa(0.2)), (1.0, Renk::BEYAZ.alfa(0.0))]);
         for i in 0..24 { c.yazi(kutu(20.0 + (i % 2) as f32 * 300.0, 16.0 + (i / 2) as f32 * 26.0, 280.0, 24.0), &format!("Örnek satır {}", i + self.satir), yz(13.0)); }
-        if c.bolge(kimlik("dugme"), kutu(0.0, 0.0, 100.0, 40.0)).tik { self.tik = Some(Instant::now()) }
+        let e = c.bolge(kimlik("dugme"), kutu(0.0, 0.0, 100.0, 40.0));
+        (self.uzerinde, self.basili) = (e.uzerinde, e.basili);
+        if e.tik { self.tik = Some(Instant::now()) }
         if std::mem::take(&mut self.cok) { c.icinde(kutu(0.0, 0.0, 10.0, 10.0), |_| panic!("sınama: bilerek")) }
     }
 }
@@ -110,6 +112,29 @@ fn olc() -> Vec<(String, String, bool)> {
     let tamam = dongu::bekle(5000, || aygit::nesil() > nesil && kare(&p) > k0 + 1);
     yaz("Çizim aygıtı kaybı", if tamam { format!("{:.0} ms'de toparlandı", ms(b.elapsed())) } else { "toparlanamadı".into() }, tamam);
 
+    // bırakma iletisi başka pencereye gitti: düğmesiz fare hareketi gelince öğe basılı kalmamalı
+    let gonder = |p: &Pencere, m: u32, w: usize, l: isize| { unsafe { SendMessageW(p.hwnd(), m, Some(WPARAM(w)), Some(LPARAM(l))); } dongu::pompala(40); p.ciz_kare(); p.bekle(5000); };
+    let hal = |p: &Pencere| p.ile::<Olcu, _>(|v, _| (v.uzerinde, v.basili)).unwrap_or_default();
+    gonder(&p, WM_LBUTTONDOWN, 1, 20 | 20 << 16);
+    let basildi = hal(&p);
+    gonder(&p, WM_MOUSEMOVE, 0, 22 | 22 << 16);
+    yaz("Kayıp fare bırakma", if hal(&p).1 { "basılı kaldı" } else { "bırakıldı" }.into(), basildi.1 && !hal(&p).1); // üzerinde olma, gerçek imleç başka yerde diye hemen kalkar
+    // basılıyken gizlenen pencere yeniden açılınca düğme basılı ya da üzerinde görünmemeli
+    gonder(&p, WM_LBUTTONDOWN, 1, 20 | 20 << 16);
+    p.gizle();
+    dongu::pompala(20);
+    p.goster();
+    p.bekle(5000);
+    p.ciz_kare();
+    yaz("Gizlenip açılınca fare durumu", format!("{:?}", hal(&p)), hal(&p) == (false, false));
+    // "bütün pencereleri kapat" iletisi barı yok etmemeli
+    gonder(&p, WM_CLOSE, 0, 0);
+    yaz("Dışarıdan kapatma iletisi", if p.acik() { "duruyor" } else { "kapandı" }.into(), p.acik());
+    // penceremizi başkası yok ederse listede ölü pencere kalmamalı
+    let g = Pencere::ac(Ayar { yer: Some((-30_000, -20_000)), ..Ayar::yeni(Tur::Katman, "tanı", 100.0, 100.0) }, Olcu::default());
+    if let Ok(g) = &g { g.goster(); g.bekle(5000); unsafe { let _ = DestroyWindow(g.hwnd()); } dongu::pompala(20); }
+    yaz("Yok edilen pencere", if g.as_ref().is_ok_and(|g| !g.acik()) { "bırakıldı" } else { "listede kaldı" }.into(), g.is_ok_and(|g| !g.acik()));
+
     // boşta: hiç kare çizilmemeli (önce aygıt yenilemesinin son çizimi bitsin)
     dongu::pompala(700);
     let k0 = kare(&p);
@@ -131,8 +156,8 @@ pub fn calistir() -> ! {
     m += &format!("Sürüm {} · Windows yapısı {} · {} · {} çekirdek · {:.0} GB bellek (%{} dolu)\r\nEkran {}×{}, %{olcek}, {hz} Hz{}\r\n\r\n", env!("CARGO_PKG_VERSION"), surum(), islemci, si.dwNumberOfProcessors, b.ullTotalPhys as f64 / (1u64 << 30) as f64, b.dwMemoryLoad, e.2, e.3, if unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 { ", uzak oturum" } else { "" });
     let l = olc();
     for (ad, d, tamam) in &l { m += &format!("{}  {ad:<28} {d}\r\n", if *tamam { "TAMAM" } else { "SORUN" }) }
-    m += &match ayar::oku("takilma.txt") { Some(t) => format!("\r\nKayıtlı takılmalar (son 20):\r\n{}\r\n", t.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\r\n")), None => "\r\nKayıtlı takılma yok.\r\n".into() };
-    ayar::yaz("tani.txt", &m);
+    m += &match ayar::yerel_oku("takilma.txt") { Some(t) => format!("\r\nKayıtlı takılmalar (son 20):\r\n{}\r\n", t.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\r\n")), None => "\r\nKayıtlı takılma yok.\r\n".into() };
+    if !ayar::yaz("tani.txt", &m) { m += &ayar::kayit_hatasi().unwrap_or_default() }
     println!("{m}");
     dongu::bitir(l.iter().any(|x| !x.2) as u32)
 }

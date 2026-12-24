@@ -54,10 +54,18 @@ impl Girdi {
 const EN_COK: usize = 8192;
 /// En çok `n` baytlık baş parça (karakter ortasından kesmeden).
 fn kirp(s: &str, n: usize) -> &str { let mut n = n.min(s.len()); while !s.is_char_boundary(n) { n -= 1 } &s[..n] }
-fn onceki(s: &str, i: usize) -> usize { s[..i].char_indices().next_back().map_or(0, |(k, _)| k) }
-fn sonraki(s: &str, i: usize) -> usize { s[i..].chars().next().map_or(i, |c| i + c.len_utf8()) }
+/// Öncekine eklenen işaret: ayrık yazılmış ü'nün noktaları (macOS dosya adları), harekeler, emoji ten rengi ve biçim seçicileri.
+fn eklenen(c: char) -> bool { matches!(c as u32, 0x300..=0x36F | 0x483..=0x489 | 0x591..=0x5BD | 0x5BF | 0x5C1..=0x5C2 | 0x610..=0x61A | 0x64B..=0x65F | 0x670 | 0x6D6..=0x6DC | 0x6DF..=0x6E4 | 0x900..=0x903 | 0x93A..=0x93C | 0x93E..=0x94F | 0xE31 | 0xE34..=0xE3A | 0xE47..=0xE4E | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x200D | 0x20D0..=0x20FF | 0x3099..=0x309A | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F | 0xE0100..=0xE01EF) }
+fn bayrak(c: char) -> bool { matches!(c as u32, 0x1F1E6..=0x1F1FF) }
+/// `i` iki görünen harfin arasında mı? İmleç birleşik harfin, bayrağın ya da çok parçalı emojinin içinde durmaz.
+fn harf_siniri(s: &str, i: usize) -> bool {
+    let (Some(a), Some(b)) = (s[..i].chars().next_back(), s[i..].chars().next()) else { return true };
+    !(eklenen(b) || a == '\u{200D}' && !b.is_alphanumeric() || bayrak(a) && bayrak(b) && s[..i].chars().rev().take_while(|c| bayrak(*c)).count() % 2 == 1)
+}
+fn onceki(s: &str, mut i: usize) -> usize { while let Some(c) = s[..i].chars().next_back() { i -= c.len_utf8(); if harf_siniri(s, i) { break } } i }
+fn sonraki(s: &str, mut i: usize) -> usize { while let Some(c) = s[i..].chars().next() { i += c.len_utf8(); if harf_siniri(s, i) { break } } i }
+fn harf(c: char) -> bool { c.is_alphanumeric() || c == '_' || (c as u32) < 0x200D && eklenen(c) }
 fn kelime(s: &str, mut i: usize, geri: bool) -> usize {
-    let harf = |c: char| c.is_alphanumeric() || c == '_';
     if geri {
         while i > 0 && !s[..i].chars().next_back().is_some_and(harf) { i = onceki(s, i) }
         while i > 0 && s[..i].chars().next_back().is_some_and(harf) { i = onceki(s, i) }
@@ -69,7 +77,7 @@ fn kelime(s: &str, mut i: usize, geri: bool) -> usize {
 }
 
 /// Çift tıklanan kelimenin sonu: ardındaki boşluk, noktalama ve emoji seçime girmez. Kelime değilse tek karakter.
-fn kelime_sonu(s: &str, bas: usize) -> usize { let n = s[bas..].find(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(s.len(), |n| bas + n); if n == bas { sonraki(s, bas) } else { n } }
+fn kelime_sonu(s: &str, bas: usize) -> usize { let n = s[bas..].find(|c| !harf(c)).map_or(s.len(), |n| bas + n); if n == bas { sonraki(s, bas) } else { n } }
 
 impl MetinDurum {
     fn aralik(&self) -> (usize, usize) { (self.imlec.min(self.uc), self.imlec.max(self.uc)) }
@@ -231,6 +239,20 @@ mod sinama {
         assert!(s.p.girdi(|g| g.metinler[&kimlik(("kutu", 1usize))].gecmis.is_empty()).unwrap(), "parola geçmişte tutuldu");
         assert!(s.durulma().is_some_and(|x| x < 0.5));
         s.kaydet(std::path::Path::new("target/sinama/cekirdek-metin/parola.png"), None);
+    }
+    /// Birleşik harf, ten renkli ve çok parçalı emoji, bayrak: ok tuşu ve silme tek vuruşta bütününü geçer.
+    #[test] fn birlesik_harfler() {
+        for h in ["u\u{308}", "👍🏽", "👨\u{200D}👩\u{200D}👧", "❤\u{FE0F}", "🇹🇷", "ş"] {
+            let s = format!("a{h}🇩🇪b"); let son = 1 + h.len();
+            assert_eq!((sonraki(&s, 1), onceki(&s, son)), (son, 1), "{h}");
+            let (mut m, mut y) = (MetinDurum { imlec: son, uc: son, ..Default::default() }, s.clone());
+            t(&mut m, &mut y, &[(VK_BACK, false, false)]); assert_eq!(y, "a🇩🇪b");
+            let (mut m, mut y) = (MetinDurum { imlec: 1, uc: 1, ..Default::default() }, s);
+            t(&mut m, &mut y, &[(VK_DELETE, false, false)]); assert_eq!(y, "a🇩🇪b");
+        }
+        assert_eq!((onceki("\u{301}", 2), sonraki("\u{301}", 0), onceki("", 0), sonraki("", 0)), (0, 2, 0, 0));
+        assert_eq!(kelime("bu\u{308}yu\u{308}k ev", 0, false), 10, "ayrık ü kelimeyi bölmez");
+        assert_eq!((kelime("bir bu\u{308}yu\u{308}k", 13, true), kelime_sonu("u\u{308}c ev", 0)), (4, 4));
     }
     #[test] fn sinir_ve_yapistirma() {
         let (mut m, mut s) = (MetinDurum::default(), "ab".to_string());

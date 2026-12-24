@@ -625,6 +625,15 @@ mod sinama {
         unsafe { SendMessageW(ana(), WM_TIMER, Some(WPARAM(no)), Some(LPARAM(0))); }
         pompala(0); assert!(c.get(), "zamanlayıcı iletisi geldi ama iş çalışmadı");
     }
+    /// Kilit açılma bildirimi kaçsa da gerçek girdi pencereleri uyandırır.
+    #[test] fn kacan_kilit_bildirimi() {
+        sinama_baslat();
+        let ilet = |k: u32| unsafe { SendMessageW(ana(), WM_WTSSESSION_CHANGE, Some(WPARAM(k as usize)), Some(LPARAM(0))); };
+        ilet(WTS_REMOTE_DISCONNECT); ilet(WTS_SESSION_LOCK); assert!(oturum_kilitli());
+        kullanici_burada(); assert!(!oturum_kilitli() && ekran_acik(), "pencereler sonsuza dek donuk kalırdı");
+        ilet(WTS_REMOTE_DISCONNECT); ilet(WTS_SESSION_UNLOCK); assert!(!oturum_kilitli());
+        pompala(5);
+    }
     #[test] fn yazi_isinir() {
         sinama_baslat();
         let b = Arc::new(AtomicBool::new(false));
