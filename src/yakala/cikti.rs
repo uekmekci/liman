@@ -1,4 +1,4 @@
-//! Seçimin sonuca dönüşmesi: birleştirme (arayüzde, katman gizlendikten sonra), kodlama, pano, dosya ve metin tanıma (arka planda).
+//! Seçimin sonuca dönüşmesi: birleştirme (katman gizlendikten sonra), kodlama, pano, dosya ve metin tanıma (arka planda).
 use super::{ekran::*, isaret, oturum::*};
 use crate::cekirdek::{aygit::*, *};
 use std::{io::Write, path::{Path, PathBuf}, sync::mpsc, time::{Duration, Instant}};
@@ -144,6 +144,11 @@ fn yeni_dosya(k: &Path, ad: &str, v: &[u8]) -> std::io::Result<PathBuf> {
     }
     Err(std::io::ErrorKind::AlreadyExists.into())
 }
+/// Kullanıcının seçtiği dosyaya yazar. Yarım dosya eskisinin yerine geçmez; geçici ad, orada duran hiçbir dosyayla çakışmaz.
+pub fn yerine_yaz(y: &Path, v: &[u8]) -> std::io::Result<()> {
+    let g = yeni_dosya(y.parent().unwrap_or(y), &format!("{}.{}", y.file_name().unwrap_or_default().to_string_lossy(), std::process::id()), v)?;
+    std::fs::rename(&g, y).inspect_err(|_| { let _ = std::fs::remove_file(&g); })
+}
 /// İşi en çok `ms` bekler; dolarsa o iş arkada bırakılır.
 fn sureli<T: Send + 'static>(ms: u64, f: impl FnOnce() -> T + Send + 'static) -> Option<T> { let (g, a) = mpsc::channel(); is(move || { let _ = g.send(f()); }); a.recv_timeout(Duration::from_millis(ms)).ok() }
 fn resimler() -> Option<PathBuf> { if sinamada() { return Some(ayar::klasor().clone()) } unsafe { let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).ok()?; let s = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); s.map(PathBuf::from) } }
@@ -244,6 +249,11 @@ mod sinama {
         assert_eq!(l, ["Ekran 1.png", "Ekran 1 (2).png", "Ekran 1 (3).png"]);
         assert_eq!(std::fs::read(k.join("Ekran 1.png")).unwrap(), [0], "ilk dosyanın üzerine yazılmaz");
         assert!(yeni_dosya(&k.join("Ekran 1.png"), "x", &[1]).is_err());
+        // farklı kaydet: üzerine yazar, yanındaki "foto.yeni" gibi bir dosyaya dokunmaz, artık bırakmaz
+        for (a, v) in [("foto.png", 1u8), ("foto.yeni", 2), ("foto.jpg", 3)] { std::fs::write(k.join(a), [v]).unwrap() }
+        let say = || std::fs::read_dir(k).unwrap().count(); let n = say();
+        yerine_yaz(&k.join("foto.png"), &[9, 9]).unwrap(); assert_eq!((std::fs::read(k.join("foto.png")).unwrap(), std::fs::read(k.join("foto.yeni")).unwrap(), say()), (vec![9, 9], vec![2], n));
+        std::fs::create_dir(k.join("kl.png")).unwrap(); assert!(yerine_yaz(&k.join("kl.png"), &[1]).is_err()); assert_eq!(say(), n + 1, "başarısız kayıt artık bıraktı");
         assert_eq!(sureli(30, || { std::thread::sleep(Duration::from_millis(300)); 1 }), None); assert_eq!(sureli(60_000, || 2), Some(2));
         let _ = std::fs::remove_dir_all(k);
     }

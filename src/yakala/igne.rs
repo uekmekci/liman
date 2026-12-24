@@ -9,14 +9,15 @@ const PAY: f32 = 16.0;
 
 pub struct Igne { k: Arc<Kirpik>, zum: f32, opak: f32, /** farenin ve pencerenin sürükleme başındaki yeri */ tut: Option<((i32, i32), (i32, i32))>, gosterge: f64, /** gölge payı (piksel): açılıştaki ölçekle sabit kalır; başka ölçekli ekrana taşınınca resim bulanmasın */ pay: i32, _c: Canli }
 
-/// Görüntüyü kesildiği yerin tam üstüne koyar.
-pub fn ac(k: Arc<Kirpik>, yer: Px) {
+/// Görüntüyü kesildiği yerin tam üstüne koyar. Pencere açılamazsa false.
+pub fn ac(k: Arc<Kirpik>, yer: Px) -> bool {
     let v = Igne { k, zum: 1.0, opak: 1.0, tut: None, gosterge: 0.0, pay: 0, _c: Canli::yeni() };
-    let Ok(p) = Pencere::ac(Ayar { yer: Some((yer.x, yer.y)), ..Ayar::yeni(Tur::Panel, "Sabitlenen görüntü", 100.0, 100.0) }, v) else { return };
+    let Ok(p) = Pencere::ac(Ayar { yer: Some((yer.x, yer.y)), ..Ayar::yeni(Tur::Panel, "Sabitlenen görüntü", 100.0, 100.0) }, v) else { return false };
     let b = (PAY * p.olcek()).round() as i32;
     p.ile::<Igne, _>(|v, _| v.pay = b);
     p.yerlestir(yer.x - b, yer.y - b, yer.w + 2 * b, yer.h + 2 * b);
     p.belir(0.0, 0.0, 160);
+    true
 }
 
 /// Farenin ekrandaki yeri. İletideki yer, pencere o arada taşındıysa eskimiştir; titremesin diye imlecin kendisi okunur.

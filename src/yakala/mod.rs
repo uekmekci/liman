@@ -8,7 +8,7 @@ use bildirim::Bildirim;
 use cikti::{Kirpik, OkuHata};
 use ekran::Px;
 use gorunum::Yuzey;
-use oturum::{Cikis, Oturum, Tercih};
+use oturum::{Cikis, Islem, Oturum, Tercih};
 use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, sync::{Arc, atomic::{AtomicU32, Ordering::SeqCst}}};
 use windows::{
     Win32::{
@@ -59,9 +59,7 @@ fn al(bekle: bool) {
     is_sonra(move || {
         if bekle { unsafe { let _ = DwmFlush(); let _ = DwmFlush(); } }
         let r = ekran::dondur_esz();
-        let mut f = POINT::default();
-        unsafe { let _ = GetCursorPos(&mut f); }
-        (r, (f.x, f.y), ayar::oku(DOSYA).map_or(Tercih::default(), |m| Tercih::coz(&m)))
+        (r, imlec(), ayar::oku(DOSYA).map_or(Tercih::default(), |m| Tercih::coz(&m)))
     }, move |((e, p), f, t)| if suruyor(no) { ac(e, p, t, f) });
     // sürücü yanıt vermezse araç kilitli kalmasın: sonraki PrtSc yeniden denesin
     birazdan(move || { sonra(6000, move || sure_doldu(no)); });
@@ -93,7 +91,26 @@ fn ac(ekranlar: Vec<ekran::Ekran>, pencereler: Vec<Px>, tercih: Tercih, fare: (i
     D.with(|d| d.borrow_mut().acik = Some(Acik { o, p: l, mesgul: Cell::new(false), _c: Canli::yeni() }));
     goster();
     // katman gelmeden sürüklemeye başlanmışsa oradan sürdür
-    if !sinamada() && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0 { D.with(|d| if let Some(a) = &d.borrow().acik { a.o.borrow_mut().basti(false); }) }
+    if !sinamada() && sol_basili() { if let Some(o) = D.with(|d| d.borrow().acik.as_ref().map(|a| a.o.clone())) { { let mut b = o.borrow_mut(); b.fare = imlec(); b.basti(false); } erken_izle(o, || (imlec(), sol_basili())) } }
+}
+fn imlec() -> (i32, i32) { let mut f = POINT::default(); unsafe { let _ = GetCursorPos(&mut f); } (f.x, f.y) }
+/// Birincil düğme fiziksel olarak basılı mı (düğmeleri değiştirilmiş farede sağdaki).
+fn sol_basili() -> bool { unsafe { GetAsyncKeyState(if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON }.0 as i32) < 0 } }
+/// Basış katmandan önceydi: fareyi o anki pencere tutar, hareket ve bırakma bize gelmez. Bırakılana kadar farenin kendisine bakılır.
+fn erken_izle(o: Rc<RefCell<Oturum>>, oku: impl Fn() -> ((i32, i32), bool) + 'static) {
+    sonra(15, move || {
+        {
+            let mut b = o.borrow_mut();
+            if matches!(b.islem, Islem::Yok) { return }
+            let (f, basili) = oku();
+            if f == b.fare && basili { drop(b); return erken_izle(o, oku) }
+            b.fare = f;
+            b.kaydi();
+            if !basili { if matches!(b.islem, Islem::Alan { asildi: false, .. }) { b.islem = Islem::Yok } else { b.birakti() } }
+        }
+        pencere::hepsini_yenile();
+        erken_izle(o, oku)
+    });
 }
 fn goster() {
     let Some(l) = D.with(|d| d.borrow().acik.as_ref().map(|a| { a.mesgul.set(false); a.p.clone() })) else { return };
@@ -137,7 +154,7 @@ fn cikis(c: Cikis) {
         match c {
             Cikis::Kopyala => kopyala(k),
             Cikis::Kaydet => kaydet(k),
-            Cikis::Igne => igne::ac(k, secim),
+            Cikis::Igne => if !igne::ac(k.clone(), secim) { hata("Sabitlenemedi", "Çizim başlatılamadı. Görüntü kaybolmadı, dosyaya kaydedebilirsin.", vec![("Dosyaya kaydet", Rc::new(move || kaydet(k.clone())))]) },
             Cikis::Oku => oku(k),
             Cikis::Farkli => farkli(k),
             _ => {}
@@ -190,9 +207,7 @@ fn farkli(k: Arc<Kirpik>) {
     tek_is("farkli", move || {
         let s = cikti::yer_sor_esz(&ad).map(|y| {
             let jpeg = y.extension().is_some_and(|u| ["jpg", "jpeg"].iter().any(|j| u.eq_ignore_ascii_case(j)));
-            // yarım dosya eskisinin yerine geçmesin
-            let g = y.with_extension("yeni");
-            let r = kodla(&k, jpeg).and_then(|v| std::fs::write(&g, v).and_then(|_| std::fs::rename(&g, &y)).map_err(|h| { let _ = std::fs::remove_file(&g); cikti::hata_yazisi(&h) }));
+            let r = kodla(&k, jpeg).and_then(|v| cikti::yerine_yaz(&y, &v).map_err(|h| cikti::hata_yazisi(&h)));
             (r.map(|_| y), kucuk(&k.r))
         });
         ui(move || {
@@ -307,6 +322,16 @@ mod sinama {
         b.fare(100.0, 60.0); assert!(b.durulma().is_some_and(|x| x < 0.5)); for _ in 0..5 { ileri(1500.0) } assert!(b.p.acik() && b.p.gorunur(), "okunurken kapandı");
         for _ in 0..30 { ileri(2600.0) } assert!(!b.p.acik(), "unutulan fare bildirimi hiç kapatmadı");
         gok::ani_sabitle(None);
+    }
+    /// Fareye katman gelmeden basıldıysa bırakma iletisi başka programa gider: seçim, düğme basılı değilken fareyi izlememeli.
+    #[test] fn erken_surukleme_biter() {
+        sinama_baslat();
+        let o = || Rc::new(RefCell::new(Oturum::yeni(vec![sahte_ekran(px(0, 0, 800, 600), 1.0, vec![])], vec![], Tercih::default(), (100, 100))));
+        let izle = |o: &Rc<RefCell<Oturum>>, l: &[((i32, i32), bool)]| { let l = RefCell::new(l.to_vec()); o.borrow_mut().basti(false); erken_izle(o.clone(), move || { let mut l = l.borrow_mut(); if l.len() > 1 { l.remove(0) } else { l[0] } }); for _ in 0..8 { dongu::zaman_ileri(20.0); dongu::pompala(1) } };
+        let a = o(); izle(&a, &[((150, 140), true), ((300, 260), true), ((320, 280), false)]);
+        assert!(matches!(a.borrow().islem, Islem::Yok), "seçim bırakılan fareyi izliyor"); assert_eq!(a.borrow().secim, Some(px(100, 100, 221, 181)));
+        let a = o(); izle(&a, &[((101, 100), false)]); assert!(matches!(a.borrow().islem, Islem::Yok) && a.borrow().secim.is_none(), "sürüklenmeyen basış başka programındı");
+        sinama_kur(1.5); gok::ani_sabitle(None);
     }
     #[test] fn geri_sayim() {
         sinama_baslat(); saatte(7.6, 0x3A4A6B);

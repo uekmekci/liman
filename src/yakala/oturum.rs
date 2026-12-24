@@ -65,6 +65,8 @@ pub struct Oturum {
     pub l: Vec<Rc<Isaret>>,
     geri: Vec<Vec<Rc<Isaret>>>,
     ileri: Vec<Vec<Rc<Isaret>>>,
+    /// Ok tuşuyla en son itilen çizim: art arda itişler tek geri alma adımıdır.
+    itilen: Option<Rc<Isaret>>,
     pub secili: Option<usize>,
     pub islem: Islem,
     pub fare: (i32, i32),
@@ -76,7 +78,7 @@ pub struct Oturum {
 
 impl Oturum {
     pub fn yeni(ekranlar: Vec<Ekran>, pencereler: Vec<Px>, tercih: Tercih, fare: (i32, i32)) -> Oturum {
-        Oturum { ekranlar, pencereler, tercih, secim: None, arac: Arac::Tasi, l: vec![], geri: vec![], ileri: vec![], secili: None, islem: Islem::Yok, fare, shift: false, yazi: None, cubuklar: vec![] }
+        Oturum { ekranlar, pencereler, tercih, secim: None, arac: Arac::Tasi, l: vec![], geri: vec![], ileri: vec![], itilen: None, secili: None, islem: Islem::Yok, fare, shift: false, yazi: None, cubuklar: vec![] }
     }
     pub fn masa(&self) -> Px { self.ekranlar.iter().fold(Px::default(), |a, e| a.birlesim(&e.yer)) }
     /// Noktanın ekranı (boşluktaysa en yakını).
@@ -98,7 +100,7 @@ impl Oturum {
     pub fn raf(&self) -> Option<Tip> { match self.arac { Arac::Ciz(t) => Some(t), Arac::Tasi => self.secili.and_then(|i| self.l.get(i)).map(|i| i.tip), Arac::Silgi => None } }
 
     // ---------- çizim listesi ve geri alma
-    pub fn adim(&mut self) { self.geri.push(self.l.clone()); if self.geri.len() > 100 { self.geri.remove(0); } self.ileri.clear() }
+    pub fn adim(&mut self) { self.geri.push(self.l.clone()); if self.geri.len() > 100 { self.geri.remove(0); } self.ileri.clear(); self.itilen = None }
     pub fn geri_var(&self) -> bool { !self.geri.is_empty() }
     pub fn ileri_var(&self) -> bool { !self.ileri.is_empty() }
     pub fn geri_al(&mut self) { if let Some(e) = self.geri.pop() { self.ileri.push(std::mem::replace(&mut self.l, e)); self.secili = None } }
@@ -224,7 +226,7 @@ impl Oturum {
     /// Ok tuşları: seçili çizimi ya da seçimi kaydırır; `boyut` sağ alt köşeyi oynatır.
     pub fn oynat(&mut self, dx: i32, dy: i32, boyut: bool) {
         let m = self.masa();
-        if let (Some(i), false) = (self.secili, boyut) { self.adim(); let mut y = (*self.l[i]).clone(); y.kaydir(dx as f32, dy as f32); y.mozaikle(&self.ekranlar); self.l[i] = Rc::new(y) }
+        if let (Some(i), false) = (self.secili, boyut) { if !self.itilen.as_ref().is_some_and(|x| Rc::ptr_eq(x, &self.l[i])) { self.adim() } let mut y = (*self.l[i]).clone(); y.kaydir(dx as f32, dy as f32); y.mozaikle(&self.ekranlar); self.l[i] = Rc::new(y); self.itilen = Some(self.l[i].clone()) }
         else if let Some(s) = self.secim { self.secim = Some(if boyut { px(s.x, s.y, (s.w + dx).max(EN_AZ), (s.h + dy).max(EN_AZ)).kesisim(&m) } else { px(s.x + dx, s.y + dy, s.w, s.h).icine_al(&m) }) }
     }
     /// Sağ tık: bir adım geri. Geri gidecek yer yoksa true (kapat).
@@ -276,6 +278,9 @@ pub mod sinama {
         o.arac = Arac::Silgi; git(&mut o, (20, 50), (20, 50)); assert_eq!(o.l.len(), 1); o.geri_al(); assert_eq!(o.l.len(), 2, "silinen geri gelir");
         o.arac = Arac::Tasi; git(&mut o, (100, 200), (110, 180)); assert_eq!((o.l[1].n[0].x, o.l[1].n[0].y), (40.5, 180.5)); assert_eq!(o.secili, Some(1));
         o.bicimle(Some(2), Some(3)); assert_eq!((o.l[1].renk, o.l[1].kalin), (Renk::h(0x34C759), 8.0)); o.geri_al(); assert_eq!(o.l[1].kalin, 3.0);
+        // basılı tutulan ok tuşu tek adımdır: tekrarlar önceki çizimleri geri alma listesinden düşürmesin
+        o.secili = Some(1); let (g, n0) = (o.geri.len(), o.l[1].n[0]); for _ in 0..150 { o.oynat(1, 0, false) } assert_eq!((o.geri.len(), o.l[1].n[0].x), (g + 1, n0.x + 150.0));
+        o.geri_al(); assert_eq!(o.l[1].n[0], n0); o.secili = Some(1); o.oynat(1, 0, false); o.ekle({ let mut k = Isaret::yeni(Tip::Kutu, n(1.0, 1.0), Renk::BEYAZ, 3.0); k.n.push(n(50.0, 50.0)); k }); o.oynat(1, 0, false); o.geri_al(); assert_eq!((o.l.len(), o.l[1].n[0].x), (3, n0.x + 1.0), "araya giren çizimden sonra yeni adım");
         for _ in 0..150 { o.adim() } assert!(o.geri.len() <= 100);
     }
     #[test] fn adim_adim_vazgec() {
