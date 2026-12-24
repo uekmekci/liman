@@ -59,7 +59,7 @@ fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
                 let v = kilit(&o.d).get(&yol).cloned().flatten(); let Some(v) = v else { y("550 Dosya yok")?; continue };
                 y("150 geliyor")?; let Some(mut s) = ver(&mut veri) else { continue };
                 let mut kalan = &v[std::mem::take(&mut yer).min(v.len())..]; let kisa = o.kisa.swap(0, SeqCst); if kisa > 0 { kalan = &kalan[..kisa.min(kalan.len())] }
-                while !kalan.is_empty() { let n = kalan.len().min(16384); if s.write_all(&kalan[..n]).is_err() { break } kalan = &kalan[n..]; if o.agir.load(SeqCst) { std::thread::sleep(Duration::from_millis(20)) } let k = o.kop.load(SeqCst); if k > 0 && o.kop.fetch_sub(n as i64, SeqCst) <= n as i64 { o.kop.store(0, SeqCst); return Ok(()) } }
+                while !kalan.is_empty() { let n = kalan.len().min(16384).min(usize::try_from(o.kop.load(SeqCst)).ok().filter(|k| *k > 0).unwrap_or(16384)); if s.write_all(&kalan[..n]).is_err() { break } kalan = &kalan[n..]; if o.agir.load(SeqCst) { std::thread::sleep(Duration::from_millis(20)) } let k = o.kop.load(SeqCst); if k > 0 && o.kop.fetch_sub(n as i64, SeqCst) <= n as i64 { o.kop.store(0, SeqCst); return Ok(()) } }
                 drop(s); if let Some((a, v)) = kilit(&o.giren).take() { kilit(&o.d).insert(a, Some(v)); } y("226 tamam")?
             }
             "STOR" | "APPE" => {
@@ -68,7 +68,7 @@ fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
                 y("150 yolla")?; let Some(mut s) = ver(&mut veri) else { continue };
                 let eskisi = o.sakli.load(SeqCst).then(|| kilit(&o.d).get(&yol).cloned()).flatten(); let mut alinan = o.kisa.swap(0, SeqCst); let sinir = alinan > 0;
                 if k == "STOR" { kilit(&o.d).insert(yol.clone(), Some(vec![])); }
-                let mut t = [0; 16384]; loop { let n = s.read(&mut t)?; if n == 0 { break } let m = if sinir { n.min(alinan) } else { n }; alinan = alinan.saturating_sub(n); if let Some(Some(v)) = kilit(&o.d).get_mut(&yol) { v.extend(&t[..m]) } if o.agir.load(SeqCst) { std::thread::sleep(Duration::from_millis(20)) } let k = o.kop.load(SeqCst); if k > 0 && o.kop.fetch_sub(n as i64, SeqCst) <= n as i64 { o.kop.store(0, SeqCst); if eskisi.is_some() { kilit(&o.d).insert(yol, eskisi.unwrap()); } return Ok(()) } }
+                let mut t = [0; 16384]; loop { let en = usize::try_from(o.kop.load(SeqCst)).ok().filter(|k| *k > 0).unwrap_or(16384).min(16384); let n = s.read(&mut t[..en])?; if n == 0 { break } let m = if sinir { n.min(alinan) } else { n }; alinan = alinan.saturating_sub(n); if let Some(Some(v)) = kilit(&o.d).get_mut(&yol) { v.extend(&t[..m]) } if o.agir.load(SeqCst) { std::thread::sleep(Duration::from_millis(20)) } let k = o.kop.load(SeqCst); if k > 0 && o.kop.fetch_sub(n as i64, SeqCst) <= n as i64 { o.kop.store(0, SeqCst); if eskisi.is_some() { kilit(&o.d).insert(yol, eskisi.unwrap()); } return Ok(()) } }
                 y("226 tamam")?
             }
             "SIZE" => match kilit(&o.d).get(&yol) { Some(Some(v)) => y(&format!("213 {}", v.len()))?, _ => y("550 yok")? }, "MDTM" => y(if kilit(&o.d).contains_key(&yol) { "213 20240309081507" } else { "550 yok" })?,
@@ -244,6 +244,18 @@ const BIR_MB: usize = 1 << 20;
     let e = Sunucu::ac(&[("ış.txt", Some(b"1"))]); e.o.eski.store(true, SeqCst); oturum_koy(&e.kok(), "ali", "gizli ş"); liste(&e.kok()).unwrap(); let adlar = ["😀.txt", "😂.txt"]; for a in adlar { yaz(&birlestir(&k, a), a) }
     let (r, _) = bekle(|b| kopyala(adlar.iter().map(|a| birlestir(&k, a)).collect(), e.kok(), true, b)); assert!(!r.tamam, "{r:?}"); assert!(adlar.iter().all(|a| var(&birlestir(&k, a)))); assert_eq!(kilit(&e.o.d).len(), 2);
     let _ = std::fs::remove_dir_all(pano::gecici_kok());
+}
+/// Taşıma her baytta kopabilir (hepsi denendi, burada uçlar): dosya bütün olarak ya kaynakta ya hedefte durur, "taşındı" denmişse hedefte.
+#[test] fn her_baytta_kopma() {
+    let _t = tek(); let k = alan("ftp-her-bayt"); let v: Vec<u8> = (0..24).collect(); let h = birlestir(&k, "h"); let (y, i) = (birlestir(&k, "a.bin"), birlestir(&h, "a.bin"));
+    let s = Sunucu::ac(&[]); oturum_koy(&s.kok(), "ali", "gizli ş"); giris(vec![]);
+    for n in [1, 23, 24] { for eski in [false, true] {
+        let koy = |v: Option<&[u8]>| { let mut d = kilit(&s.o.d); match v { Some(v) => { d.insert("/ev/a.bin".into(), Some(v.to_vec())); } None => { d.remove("/ev/a.bin"); } } };
+        koy(Some(&v)); let _ = std::fs::remove_file(uzun(&i)); std::fs::create_dir_all(uzun(&h)).unwrap(); if eski { yaz(&i, "eski") }
+        yanitla(vec![(CakismaYanit::UzerineYaz, true)]); s.o.kop.store(n, SeqCst); let (r, _) = bekle(|b| kopyala(vec![s.y("a.bin")], h.clone(), true, b)); assert!(if r.tamam { oku(&i) == v } else { s.al("a.bin").as_deref() == Some(&v[..]) }, "indirme {n} {eski}: {r:?}"); s.o.kop.store(0, SeqCst);
+        koy(eski.then_some(b"eski")); yaz(&y, &v);
+        yanitla(vec![(CakismaYanit::UzerineYaz, true)]); s.o.kop.store(n, SeqCst); let (r, _) = bekle(|b| kopyala(vec![y.clone()], s.kok(), true, b)); assert!(if r.tamam { s.al("a.bin").as_deref() == Some(&v[..]) } else { oku(&y) == v }, "yükleme {n} {eski}: {r:?}"); s.o.kop.store(0, SeqCst);
+    } }
 }
 /// UTF-8 sunucuda tek bir eski adlı dosya ya da 1254'lü karşılama yazısı, öbür Türkçe adları bozmaz.
 #[test] fn karisik_kodlama() {
