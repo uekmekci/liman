@@ -9,22 +9,29 @@ use windows::{
     Storage::Streams::DataWriter,
     Win32::{
         Foundation::*,
-        Graphics::{Direct2D::{Common::*, *}, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM, Imaging::*},
+        Graphics::Imaging::*,
         System::{Com::{StructuredStorage::*, *}, DataExchange::*, LibraryLoader::GetModuleHandleW, Ole::CF_DIB, SystemInformation::GetLocalTime, Threading::*},
         UI::{Shell::{Common::COMDLG_FILTERSPEC, *}, WindowsAndMessaging::*},
     },
     core::*,
 };
-use windows_numerics::Matrix3x2;
 
 /// Dışarı verilecek resim (önçarpılmış BGRA). Ekranlar arasındaki boşluk saydamdır.
 pub struct Kirpik { pub r: Resim, pub olcek: f32 }
 
-/// Seçimi dondurulmuş ekranlardan keser; `cizimli` ise çizimleri tam boyutta üstüne çizer.
-pub fn birlestir(o: &Oturum, cizimli: bool) -> Result<Kirpik> {
+/// Birleştirmenin girdisi: arayüzde alınır (çizimler burada kaydedilir), işin kendisi arka planda yapılır.
+pub struct Hazir { s: Px, ekranlar: Vec<Ekran>, cizim: Option<ciz::Kayit>, olcek: f32 }
+/// `cizimli` ise çizimler çıktıya tam boyutta eklenir.
+pub fn hazirla(o: &Oturum, cizimli: bool) -> Result<Hazir> {
     let s = o.secim.ok_or_else(Error::empty)?;
+    let cizim = (cizimli && !o.l.is_empty()).then(|| { let k = ciz::Kayit::yeni(1.0); isaret::ciz(&k, &o.l.iter().map(|i| &**i).collect::<Vec<_>>()); k });
+    Ok(Hazir { s, ekranlar: o.ekranlar.clone(), cizim, olcek: o.ekranlar[o.ekran_no((s.x + s.w / 2, s.y + s.h / 2))].olcek })
+}
+/// Seçimi dondurulmuş ekranlardan keser, çizimleri üstüne çizer. Çiziciyi bekler: arka planda çağrılır.
+pub fn birlestir(h: Hazir) -> Result<Kirpik> {
+    let s = h.s;
     let mut v = vec![0u8; s.w as usize * s.h as usize * 4];
-    for e in &o.ekranlar {
+    for e in &h.ekranlar {
         let k = s.kesisim(&e.yer);
         for y in k.y..k.alt() {
             let (a, b) = ((((y - e.yer.y) * e.yer.w + k.x - e.yer.x) * 4) as usize, ((y - s.y) as usize * s.w as usize + (k.x - s.x) as usize) * 4);
@@ -33,37 +40,8 @@ pub fn birlestir(o: &Oturum, cizimli: bool) -> Result<Kirpik> {
             for p in hedef.chunks_exact_mut(4) { p[3] = 255 }
         }
     }
-    if cizimli && !o.l.is_empty() {
-        let l: Vec<_> = o.l.iter().map(|i| &**i).collect();
-        // yazılımsal çizicinin doku sınırını aşan (çok ekranlı) seçim parça parça çizilir
-        const PARCA: i32 = 4096;
-        for y in (0..s.h).step_by(PARCA as usize) { for x in (0..s.w).step_by(PARCA as usize) { ustune_ciz(&mut v, s, px(x, y, PARCA.min(s.w - x), PARCA.min(s.h - y)), &l)? } }
-    }
-    let olcek = o.ekranlar[o.ekran_no((s.x + s.w / 2, s.y + s.h / 2))].olcek;
-    Ok(Kirpik { r: Resim::yeni(s.w as u32, s.h as u32, v), olcek })
-}
-fn ustune_ciz(v: &mut [u8], s: Px, p: Px, l: &[&isaret::Isaret]) -> Result<()> {
-    let ay = aygit()?;
-    let oz = |o| D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: o, ..Default::default() };
-    let boy = D2D_SIZE_U { width: p.w as u32, height: p.h as u32 };
-    let satir = s.w as usize * 4;
-    let bas = p.y as usize * satir + p.x as usize * 4;
-    unsafe {
-        let hedef = ay.g.CreateBitmap(boy, Some(v[bas..].as_ptr() as _), satir as u32, &oz(D2D1_BITMAP_OPTIONS_TARGET))?;
-        ay.g.SetTarget(&hedef);
-        ay.g.SetDpi(96.0, 96.0);
-        ay.g.BeginDraw();
-        ay.g.SetTransform(&Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: -(s.x + p.x) as f32, m32: -(s.y + p.y) as f32 });
-        let c = isaret::ciz(&ay, l);
-        let b = ay.g.EndDraw(None, None);
-        ay.g.SetTarget(None::<&ID2D1Image>);
-        c.and(b)?;
-        let oku = ay.g.CreateBitmap(boy, None, 0, &oz(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW))?;
-        oku.CopyFromBitmap(None, &hedef, None)?;
-        let m = oku.Map(D2D1_MAP_OPTIONS_READ)?;
-        for y in 0..p.h as usize { std::ptr::copy_nonoverlapping(m.bits.add(y * m.pitch as usize), v[bas + y * satir..].as_mut_ptr(), p.w as usize * 4) }
-        oku.Unmap()
-    }
+    if let Some(k) = h.cizim { v = resme_ciz(v, s.w as u32, s.h as u32, (s.x as f32, s.y as f32), k)? }
+    Ok(Kirpik { r: Resim::yeni(s.w as u32, s.h as u32, v), olcek: h.olcek })
 }
 
 /// PNG ya da JPEG; çözünürlük bilgisi ekran ölçeğiyle (96 × ölçek) yazılır.
@@ -274,7 +252,7 @@ mod sinama {
         o.secim = Some(px(-20, 30, 220, 140));
         let mut k = Isaret::yeni(Tip::Kapat, windows_numerics::Vector2 { x: 10.0, y: 40.0 }, Renk::h(0xFF0000), 1.0); k.n.push(windows_numerics::Vector2 { x: 60.0, y: 90.0 });
         o.ekle(k);
-        let b = birlestir(&o, true).unwrap();
+        let b = birlestir(hazirla(&o, true).unwrap()).unwrap();
         let p = |x: u32, y: u32| { let i = ((y * b.r.en + x) * 4) as usize; b.r.veri[i..i + 4].to_vec() };
         assert_eq!((b.r.en, b.r.boy, b.olcek), (220, 140, 1.5));
         assert_eq!(p(0, 0), [0, 0, 0, 0], "ekranların dışı saydam"); assert_eq!(p(0, 30), [128, 128, 128, 255]); assert_eq!(p(25, 5), [128, 128, 128, 255]);

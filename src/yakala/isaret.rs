@@ -1,10 +1,6 @@
 //! Resmin üstündeki çizimler: nesne olarak tutulur (sanal masaüstü pikselinde), ekrana ve çıktıya aynı kodla çizilir.
 use super::ekran::*;
-use crate::cekirdek::{aygit::*, *};
-use windows::{
-    Win32::Graphics::{Direct2D::{Common::*, *}, DirectWrite::*, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM},
-    core::Result,
-};
+use crate::cekirdek::*;
 use windows_numerics::Vector2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -117,65 +113,50 @@ fn mozaik(e: &[Ekran], r: Px, kare: i32) -> Option<Resim> {
 }
 
 /// Çizimleri sırayla çizer; bağlamın dönüşümü sanal pikseli hedefe taşır. Fosforlular en altta, aynı renktekiler tek katman (üst üste binince koyulaşmaz).
-pub fn ciz(ay: &Aygit, l: &[&Isaret]) -> Result<()> {
-    let (g, f) = (&ay.g, &ay.firca);
-    let renk = |r: Renk| unsafe { f.SetColor(&D2D1_COLOR_F { r: r.r, g: r.g, b: r.b, a: r.a }) };
+/// Çizimleri kaydeder: ekrandaki katmana da, çıktı resmine de aynı kayıt oynatılır.
+pub fn ciz(c: &ciz::Kayit, l: &[&Isaret]) {
     let mut gruplar: Vec<(Renk, f32, Vec<&Isaret>)> = Vec::new();
     for i in l.iter().filter(|i| i.tip == Tip::Fosfor) {
         match gruplar.iter_mut().find(|x| x.0 == i.renk && x.1 == i.kalin) { Some(x) => x.2.push(i), None => gruplar.push((i.renk, i.kalin, vec![i])) }
     }
-    if !gruplar.is_empty() {
-        let duz = unsafe { fabrika().d2.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)? };
-        for (r, k, uye) in gruplar {
-            let y = Yol::kur(|y| for i in &uye { if i.n.len() < 2 { let p = i.n[0]; y.git(p.x - k * 0.19, p.y); y.cizgi(p.x + k * 0.19, p.y) } else { serbest(y, &i.n) } });
-            renk(r.alfa(0.5));
-            unsafe { g.DrawGeometry(&y.0, f, k, &duz) }
-        }
+    // aynı renkteki fosforlu çizgiler tek yoldur: üst üste geldikleri yer koyulaşmaz
+    for (r, k, uye) in gruplar {
+        let y = Yol::kur(|y| for i in &uye { if i.n.len() < 2 { let p = i.n[0]; y.git(p.x - k * 0.19, p.y); y.cizgi(p.x + k * 0.19, p.y) } else { serbest(y, &i.n) } });
+        c.yol_ciz_duz(&y, r.alfa(0.5), k);
     }
     let mut sayi = 0;
     for i in l {
-        let (a, b, k) = (i.n[0], i.son(), i.kalin);
-        renk(i.renk);
-        let uc = &fabrika().yuvarlak;
-        unsafe {
-            match i.tip {
-                Tip::Fosfor => {}
-                Tip::Kalem if i.n.len() < 2 => g.FillEllipse(&D2D1_ELLIPSE { point: a, radiusX: k / 2.0, radiusY: k / 2.0 }, f),
-                Tip::Kalem => g.DrawGeometry(&Yol::kur(|y| serbest(y, &i.n)).0, f, k, uc),
-                Tip::Cizgi => g.DrawLine(a, b, f, k, uc),
-                Tip::Ok => { let w = kanatlar(a, b, k); g.DrawGeometry(&Yol::kur(|y| { y.git(a.x, a.y); y.cizgi(b.x, b.y); y.git(w[0].x, w[0].y); y.cizgi(b.x, b.y); y.cizgi(w[1].x, w[1].y) }).0, f, k, uc) }
-                Tip::Kutu => g.DrawRectangle(&d2(i.iki()), f, k, uc),
-                Tip::Daire => { let e = i.iki(); g.DrawEllipse(&D2D1_ELLIPSE { point: e.orta(), radiusX: e.w / 2.0, radiusY: e.h / 2.0 }, f, k, uc) }
-                Tip::Kapat => g.FillRectangle(&d2(i.iki()), f),
-                Tip::Mozaik => if let Some(m) = &i.mozaik {
-                    let e = i.iki();
-                    let e = kutu(e.x.floor(), e.y.floor(), e.w.ceil(), e.h.ceil());
-                    let oz = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
-                    let bit = g.CreateBitmap(D2D_SIZE_U { width: m.en, height: m.boy }, Some(m.veri.as_ptr() as _), m.en * 4, &oz)?;
-                    g.PushAxisAlignedClip(&d2(e), D2D1_ANTIALIAS_MODE_ALIASED);
-                    g.DrawBitmap(&bit, Some(&d2(kutu(e.x, e.y, m.en as f32 * k.round(), m.boy as f32 * k.round()))), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None);
-                    g.PopAxisAlignedClip();
-                },
-                Tip::Yazi => for (s, m) in i.yazi.split('\n').enumerate() { satir(g, f, m, k, Aile::Govde, 600, kutu(a.x, a.y + s as f32 * k * SATIR, 100_000.0, k * SATIR), DWRITE_TEXT_ALIGNMENT_LEADING)? },
-                Tip::Numara => {
-                    sayi += 1; // numara sıradan gelir: biri silinince sonrakiler kendiliğinden kayar
-                    if i.n.len() > 1 && uzak(a, b) > k {
-                        let y = (b.y - a.y).atan2(b.x - a.x);
-                        let t = |d: f32| n(a.x + k * 0.92 * (y + d).cos(), a.y + k * 0.92 * (y + d).sin());
-                        let (p, q) = (t(0.62), t(-0.62));
-                        g.FillGeometry(&Yol::kur(|y| { y.git(p.x, p.y); y.cizgi(b.x, b.y); y.cizgi(q.x, q.y); y.kapat() }).0, f, None::<&ID2D1Brush>);
-                    }
-                    g.FillEllipse(&D2D1_ELLIPSE { point: a, radiusX: k, radiusY: k }, f);
-                    renk(if i.renk.isiklilik() > 0.36 { Renk::h(0x14110E) } else { Renk::BEYAZ });
-                    let m = sayi.to_string();
-                    satir(g, f, &m, k * [1.2, 1.02, 0.8][m.len().min(3) - 1], Aile::Baslik, 600, kutu(a.x - k, a.y - k, 2.0 * k, 2.0 * k), DWRITE_TEXT_ALIGNMENT_CENTER)?;
+        let (a, b, k, r) = (i.n[0], i.son(), i.kalin, i.renk);
+        match i.tip {
+            Tip::Fosfor => {}
+            Tip::Kalem if i.n.len() < 2 => c.daire(a, k / 2.0, r),
+            Tip::Kalem => c.yol_ciz(&Yol::kur(|y| serbest(y, &i.n)), r, k),
+            Tip::Cizgi => c.cizgi(a, b, r, k),
+            Tip::Ok => { let w = kanatlar(a, b, k); c.yol_ciz(&Yol::kur(|y| { y.git(a.x, a.y); y.cizgi(b.x, b.y); y.git(w[0].x, w[0].y); y.cizgi(b.x, b.y); y.cizgi(w[1].x, w[1].y) }), r, k) }
+            Tip::Kutu => { let e = i.iki(); c.yol_ciz(&Yol::kur(|y| { y.git(e.x, e.y); y.cizgi(e.sag_x(), e.y); y.cizgi(e.sag_x(), e.alt_y()); y.cizgi(e.x, e.alt_y()); y.kapat() }), r, k) }
+            Tip::Daire => c.elips(i.iki(), r, k),
+            Tip::Kapat => c.dolgu(i.iki(), 0.0, r),
+            Tip::Mozaik => if let Some(m) = &i.mozaik {
+                let e = i.iki();
+                let e = kutu(e.x.floor(), e.y.floor(), e.w.ceil(), e.h.ceil());
+                c.kirp(e, || c.resim_yakin(kutu(e.x, e.y, m.en as f32 * k.round(), m.boy as f32 * k.round()), m));
+            },
+            Tip::Yazi => for (s, m) in i.yazi.split('\n').enumerate() { c.yazi_tasan(kutu(a.x, a.y + s as f32 * k * SATIR, 100_000.0, k * SATIR), m, yz(k).kalin(600).renk(r)); },
+            Tip::Numara => {
+                sayi += 1; // numara sıradan gelir: biri silinince sonrakiler kendiliğinden kayar
+                if i.n.len() > 1 && uzak(a, b) > k {
+                    let y = (b.y - a.y).atan2(b.x - a.x);
+                    let t = |d: f32| n(a.x + k * 0.92 * (y + d).cos(), a.y + k * 0.92 * (y + d).sin());
+                    let (p, q) = (t(0.62), t(-0.62));
+                    c.yol_doldur(&Yol::kur(|y| { y.git(p.x, p.y); y.cizgi(b.x, b.y); y.cizgi(q.x, q.y); y.kapat() }), r);
                 }
+                c.daire(a, k, r);
+                let m = sayi.to_string();
+                c.yazi_tasan(kutu(a.x - k, a.y - k, 2.0 * k, 2.0 * k), &m, yz(k * [1.2, 1.02, 0.8][m.len().min(3) - 1]).baslik().kalin(600).orta().renk(if r.isiklilik() > 0.36 { Renk::h(0x14110E) } else { Renk::BEYAZ }));
             }
         }
     }
-    Ok(())
 }
-fn d2(k: Kutu) -> D2D_RECT_F { D2D_RECT_F { left: k.x, top: k.y, right: k.sag_x(), bottom: k.alt_y() } }
 /// Elle çizilen çizgi: ardışık noktaların ortalarından geçen eğri, titremeyi alır.
 fn serbest(y: &mut ciz::YolKurucu, l: &[Vector2]) {
     y.git(l[0].x, l[0].y);
@@ -183,18 +164,6 @@ fn serbest(y: &mut ciz::YolKurucu, l: &[Vector2]) {
     let s = l[l.len() - 1];
     y.cizgi(s.x, s.y);
 }
-unsafe fn satir(g: &ID2D1DeviceContext1, f: &ID2D1SolidColorBrush, m: &str, boyut: f32, aile: Aile, kalin: u16, k: Kutu, yatay: DWRITE_TEXT_ALIGNMENT) -> Result<()> {
-    unsafe {
-        let fb = fabrika();
-        let l = fb.dw.CreateTextLayout(&m.encode_utf16().collect::<Vec<_>>(), &fb.bicim(aile, boyut, kalin, false)?, k.w, k.h)?;
-        l.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-        l.SetTextAlignment(yatay)?;
-        l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-        g.DrawTextLayout(n(k.x, k.y), &l, f, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod sinama {
     use super::*;

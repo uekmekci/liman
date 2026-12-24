@@ -1,12 +1,14 @@
 //! Arayüz çekirdeği: küçük, anlık kipli bir araç takımı. Dışarıya yalnız buradaki adlar görünür.
-pub mod aygit; pub mod ayar; pub mod baslik; pub mod bilesen; pub mod ciz; pub mod dongu; mod erisim; pub mod girdi; mod golge; mod ipucu; pub mod kaydir; pub mod menu; pub mod metin; pub mod pano; pub mod pencere; pub mod resim; pub mod sahne; pub mod simge; mod svg; pub mod tema; pub mod tur;
+pub mod aygit; pub mod ayar; pub mod baslik; pub mod bilesen; pub mod ciz; mod cizici; pub mod dongu; mod erisim; pub mod girdi; mod golge; mod ipucu; pub mod kaydir; pub mod menu; pub mod metin; pub mod pano; pub mod pencere; pub mod resim; pub mod sahne; pub mod simge; mod svg; pub mod tema; pub mod tur; pub mod yigin;
 
-pub use ciz::{Ciz, Resim, Yol, Yz, olc, olc_sarili, yz};
+pub use ciz::{Ciz, Resim, Yol, Yz, olc, olc_sarili, resme_ciz, yz};
 pub use dongu::{SistemOlay, Sta, birazdan, is, is_sonra, is_yolda, kilit, kipli, sistem_dinle, sonra, sonra_iptal, ui, zaman};
 pub use menu::Menu;
 pub use simge::Simge;
 pub use girdi::{Dugme, Etki, Girdi, Imlec, Rol};
-pub use pencere::{Ayar, Gorunum, Olay, Pencere, Posta, Tur, bul_tur, hepsini_yenile, pencereler};
+pub use pencere::{Ayar, Gorunum, Olay, Pencere, Posta, Tur, bul_tur, hepsini_yenile};
+#[cfg(test)]
+pub use pencere::pencereler;
 pub use tema::{Tema, t};
 pub use tur::{Hiza, Kutu, Renk, kimlik, kutu, n};
 

@@ -26,6 +26,7 @@ impl Daire {
         let d = Arc::new(Daire { isler: Default::default(), zil: unsafe { CreateEventW(None, false, false, None) }.map_or(0, |h| h.0 as isize), yuk: AtomicUsize::new(0) });
         let i = d.clone();
         let _ = std::thread::Builder::new().name("daire".into()).spawn(move || unsafe {
+            dongu::arka_oncelik();
             let _ = windows::Win32::System::Ole::OleInitialize(None);
             loop {
                 while let Some(f) = { let f = kilit(&i.isler).pop_front(); f } { let _ = catch_unwind(AssertUnwindSafe(f)); i.yuk.fetch_sub(1, AcqRel); }
@@ -55,6 +56,7 @@ impl Yazici {
 }
 
 pub fn calistir() -> ! {
+    dongu::arka_oncelik();
     let (oku, yaz) = unsafe {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX); // "sürücüde disk yok" ve çökme pencereleri açılmasın
         let al = |t| GetStdHandle(t).ok().filter(|h| !h.is_invalid());
@@ -225,7 +227,7 @@ fn sinama_tuzagi(yol: &str) {
 mod sinama {
     use super::*;
     #[test] fn klasor_izleme() {
-        let k = std::path::Path::new(&env!("CARGO_MANIFEST_DIR").replace('/', "\\")).join(r"target\sinama\izle");
+        let k = std::path::Path::new(&env!("CARGO_MANIFEST_DIR").replace('/', "\\")).join(r"target\sinama\konak-izle"); // dosya::izle sınaması "izle" adını kullanır: ayrı süreçte aynı anda koşar
         let _ = std::fs::remove_dir_all(&k); std::fs::create_dir_all(&k).unwrap();
         let (g, a) = std::sync::mpsc::channel();
         let k2 = k.clone();

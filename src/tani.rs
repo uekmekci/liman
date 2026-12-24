@@ -25,6 +25,10 @@ fn kayit(anahtar: windows::core::PCWSTR, ad: windows::core::PCWSTR) -> String {
     String::from_utf16_lossy(&b[..(n as usize / 2).saturating_sub(1).min(128)]).trim().to_string()
 }
 fn ms(d: Duration) -> f64 { d.as_secs_f64() * 1e3 }
+/// Gerçek tıklama gibi: bırakma, basma işlendikten sonra gelir (art arda atılan iki ileti, basmayı iptal eden hatayı gizlemişti).
+fn tikla(p: &Pencere) {
+    for (m, w) in [(WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] { unsafe { let _ = PostMessageW(Some(p.hwnd()), m, WPARAM(w), LPARAM(20 | 20 << 16)); } if w == 1 { let b = Instant::now(); unsafe { let mut m = MSG::default(); while b.elapsed() < Duration::from_millis(25) { if PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } else { std::thread::sleep(Duration::from_millis(1)) } } } } }
+}
 
 /// Ölçümler: (ad, değer, tamam mı).
 fn olc() -> Vec<(String, String, bool)> {
@@ -35,6 +39,7 @@ fn olc() -> Vec<(String, String, bool)> {
     a.yer = Some((-30_000, -30_000));
     let Ok(p) = Pencere::ac(a, Olcu::default()) else { yaz("Pencere", "açılamadı".into(), false); return r };
     p.goster();
+    p.bekle(5000); // pencere ilk karesi ekrana verilince görünür
     let kare = |p: &Pencere| p.ile::<Olcu, _>(|v, _| v.kare).unwrap_or(0);
     let d = ms(ilk.elapsed());
     yaz("İlk kare", format!("{d:.0} ms"), kare(&p) > 0 && d < 1000.0);
@@ -47,11 +52,11 @@ fn olc() -> Vec<(String, String, bool)> {
     yaz("Gizli pencerede ileti", format!("{n}"), g.is_ok() && n < 500);
     if let Ok(g) = g { g.kapat() }
 
-    // çizim süresi
-    let (k, b) = (120, Instant::now());
-    for i in 0..k { p.ile::<Olcu, _>(|v, _| v.satir = i); p.ciz_kare(); }
-    let d = ms(b.elapsed()) / k as f64;
-    yaz("Bir karenin çizimi", format!("{d:.2} ms"), d < 12.0);
+    // çizim süresi: arayüzde geçen (görünümün çalışması, komutların kaydı) ve çizicide geçenle birlikte toplam
+    let (k, b, mut u) = (120, Instant::now(), Duration::ZERO);
+    for i in 0..k { p.ile::<Olcu, _>(|v, _| v.satir = i); let b = Instant::now(); p.ciz_kare(); u += b.elapsed(); p.bekle(5000); }
+    let (d, u) = (ms(b.elapsed()) / k as f64, ms(u) / k as f64);
+    yaz("Bir karenin çizimi", format!("{d:.2} ms (arayüzde {u:.2} ms)"), d < 12.0 && u < 4.0);
     dongu::pompala(60);
 
     // fare fırtınası: 1000 hareket, ekran yenilemesinden sık çizilmemeli
@@ -72,7 +77,7 @@ fn olc() -> Vec<(String, String, bool)> {
     yaz("Birlikte oynayan üç pencere", format!("{:.0} kare/sn, {bek} bekletme", az as f64 / 0.7), az * 10 >= cok * 8 && bek * 20 <= cok * 3);
     // canlandırma sürerken tıklama: kare iletileri girdinin önüne geçmemeli
     let b = Instant::now();
-    for (m, w) in [(WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] { unsafe { let _ = PostMessageW(l.first().map(|p| p.hwnd()), m, WPARAM(w), LPARAM(20 | 20 << 16)); } }
+    if let Some(p) = l.first() { tikla(p) }
     dongu::bekle(2000, || l.first().and_then(|p| p.ile::<Olcu, _>(|v, _| v.tik.is_some())).unwrap_or(false));
     let d = l.first().and_then(|p| p.ile::<Olcu, _>(|v, _| v.tik)).flatten().map(|t| ms(t - b));
     yaz("Canlandırma sırasında tıklama", d.map_or("yanıt yok".into(), |d| format!("{d:.0} ms")), d.is_some_and(|d| d < 150.0));
@@ -83,7 +88,7 @@ fn olc() -> Vec<(String, String, bool)> {
     for _ in 0..3000 { ui(|| std::thread::sleep(Duration::from_micros(300))) }
     dongu::pompala(0);
     let b = Instant::now();
-    for (m, w) in [(WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] { unsafe { let _ = PostMessageW(Some(p.hwnd()), m, WPARAM(w), LPARAM(20 | 20 << 16)); } }
+    tikla(&p);
     dongu::bekle(4000, || p.ile::<Olcu, _>(|v, _| v.tik.is_some()).unwrap_or(false));
     let d = p.ile::<Olcu, _>(|v, _| v.tik).flatten().map(|t| ms(t - b));
     yaz("Yük altında tıklama", d.map_or("yanıt yok".into(), |d| format!("{d:.0} ms")), d.is_some_and(|d| d < 100.0));
@@ -93,8 +98,10 @@ fn olc() -> Vec<(String, String, bool)> {
     let nesil = aygit::nesil();
     p.ile::<Olcu, _>(|v, _| v.cok = true);
     p.ciz_kare();
+    p.bekle(5000);
     let k0 = kare(&p);
     p.ciz_kare();
+    p.bekle(5000);
     yaz("Çöken çizimden sonra", if kare(&p) > k0 { "sürüyor" } else { "durdu" }.into(), kare(&p) > k0 && aygit::nesil() == nesil);
 
     // çizim aygıtı kaybı: kendini yeniden kurmalı

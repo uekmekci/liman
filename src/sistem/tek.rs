@@ -3,7 +3,7 @@
 //! İleti: 4 bayt uzunluk + her biri sıfır baytıyla biten UTF-8 parçalar. Yanıt: 1 bayt; 1 ancak karşı tarafın ARAYÜZÜ işi aldıysa.
 //! Böylece takılmış bir süreç komutu yutmaz: çağıran "yok" sayıp kendi yolunu seçer.
 use super::ortak::*;
-use crate::cekirdek::{kilit, ui};
+use crate::cekirdek::{ayar, kilit, ui};
 use std::{sync::{Arc, Mutex, atomic::{AtomicU8, Ordering::SeqCst}, mpsc}, time::{Duration, Instant}};
 use windows::{
     Win32::{
@@ -20,8 +20,8 @@ const ARAYUZ: Duration = Duration::from_millis(250);
 const EN_UZUN: usize = 256 * 1024;
 
 /// 2.x sürümü de "kabuk" için bu adı kullanır: ikisi birden görev çubuğuyla uğraşmasın.
-fn kilit_adi(kanal: &str) -> HSTRING { HSTRING::from(if kanal == "kabuk" { "WinBarDesktop.TekOrnek".into() } else { format!("WinBarDesktop.TekOrnek.{kanal}") }) }
-fn boru_adi(kanal: &str) -> HSTRING { let mut o = 0; unsafe { let _ = ProcessIdToSessionId(std::process::id(), &mut o); } HSTRING::from(format!(r"\\.\pipe\WinBarDesktop.{kanal}.{o}.{}", sid())) }
+fn kilit_adi(kanal: &str) -> HSTRING { let d = ayar::deneme(); HSTRING::from(if kanal == "kabuk" { format!("WinBarDesktop.TekOrnek{d}") } else { format!("WinBarDesktop.TekOrnek.{kanal}{d}") }) }
+fn boru_adi(kanal: &str) -> HSTRING { let mut o = 0; unsafe { let _ = ProcessIdToSessionId(std::process::id(), &mut o); } HSTRING::from(format!(r"\\.\pipe\WinBarDesktop.{kanal}.{o}.{}{}", sid(), ayar::deneme())) }
 
 /// `kanal`: "kabuk", "dosya", "hesap"… Bu kanalın ilk süreci mi?
 pub fn ilk_mi(kanal: &str) -> bool {

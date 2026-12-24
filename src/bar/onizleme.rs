@@ -18,6 +18,7 @@ impl OnizlemeIcerik {
     fn en(&self) -> f32 { ((self.en_uzun - 24.0) / self.l.len().max(1) as f32 - 8.0).clamp(96.0, 236.0) }
 }
 impl Icerik for OnizlemeIcerik {
+    const AD: &'static str = "Açık pencereler";
     fn boyut(&self) -> (f32, f32) {
         let en = self.en();
         let sekme = self.sekme.values().map(|s| (s.len() as f32 * SEKME).min(6.5 * SEKME) + 8.0).fold(0.0, f32::max);

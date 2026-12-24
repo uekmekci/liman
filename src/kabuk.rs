@@ -345,7 +345,7 @@ fn soyle(m: &str) { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBox
 /// Pencere bu sürecin mi?
 fn bizim(h: isize) -> bool { let mut p = 0; unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(HWND(h as _), Some(&mut p)); } p == std::process::id() }
 /// 2.x sürümleri her güncellemede %TEMP%\.net altına ~145 MB açardı ve silmezdi; o klasörler yalnız bizimdir.
-fn eski_artik() { if let Some(t) = std::env::var_os("TEMP") { for a in ["WinBarDesktop", "Kabuk", "Liman"] { let k = std::path::Path::new(&t).join(".net").join(a); if k.is_dir() { let _ = std::fs::remove_dir_all(k); } } } }
+fn eski_artik() { if let Some(t) = std::env::var_os("TEMP").filter(|_| ayar::deneme().is_empty()) { for a in ["WinBarDesktop", "Kabuk", "Liman"] { let k = std::path::Path::new(&t).join(".net").join(a); if k.is_dir() { let _ = std::fs::remove_dir_all(k); } } } }
 fn medya_ver(m: Option<medya::MedyaDurum>) { ile(|k| k.bar(|v| v.medya = m)); }
 
 const ONAY: &str = "cubuk-onayi.txt";
@@ -372,6 +372,10 @@ fn yeni_mi(a: &str, b: &str) -> bool { let c = |s: &str| s.split('.').map(|x| x.
 /// Kabuk sürecinin tamamı.
 pub fn calistir(acilista: &[String]) -> ! {
     if yetkiyi_birak() { dongu::bitir(0) }
+    // Başka programlar işlemciyi doldurmuşken de kabuk akıcı kalsın (yazılımsal çizim işlemcide geçer): arayüz ve çizici normalin bir basamak
+    // üstünde, arka plan işçileri onların bir basamak altında (dongu::arka_oncelik; ilk iş parçacığından önce ayarlanır).
+    // Bardan açılan programlar bunu devralmaz.
+    unsafe { use windows::Win32::System::Threading::*; let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); }
     if !tek::ilk_mi("kabuk") {
         let bosaldi = |sn: u64| { let b = Instant::now(); loop { if tek::ilk_mi("kabuk") { return true } if b.elapsed().as_secs() >= sn { return false } std::thread::sleep(Duration::from_millis(150)) } };
         // çalışan daha eskiyse yerini bize bırakır (güncelleme); değilse başlatıcısını açar

@@ -128,14 +128,14 @@ pub(super) fn sistem_yay(o: SistemOlay) {
 /// Genel kısayol (her programda çalışır). Başka program almışsa kilit açılınca / uykudan dönünce yeniden denenir. Dönen: bizde mi.
 pub fn kisayol(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS, f: impl FnMut() + 'static) -> bool {
     let no = KISAYOL.with(|k| k.borrow().len() as i32) + 1;
-    let bizde = !super::sinamada() && unsafe { RegisterHotKey(Some(ana()), no, ek | MOD_NOREPEAT, tus.0 as u32) }.is_ok();
+    let bizde = !super::sinamada() && ayar::deneme().is_empty() && unsafe { RegisterHotKey(Some(ana()), no, ek | MOD_NOREPEAT, tus.0 as u32) }.is_ok();
     KISAYOL.with(|k| k.borrow_mut().insert(no, Kisayol { f: Rc::new(RefCell::new(f)), tus, ek, bizde }));
     bizde
 }
 /// Tuş bileşimi şu an bizde mi (ayarlar penceresi). None: bu süreç o tuşu hiç istemedi.
 pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> Option<bool> { KISAYOL.with(|k| k.borrow().values().find(|x| x.tus == tus && x.ek == ek).map(|x| x.bizde)) }
 /// Kayıtları yeniler: aynı tuşu ikinci kez kaydetmek de "dolu" der, o yüzden önce bırakılır.
-pub fn kisayol_tazele() { if !super::sinamada() { KISAYOL.with(|k| for (no, x) in k.borrow_mut().iter_mut() { unsafe { if x.bizde { let _ = UnregisterHotKey(Some(ana()), *no); } x.bizde = RegisterHotKey(Some(ana()), *no, x.ek | MOD_NOREPEAT, x.tus.0 as u32).is_ok(); } }) } }
+pub fn kisayol_tazele() { if !super::sinamada() && ayar::deneme().is_empty() { KISAYOL.with(|k| for (no, x) in k.borrow_mut().iter_mut() { unsafe { if x.bizde { let _ = UnregisterHotKey(Some(ana()), *no); } x.bizde = RegisterHotKey(Some(ana()), *no, x.ek | MOD_NOREPEAT, x.tus.0 as u32).is_ok(); } }) } }
 
 // ---------- arka plan havuzu
 struct Havuz { isler: VecDeque<Is>, bosta: usize, toplam: usize }
@@ -155,7 +155,11 @@ pub fn is(f: impl FnOnce() + Send + 'static) {
     }
     HAVUZ_ZIL.notify_one();
 }
+/// Arka plan iş parçacığı başında çağırır. Kabuk süreci ve simge yardımcısı normalin üstünde çalışır (kabuk::calistir):
+/// arka plan işleri öteki programların önünde ama arayüzün ve çizicinin bir basamak altında kalsın.
+pub fn arka_oncelik() { unsafe { if GetPriorityClass(GetCurrentProcess()) == ABOVE_NORMAL_PRIORITY_CLASS.0 { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); } } }
 fn isci() {
+    arka_oncelik();
     unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE); }
     let mut h = kilit(&HAVUZ);
     loop {
@@ -209,6 +213,7 @@ impl Sta {
         let s = Sta(Arc::new(StaIc { isler: Default::default(), zil }));
         let i = Arc::downgrade(&s.0);
         let _ = std::thread::Builder::new().name(ad.into()).spawn(move || unsafe {
+            arka_oncelik();
             let _ = windows::Win32::System::Ole::OleInitialize(None);
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
             loop {
@@ -258,6 +263,7 @@ fn kare_dongusu() {
 // ---------- takılma gözcüsü
 /// Arayüz iş parçacığında uzun sürebilecek işin adı (takılma kaydına yazılır).
 pub fn etiket(s: &str) { let mut e = kilit(&ETIKET); e.clear(); e.push_str(s); }
+static UI_IZ: super::yigin::Iz = super::yigin::Iz::yeni();
 static GOZCU_UYKU: Mutex<bool> = Mutex::new(false);
 static GOZCU_UYUYOR: AtomicBool = AtomicBool::new(false);
 static GOZCU_ZIL: Condvar = Condvar::new();
@@ -277,7 +283,9 @@ fn gozcu() {
         if b == 0 || MESGUL_BAS.load(SeqCst) != b || ms().saturating_sub(b) > 5_000 { continue } // 5 sn'lik sıçrama: bilgisayar uyumuş
         let e = kilit(&ETIKET).clone();
         ayar::kaydet_satir("takilma.txt", &format!("başladı: {e}"));
-        while MESGUL_BAS.load(SeqCst) == b { std::thread::sleep(Duration::from_millis(25)) }
+        // nerede beklediği: hemen, sürüyorsa 2 saniye sonra bir kez daha (uzun donmada ikisi aynı yeri gösterir)
+        let mut n = 0;
+        while MESGUL_BAS.load(SeqCst) == b { if n == 0 || n == 70 { let y = UI_IZ.yigin(); if !y.is_empty() { ayar::kaydet_satir("takilma.txt", &format!("  yığın: {y}")) } } n += 1; std::thread::sleep(Duration::from_millis(25)) }
         ayar::kaydet_satir("takilma.txt", &format!("bitti: {} ms: {e}", ms() - b));
     }
 }
@@ -378,6 +386,7 @@ pub(super) fn korumali<T>(ne: &str, f: impl FnOnce() -> T) -> Option<T> {
 /// Arayüz iş parçacığını hazırlar. `main`in en başında bir kez.
 pub fn baslat() {
     BASLANGIC.get_or_init(Instant::now);
+    UI_IZ.kaydol();
     std::panic::set_hook(Box::new(|b| {
         let yer = b.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         let ne = b.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| b.payload().downcast_ref::<String>().cloned()).unwrap_or_default();

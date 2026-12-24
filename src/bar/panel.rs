@@ -29,6 +29,8 @@ thread_local! {
 pub fn acik() -> Option<(f32, f32, f32)> { ACIK.get().map(|a| (a.1, a.2, a.3)) }
 
 pub trait Icerik: 'static {
+    /// Pencerenin adı (ekran okuyucu söyler).
+    const AD: &'static str = "Win Bar Desktop";
     /// Panelin istediği gövde boyutu (DIP).
     fn boyut(&self) -> (f32, f32);
     /// İçeriği `k`ye çizer (gövdenin tamamı; iç boşluk içeriğin işi). Küçük ekranda `k` istenenden küçük olabilir: taşan kısım kaydırılmalı.
@@ -195,7 +197,7 @@ impl<I: Icerik> Gorunum for Panel<I> {
 /// Gizli panel penceresi kurar.
 pub fn pencere<I: Icerik>(i: I) -> Pencere {
     let tur = if i.etkinlesir() { Tur::Panel } else { Tur::Katman };
-    Pencere::ac(Ayar::yeni(tur, "Win Bar Desktop", 100.0, 100.0), Panel::yeni(i)).expect("panel penceresi")
+    Pencere::ac(Ayar::yeni(tur, I::AD, 100.0, 100.0), Panel::yeni(i)).expect("panel penceresi")
 }
 
 #[cfg(test)]

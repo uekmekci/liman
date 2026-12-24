@@ -1,5 +1,5 @@
 //! Yumuşak gölge: yuvarlak köşeli kutunun Gauss bulanığı bir kez hesaplanır, dokuz parçaya bölünüp gerilir.
-use super::{ciz::{Ciz, Resim}, tur::*};
+use super::{ciz::{Kayit, Resim}, tur::*};
 use std::{cell::RefCell, collections::HashMap};
 
 thread_local! { static DOKU: RefCell<HashMap<(u32, u32, [u8; 4]), Resim>> = Default::default(); }
@@ -29,7 +29,7 @@ fn uret(r: u32, y: u32, c: [u8; 4]) -> Resim {
     Resim::yeni(en, en, v)
 }
 
-pub(super) fn ciz(c: &Ciz, k: Kutu, r: f32, yayilma: f32, renk: Renk) {
+pub(super) fn ciz(c: &Kayit, k: Kutu, r: f32, yayilma: f32, renk: Renk) {
     if renk.a <= 0.0 || k.bos() { return }
     let b = |x: f32| (x.clamp(0.0, 1.0) * 255.0) as u8;
     let (ri, yi) = (r.round().max(1.0) as u32, yayilma.round().clamp(2.0, 64.0) as u32);

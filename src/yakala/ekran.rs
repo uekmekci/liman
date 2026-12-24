@@ -1,4 +1,5 @@
 //! Ekranların dondurulmuş resmi ve imlecin altındaki pencereyi bulmak için pencere yerleri. Hepsi sanal masaüstü pikselinde.
+use std::sync::Arc;
 use windows::{
     Win32::{
         Foundation::*,
@@ -32,12 +33,16 @@ pub struct Goruntu { pub en: i32, pub boy: i32, bit: *const u8, sahip: Sahip }
 unsafe impl Send for Goruntu {}
 unsafe impl Sync for Goruntu {}
 impl Goruntu {
-    pub fn bellekten(en: i32, boy: i32, v: Vec<u8>) -> Goruntu { assert_eq!(v.len(), (en * boy * 4) as usize); Goruntu { en, boy, bit: v.as_ptr(), sahip: Sahip::Bellek(v) } }
+    pub fn bellekten(en: i32, boy: i32, v: Vec<u8>) -> Arc<Goruntu> { assert_eq!(v.len(), (en * boy * 4) as usize); Arc::new(Goruntu { en, boy, bit: v.as_ptr(), sahip: Sahip::Bellek(v) }) }
     pub fn veri(&self) -> &[u8] { unsafe { std::slice::from_raw_parts(self.bit, (self.en * self.boy * 4) as usize) } }
 }
 impl Drop for Goruntu { fn drop(&mut self) { if let Sahip::Dib(h) = self.sahip { unsafe { let _ = DeleteObject(HBITMAP(h as _).into()); } } } }
 
-pub struct Ekran { pub yer: Px, pub olcek: f32, pub resim: Goruntu }
+impl crate::cekirdek::ciz::Ham for Goruntu { fn boyut(&self) -> (u32, u32) { (self.en as u32, self.boy as u32) } fn veri(&self) -> &[u8] { Goruntu::veri(self) } }
+
+/// Resim paylaşılır: çizici ve çıktıyı birleştiren iş parçacığı kopyalamadan okur.
+#[derive(Clone)]
+pub struct Ekran { pub yer: Px, pub olcek: f32, pub resim: Arc<Goruntu> }
 impl Ekran {
     /// Sanal masaüstü noktasındaki renk (B, G, R).
     pub fn renk(&self, x: i32, y: i32) -> Option<[u8; 3]> { self.yer.icinde(x, y).then(|| { let i = (((y - self.yer.y) * self.resim.en + x - self.yer.x) * 4) as usize; let v = self.resim.veri(); [v[i], v[i + 1], v[i + 2]] }) }
@@ -89,7 +94,7 @@ fn kopyala(yer: Px, aygit: &[u16; 32]) -> Option<Goruntu> {
 pub fn dondur_esz() -> (Vec<Ekran>, Vec<Px>) {
     std::thread::scope(|s| {
         let p = s.spawn(pencereler_esz);
-        let e = ekranlar().into_iter().filter_map(|(yer, olcek, ad)| Some(Ekran { yer, olcek, resim: kopyala(yer, &ad)? })).collect();
+        let e = ekranlar().into_iter().filter_map(|(yer, olcek, ad)| Some(Ekran { yer, olcek, resim: Arc::new(kopyala(yer, &ad)?) })).collect();
         (e, p.join().unwrap_or_default())
     })
 }

@@ -40,7 +40,7 @@ pub fn calistir() -> ! {
     al(false); // her şeyden önce: açık menüler ve ipuçları kaçmasın
     dongu::baslat();
     ayarlar::yukle();
-    let _ = aygit::aygit(); // ekranlar kopyalanırken çizici de hazırlansın
+    aygit::isit(); // ekranlar kopyalanırken çizici de hazırlansın
     tek::dinle(KANAL, |_| ui(istek));
     dongu::calistir();
     dongu::bitir(0)
@@ -121,19 +121,20 @@ fn cikis(c: Cikis) {
     let Some(secim) = secim else { return };
     gizle(); // önce ekran geri gelsin, birleştirme ve kodlama sonra
     // metin, üstüne çizilenler harfleri örtmesin diye temiz resimden okunur
-    let birlestir = || cikti::birlestir(&o.borrow(), c != Cikis::Oku);
-    let r = birlestir().or_else(|_| { aygit::aygit_birak(); birlestir() });
-    let Ok(k) = r else { goster(); return hata("Görüntü hazırlanamadı", "Çizimler resme eklenemedi. Yeniden dene.", vec![]) };
-    let k = Arc::new(k);
-    if c != Cikis::Farkli { kapat() }
-    match c {
-        Cikis::Kopyala => kopyala(k),
-        Cikis::Kaydet => kaydet(k),
-        Cikis::Igne => igne::ac(k, secim),
-        Cikis::Oku => oku(k),
-        Cikis::Farkli => farkli(k),
-        _ => {}
-    }
+    let h = cikti::hazirla(&o.borrow(), c != Cikis::Oku);
+    arkada(move || h.and_then(cikti::birlestir), move |r| {
+        let Ok(k) = r else { goster(); return hata("Görüntü hazırlanamadı", "Çizimler resme eklenemedi. Yeniden dene.", vec![]) };
+        let k = Arc::new(k);
+        if c != Cikis::Farkli { kapat() }
+        match c {
+            Cikis::Kopyala => kopyala(k),
+            Cikis::Kaydet => kaydet(k),
+            Cikis::Igne => igne::ac(k, secim),
+            Cikis::Oku => oku(k),
+            Cikis::Farkli => farkli(k),
+            _ => {}
+        }
+    });
 }
 
 // ---------- işler (arka planda; sonucu bildirimle)

@@ -93,7 +93,10 @@ impl Surec {
         #[cfg(not(test))] let arg = ["--konak"];
         let mut k = Command::new(std::env::current_exe()?);
         k.args(arg).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-        k.creation_flags(CREATE_NO_WINDOW.0 | if menu { 0 } else { BELOW_NORMAL_PRIORITY_CLASS.0 });
+        // Simge yardımcısı arayüzün önceliğini alır (kabukta normalin üstü): bilgisayar doluyken düşük öncelikli süreç hiç sıra bulamıyor,
+        // uygulama listesi ve simgeler dakikalarca gelmiyordu. İş parçacıkları arayüzün bir altındadır (dongu::arka_oncelik).
+        // Menü yardımcısı normal kalır: içinde çalışan komutlar (sıkıştırma) uzun sürebilir.
+        k.creation_flags(CREATE_NO_WINDOW.0 | if menu { 0 } else { unsafe { GetPriorityClass(GetCurrentProcess()) } });
         if let Some(w) = std::env::var_os("SystemRoot") { k.current_dir(w); } // bulunduğumuz klasör silinebilsin, sürücü çıkarılabilsin
         let mut cocuk = k.spawn()?;
         let is = unsafe { let i = CreateJobObjectW(None, None)?; is_siniri(i, true, if menu { 0 } else { 1 << 30 }); let _ = AssignProcessToJobObject(i, HANDLE(cocuk.as_raw_handle())); i };

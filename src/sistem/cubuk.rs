@@ -195,7 +195,7 @@ fn ileti(ne: u32, h: isize, l: isize) -> usize { let mut v = APPBARDATA { cbSize
 impl Dunya for Win {
     fn kabuk(&self) -> u32 {
         let p = pencere_pid(unsafe { GetShellWindow() });
-        if self.explorer.get().0 != p { self.explorer.set((p, dosya_adi(&exe(p)).eq_ignore_ascii_case("explorer.exe"))) }
+        if self.explorer.get().0 != p { self.explorer.set((p, dosya_adi(&exe(p)).eq_ignore_ascii_case("explorer.exe") || !ayar::deneme().is_empty())) } // deneme masaüstünde kabuk sahtedir
         if self.explorer.get().1 { p } else { 0 }
     }
     fn kabuk_yasi(&self) -> u64 { let t = unsafe { windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime() }; ((t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64).saturating_sub(baslangic(self.kabuk())) / 10_000 }

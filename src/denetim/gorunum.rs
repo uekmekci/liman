@@ -387,6 +387,7 @@ pub fn yazi_dugme(c: &mut Ciz, k: Kutu, ad: &str, s: Option<Simge>, sonda: bool)
 }
 
 impl Icerik for DenetimIcerik {
+    const AD: &'static str = "Denetim merkezi";
     fn boyut(&self) -> (f32, f32) { (EN, self.boy) }
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
         self.kaydiricilar.clear();

@@ -9,6 +9,7 @@ impl SoruIcerik {
     fn ver(&mut self, e: Option<bool>) { if let Some(f) = self.yanit.take() { birazdan(move || f(e)) } kabuk::komut(Komut::PanelKapat) }
 }
 impl Icerik for SoruIcerik {
+    const AD: &'static str = "Soru";
     fn boyut(&self) -> (f32, f32) { (420.0, 132.0 + olc_sarili(&self.metin, yz(13.0).sar(19.0), 380.0)) }
     fn etkinlesir(&self) -> bool { false } // kullanıcının yazdığı pencereden odağı almaz
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
@@ -18,7 +19,7 @@ impl Icerik for SoruIcerik {
         let mut d = a.alt(36.0);
         a.alt(16.0);
         c.yazi(a, &self.metin, yz(13.0).sar(19.0).ustte().renk(t().soluk));
-        let hayir = match self.bitis { Some(b) => { let s = (b - c.zaman).ceil().max(0.0); if s <= 0.0 { return self.ver(None) } c.sonra(250); format!("{} ({s:.0})", self.hayir) } None => self.hayir.clone() };
+        let hayir = match self.bitis { Some(b) => { let k = b - c.zaman; let s = k.ceil().max(0.0); if s <= 0.0 { return self.ver(None) } c.sonra(((k - s + 1.0) * 1000.0) as u32 + 10); format!("{} ({s:.0})", self.hayir) } None => self.hayir.clone() };
         let (e, h) = (self.evet.clone(), hayir);
         let w = d.w * 0.5 - 4.0;
         if c.dugme(d.sol(w), None, &h, false).tik { self.ver(Some(false)) }

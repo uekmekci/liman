@@ -317,6 +317,7 @@ impl BaslaticiIcerik {
 fn sabitle(u: Uyg, p: &Pencere) { kabuk::komut(Komut::SabitDegis(u)); let p = p.clone(); sonra(30, move || p.yenile()); }
 
 impl Icerik for BaslaticiIcerik {
+    const AD: &'static str = "Başlatıcı";
     /// 600 × 640; alçak ekranda (ya da büyük ölçekte) bar ile ekran kenarı arasına sığar.
     fn boyut(&self) -> (f32, f32) {
         #[cfg(test)] if let Some(s) = self.sinir { return (s.0.min(600.0), s.1.min(640.0)) }

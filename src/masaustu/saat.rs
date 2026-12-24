@@ -3,8 +3,7 @@
 //! rakam koyu silüet olur: hem okunur hem ışığın arkada olduğu görülür.
 use super::{masa_kaydi, ortulu, veri};
 use crate::{ayarlar, cekirdek::*, gok::{self, Gok}};
-use windows::{Win32::{Graphics::Direct2D::*, UI::Input::KeyboardAndMouse::*}, core::Interface};
-use std::mem::ManuallyDrop;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// Ölçüler (DIP). `ust` / `alt`: pencerenin çizgiden yukarısı ve aşağısı; `kenar`: çizginin iki ucunda ışığa bırakılan pay; `boy`: çizginin üstünde duranın boyu.
 #[derive(Clone, Copy, Debug)]
@@ -100,18 +99,6 @@ fn ay_yolu(m: (f32, f32), r: f32, evre: f32, guney: bool) -> Yol {
     let (ust, alt, w) = ((m.0, m.1 - r), (m.0, m.1 + r), (k.abs() * r).max(0.01));
     Yol::kur(|y| { y.git(ust.0, ust.1); y.yay(r, r, 0.0, false, sag, alt.0, alt.1); y.yay(w, r, 0.0, false, (k < 0.0) == sag, ust.0, ust.1); y.kapat() })
 }
-/// Yalnız `y`nin içini çizer.
-fn yolda(c: &mut Ciz, y: &Yol, k: Kutu, f: impl FnOnce(&mut Ciz)) {
-    unsafe {
-        let mut p = D2D1_LAYER_PARAMETERS1 { contentBounds: k.d2(), geometricMask: ManuallyDrop::new(y.0.cast().ok()), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: windows_numerics::Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 0.0, m32: 0.0 }, opacity: 1.0, opacityBrush: ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
-        c.g.PushLayer(&p, None::<&ID2D1Layer>);
-        ManuallyDrop::drop(&mut p.geometricMask);
-    }
-    struct Kapat(ID2D1DeviceContext1);
-    impl Drop for Kapat { fn drop(&mut self) { unsafe { self.0.PopLayer() } } }
-    let _k = Kapat(c.g.clone());
-    f(c)
-}
 const SILUET: Renk = Renk::h(0x1A1613);
 
 impl Gorunum for Saat {
@@ -148,12 +135,12 @@ impl Gorunum for Saat {
             c.isik(kutu(mx - hale, my - hale, 2.0 * hale, 2.0 * hale), 0.0, n(mx, my), hale, hale, &sonen(hr, guc));
             if !g.gunduz { c.daire(n(mx, my), r, ink.alfa(0.10)) } // ayın karanlık yüzü: dünya ışığı
             c.yol_doldur(&govde, isik);
-            if !g.gunduz { yolda(c, &govde, gok_k, lekeler) }
+            if !g.gunduz { c.yolda(&govde, gok_k, lekeler) }
             // ---------- çizginin üstünde duran
             if k < 0.99 { let g = Renk::SIYAH.alfa(self.golge * 0.55 * (1.0 - k)); icerik(c, zemin.kay(0.0, 1.0 + o.f * 0.008), &o, stil, saat, Boya { ana: g, soluk: g.alfa(0.4), vurgu: g }) }
         });
         icerik(c, zemin, &o, stil, saat, boya);
-        if k < 0.99 { c.icinde(gok_k, |c| yolda(c, &govde, gok_k, |c| { c.yol_doldur(&govde, isik.alfa(1.0 - k)); if !g.gunduz { lekeler(c) } icerik(c, zemin, &o, stil, saat, Boya { ana: siluet.alfa(1.0 - k), soluk: siluet.alfa(0.4 * (1.0 - k)), vurgu: siluet.alfa(1.0 - k) }) })) }
+        if k < 0.99 { c.icinde(gok_k, |c| c.yolda(&govde, gok_k, |c| { c.yol_doldur(&govde, isik.alfa(1.0 - k)); if !g.gunduz { lekeler(c) } icerik(c, zemin, &o, stil, saat, Boya { ana: siluet.alfa(1.0 - k), soluk: siluet.alfa(0.4 * (1.0 - k)), vurgu: siluet.alfa(1.0 - k) }) })) }
 
         // ---------- ufuk ve üstünde yatan ışık
         let cz = |a: f32, b: f32| Yol::kur(|p| { p.git(a, y); p.cizgi(b, y) });

@@ -19,6 +19,8 @@ pub fn yerel() -> &'static PathBuf {
     static K: OnceLock<PathBuf> = OnceLock::new();
     K.get_or_init(|| { let k = match std::env::var_os("WBD_KLASOR") { Some(k) => PathBuf::from(k).join("yerel"), None => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Win Bar Desktop") }; let _ = fs::create_dir_all(&k); k })
 }
+/// `WBD_KLASOR` ile açılmış deneme kopyasının eki, normalde boş. Kilidi ve borusu ayrıdır, genel kısayolları almaz, bilgisayardaki kayıtlara dokunmaz.
+pub fn deneme() -> &'static str { static E: OnceLock<String> = OnceLock::new(); E.get_or_init(|| std::env::var_os("WBD_KLASOR").map_or(String::new(), |k| format!(".{:x}", super::kimlik(k)))) }
 pub fn yol(ad: &str) -> PathBuf { klasor().join(ad) }
 pub fn yerel_yol(ad: &str) -> PathBuf { yerel().join(ad) }
 

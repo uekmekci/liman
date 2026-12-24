@@ -10,6 +10,7 @@ impl KlasorIcerik {
     fn sutun(&self) -> usize { self.k.uyeler.len().clamp(2, 4) }
 }
 impl Icerik for KlasorIcerik {
+    const AD: &'static str = "Klasör";
     fn boyut(&self) -> (f32, f32) { let s = self.sutun(); (s as f32 * HUCRE.0 + 24.0, self.k.uyeler.len().div_ceil(s).clamp(1, 4) as f32 * HUCRE.1 + 60.0) }
     fn etkinlesir(&self) -> bool { false }
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
@@ -47,6 +48,7 @@ impl AdIcerik {
     fn tamam(&mut self) { let ad = self.ad.trim().to_string(); if let Some(f) = self.bitti.take() { if !ad.is_empty() { f(ad) } } kabuk::komut(Komut::PanelKapat) }
 }
 impl Icerik for AdIcerik {
+    const AD: &'static str = "Klasör adı";
     fn boyut(&self) -> (f32, f32) { (320.0, 116.0) }
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
         let mut a = k.ic(18.0);

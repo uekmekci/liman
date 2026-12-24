@@ -1,8 +1,8 @@
 //! Ekranı kaplayan katman: dondurulmuş resim, karartma, seçim çizgisi, büyüteç ve araç çubuğu. Ekran başına bir pencere, ortak oturum.
 use super::{ekran::*, isaret::*, oturum::*};
-use crate::{bar::gorunum::isik_huzmesi, cekirdek::{aygit::nesil, bilesen::halka, pencere::hepsini_yenile, *}, gok};
+use crate::{bar::gorunum::isik_huzmesi, cekirdek::{bilesen::halka, pencere::hepsini_yenile, *}, gok};
 use std::{cell::RefCell, rc::Rc};
-use windows::Win32::{Graphics::{Direct2D::{Common::*, *}, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM}, UI::Input::KeyboardAndMouse::*};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
 const CIZGI: Simge = Simge("M5 19 19 5");
@@ -32,7 +32,6 @@ pub struct Yuzey {
     pub i: usize,
     pub o: Rc<RefCell<Oturum>>,
     cikis: Rc<dyn Fn(Cikis)>,
-    bit: Option<(u32, ID2D1Bitmap1)>,
     /// Klavyeyle (Tab) geziliyor: Enter odaktaki düğmenindir.
     sekme: bool,
     uzerinde: Option<usize>,
@@ -85,7 +84,7 @@ pub fn govde(c: &Ciz, k: Kutu, r: f32, isikli: bool) {
 }
 
 impl Yuzey {
-    pub fn yeni(i: usize, o: Rc<RefCell<Oturum>>, cikis: Rc<dyn Fn(Cikis)>) -> Yuzey { Yuzey { i, o, cikis, bit: None, sekme: false, uzerinde: None } }
+    pub fn yeni(i: usize, o: Rc<RefCell<Oturum>>, cikis: Rc<dyn Fn(Cikis)>) -> Yuzey { Yuzey { i, o, cikis, sekme: false, uzerinde: None } }
     fn cik(&self, c: Cikis) { let f = self.cikis.clone(); birazdan(move || f(c)) }
 
     fn eylem(&mut self, e: Eylem, p: &Pencere) {
@@ -111,17 +110,6 @@ impl Yuzey {
             }
         }
         hepsini_yenile();
-    }
-
-    fn resim(&mut self, c: &Ciz, e: &Ekran) {
-        if self.bit.as_ref().is_none_or(|b| b.0 != nesil()) {
-            // GDI'nin dördüncü baytı anlamsızdır: opak say
-            let oz = D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE }, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
-            let boy = D2D_SIZE_U { width: e.resim.en as u32, height: e.resim.boy as u32 };
-            self.bit = unsafe { c.g.CreateBitmap(boy, Some(e.resim.veri().as_ptr() as _), boy.width * 4, &oz) }.ok().map(|b| (nesil(), b));
-        }
-        let k = D2D_RECT_F { left: 0.0, top: 0.0, right: e.yer.w as f32 / c.olcek, bottom: e.yer.h as f32 / c.olcek };
-        if let Some((_, b)) = &self.bit { unsafe { c.g.DrawBitmap(b, Some(&k), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) } }
     }
 }
 
@@ -157,8 +145,8 @@ impl Gorunum for Yuzey {
         let mut o = rc.borrow_mut();
         let o = &mut *o;
         let (i, g) = (self.i, gok::simdi());
-        self.resim(c, &o.ekranlar[i]);
         let (yer, olcek) = (o.ekranlar[i].yer, c.olcek);
+        c.ham(kutu(0.0, 0.0, yer.w as f32 / olcek, yer.h as f32 / olcek), o.ekranlar[i].resim.clone());
         let dip = |p: Px| kutu((p.x - yer.x) as f32 / olcek, (p.y - yer.y) as f32 / olcek, p.w as f32 / olcek, p.h as f32 / olcek);
         let burada = o.ekran_no(o.fare) == i;
         let fare = n((o.fare.0 - yer.x) as f32 / olcek, (o.fare.1 - yer.y) as f32 / olcek);
@@ -184,12 +172,9 @@ impl Gorunum for Yuzey {
             let mut l: Vec<&Isaret> = o.l.iter().enumerate().filter(|(j, _)| Some(*j) != gizli).map(|(_, m)| &**m).collect();
             if let Islem::Ciz(m) = &o.islem { l.push(m) }
             if !l.is_empty() {
-                c.icinde(k, |c| unsafe {
-                    let s = 1.0 / olcek;
-                    c.g.SetTransform(&Matrix3x2 { m11: s, m12: 0.0, m21: 0.0, m22: s, m31: -yer.x as f32 * s, m32: -yer.y as f32 * s });
-                    let _ = super::isaret::ciz(&c.ay, &l);
-                    c.g.SetTransform(&Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 0.0, m32: 0.0 });
-                });
+                // çizimler sanal masaüstü pikselindedir
+                let s = 1.0 / olcek;
+                c.icinde(k, |c| c.matris(Matrix3x2 { m11: s, m12: 0.0, m21: 0.0, m22: s, m31: -yer.x as f32 * s, m32: -yer.y as f32 * s }, |c| super::isaret::ciz(c, &l)));
             }
         }
 

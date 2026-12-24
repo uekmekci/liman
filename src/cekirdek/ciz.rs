@@ -1,10 +1,9 @@
 //! Çizim bağlamı: bir karede hem çizer hem etkileşimi okur (anlık kip). Bütün ölçüler DIP.
+//!
+//! Buradaki çizim işlevleri yalnız komut kaydeder; Direct2D'ye çizici iş parçacığı çevirir (`cizici.rs`). Arayüz çiziciyi beklemez.
 use super::{aygit::*, girdi::*, pencere::Pencere, simge::Simge, tur::*};
-use std::{cell::RefCell, collections::HashMap, hash::{DefaultHasher, Hash, Hasher}, mem::ManuallyDrop, rc::Rc, sync::{Arc, atomic::{AtomicU64, Ordering}}};
-use windows::{
-    Win32::Graphics::{Direct2D::{Common::*, *}, DirectWrite::*, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM},
-    core::*,
-};
+use std::{cell::RefCell, collections::HashMap, hash::{DefaultHasher, Hash, Hasher}, ops::Deref, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use windows::{Win32::Graphics::DirectWrite::*, core::*};
 use windows_numerics::{Matrix3x2, Vector2};
 
 /// Yazı stili. Kurucular zincirlenir: `yz(13.0).kalin(600).renk(r).orta()`.
@@ -42,54 +41,73 @@ impl Resim {
 impl PartialEq for Resim { fn eq(&self, o: &Resim) -> bool { self.kimlik == o.kimlik } }
 impl std::fmt::Debug for Resim { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "Resim({}x{})", self.en, self.boy) } }
 
-/// Hazır yol (şekil). `Yol::kur(|y| ...)` ile üretilir, istenirse saklanıp yeniden çizilir.
+/// Hazır yol (şekil): yalnız veri, iş parçacıkları arasında taşınır. `Yol::kur(|y| ...)` ile üretilir, istenirse saklanıp yeniden çizilir.
 #[derive(Clone)]
-pub struct Yol(pub ID2D1PathGeometry1);
-pub struct YolKurucu { s: ID2D1GeometrySink, acik: bool }
+pub struct Yol(pub(super) Arc<Vec<Parca>>);
+#[derive(Clone, Copy)]
+pub(super) enum Parca { Git(f32, f32), Cizgi(f32, f32), Egri([f32; 6]), Egri2([f32; 4]), Yay { rx: f32, ry: f32, donus: f32, buyuk: bool, saat: bool, x: f32, y: f32 }, Kapat }
+pub struct YolKurucu(Vec<Parca>);
 impl Yol {
-    pub fn kur(f: impl FnOnce(&mut YolKurucu)) -> Yol {
-        unsafe {
-            let g = fabrika().d2.CreatePathGeometry().expect("yol");
-            let s = g.Open().expect("yol");
-            s.SetFillMode(D2D1_FILL_MODE_WINDING);
-            let mut k = YolKurucu { s, acik: false };
-            f(&mut k);
-            k.bitir(false);
-            let _ = k.s.Close();
-            Yol(g)
-        }
-    }
+    pub fn kur(f: impl FnOnce(&mut YolKurucu)) -> Yol { let mut k = YolKurucu(Vec::new()); f(&mut k); Yol(Arc::new(k.0)) }
     /// SVG yol verisinden ("M4 6h16…").
     pub fn svg(d: &str) -> Yol { Yol::kur(|y| super::svg::yol(d, y)) }
 }
 impl YolKurucu {
-    pub fn git(&mut self, x: f32, y: f32) { self.bitir(false); unsafe { self.s.BeginFigure(n(x, y), D2D1_FIGURE_BEGIN_FILLED) }; self.acik = true; }
-    pub fn cizgi(&mut self, x: f32, y: f32) { unsafe { self.s.AddLine(n(x, y)) } }
-    pub fn egri(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) { unsafe { self.s.AddBezier(&D2D1_BEZIER_SEGMENT { point1: n(x1, y1), point2: n(x2, y2), point3: n(x, y) }) } }
-    pub fn egri2(&mut self, x1: f32, y1: f32, x: f32, y: f32) { unsafe { self.s.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: n(x1, y1), point2: n(x, y) }) } }
+    /// Yeni parça başlatır (önceki açık kalır).
+    pub fn git(&mut self, x: f32, y: f32) { self.0.push(Parca::Git(x, y)) }
+    pub fn cizgi(&mut self, x: f32, y: f32) { self.0.push(Parca::Cizgi(x, y)) }
+    pub fn egri(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) { self.0.push(Parca::Egri([x1, y1, x2, y2, x, y])) }
+    pub fn egri2(&mut self, x1: f32, y1: f32, x: f32, y: f32) { self.0.push(Parca::Egri2([x1, y1, x, y])) }
     /// Yay: yarıçaplar, dönüş (derece), büyük yay mı, saat yönünde mi, bitiş.
-    pub fn yay(&mut self, rx: f32, ry: f32, donus: f32, buyuk: bool, saat: bool, x: f32, y: f32) {
-        unsafe { self.s.AddArc(&D2D1_ARC_SEGMENT { point: n(x, y), size: D2D_SIZE_F { width: rx, height: ry }, rotationAngle: donus, sweepDirection: if saat { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE }, arcSize: if buyuk { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL } }) }
-    }
-    pub fn kapat(&mut self) { self.bitir(true) }
-    fn bitir(&mut self, kapali: bool) { if self.acik { unsafe { self.s.EndFigure(if kapali { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN }) }; self.acik = false; } }
+    pub fn yay(&mut self, rx: f32, ry: f32, donus: f32, buyuk: bool, saat: bool, x: f32, y: f32) { self.0.push(Parca::Yay { rx, ry, donus, buyuk, saat, x, y }) }
+    pub fn kapat(&mut self) { self.0.push(Parca::Kapat) }
+}
+
+/// Aygıta olduğu gibi yüklenen büyük ham görüntü (BGRX, opak; dondurulmuş ekran): kopyası tutulmaz, en yakın pikselle çizilir.
+pub trait Ham: Send + Sync { fn boyut(&self) -> (u32, u32); fn veri(&self) -> &[u8]; }
+
+/// Renk durakları: (konum 0-1, renk).
+pub(super) type Durak = Vec<(f32, Renk)>;
+pub(super) enum Firca { Duz(Renk), Dogrusal(Vector2, Vector2, Durak), Isinsal(Vector2, f32, f32, Durak) }
+/// Kaydedilen çizim komutu. Çizici iş parçacığı sırayla Direct2D'ye çevirir (`cizici::Aygit::oynat`).
+pub(super) enum Komut {
+    /// Yarıçap eksiyse köşesiz dikdörtgen.
+    Dolgu(Kutu, f32, Firca),
+    Cerceve(Kutu, f32, Firca, f32),
+    Cizgi(Vector2, Vector2, Renk, f32),
+    /// Merkez, yarıçaplar; kalınlık yoksa dolu.
+    Elips(Vector2, f32, f32, Renk, Option<f32>),
+    YolDoldur(Yol, Firca),
+    /// Kalınlık; uçlar düz mü (fosforlu kalem), yoksa yuvarlak.
+    YolCiz(Yol, Firca, f32, bool),
+    /// Renkli yazı tipi (emoji) açık mı, kutusuna kırpılsın mı.
+    Yazi(Vector2, IDWriteTextLayout, Renk, bool, bool),
+    /// 24'lük ızgaradaki çizgi simge: kenar boyu, sol üst köşe.
+    Simge { s: Simge, b: f32, x: f32, y: f32, kalinlik: f32, renk: Renk },
+    Resim { r: Resim, hedef: Kutu, kaynak: Option<Kutu>, opak: f32, yakin: bool },
+    /// Resimle doldurulmuş yuvarlak köşeli kutu.
+    ResimFirca { r: Resim, k: Kutu, yaricap: f32, opak: f32, m: Matrix3x2 },
+    Ham(Arc<dyn Ham>, Kutu),
+    Kirp(Kutu),
+    /// Sınır, köşe yarıçapı, saydamlık, maske.
+    Katman(Kutu, f32, f32, Option<Yol>),
+    /// Son açılan kırpmayı ya da katmanı kapatır.
+    Bitti,
+    Donusum(Matrix3x2),
 }
 
 struct YaziKayit { l: IDWriteTextLayout, w: f32, h: f32, kare: u64 }
-struct ResimKayit { b: ID2D1Bitmap1, kare: u64 }
 #[derive(Default)]
-struct Onbellek { nesil: u32, kare: u64, yazi: HashMap<u64, YaziKayit>, resim: HashMap<u64, ResimKayit>, uc_nokta: HashMap<u64, IDWriteInlineObject>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, kucuk_kare: u64, kucuk_adet: u32, simge_yol: HashMap<usize, Yol>, simge: HashMap<(usize, u32, u32), ID2D1GeometryRealization> }
+struct Onbellek { kare: u64, yazi: HashMap<u64, YaziKayit>, uc_nokta: HashMap<u64, IDWriteInlineObject>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, kucuk_kare: u64, kucuk_adet: u32 }
 thread_local! { static ONBELLEK: RefCell<Onbellek> = Default::default(); }
 
-/// Her kare başında: eski aygıtın resimlerini at, uzun süredir kullanılmayan yazı ve resimleri bırak.
+/// Her kare başında: uzun süredir kullanılmayan yazı düzenlerini ve küçültülmüş resimleri bırak.
 pub(super) fn onbellek_kare() {
     ONBELLEK.with(|o| {
         let mut o = o.borrow_mut();
         o.kare += 1;
-        if o.nesil != nesil() { o.nesil = nesil(); o.resim.clear(); o.simge.clear(); }
-        if o.simge.len() > 800 { o.simge.clear() } // canlandırılan boyutlar birikmesin
         let k = o.kare;
-        if k % 120 == 0 { o.yazi.retain(|_, v| k - v.kare < 600); o.resim.retain(|_, v| k - v.kare < 600); o.kucuk.retain(|_, v| k - v.1 < 600); }
+        if k % 120 == 0 { o.yazi.retain(|_, v| k - v.kare < 600); o.kucuk.retain(|_, v| k - v.1 < 600); }
         if o.yazi.len() > 6000 { o.yazi.retain(|_, v| k - v.kare < 4); }
     })
 }
@@ -135,67 +153,37 @@ pub fn olc_sarili(m: &str, s: Yz, w: f32) -> f32 { yazi_duzeni(m, &Yz { dikey: H
 /// İmleç yerleri: her karakter sınırının x'i (UTF-16 birimi başına) — metin kutusu için.
 pub(super) fn duzen(m: &str, s: Yz, w: f32, h: f32) -> Option<IDWriteTextLayout> { yazi_duzeni(m, &s, w, h).map(|x| x.0) }
 
-/// Bir karenin çizim ve etkileşim bağlamı.
-pub struct Ciz<'a> {
-    pub g: ID2D1DeviceContext1,
-    pub ay: Rc<Aygit>,
-    pub p: &'a Pencere,
-    pub gi: &'a mut Girdi,
-    /// Pencerenin tamamı.
-    pub alan: Kutu,
-    pub olcek: f32,
-    /// Süreç başından beri geçen saniye ve son kareden bu yana geçen süre.
-    pub zaman: f64,
-    pub dt: f32,
-    pub(super) surer: bool,
-    pub(super) sonraki: Option<u32>,
-    kirpma: Vec<Kutu>,
-    donusum: Matrix3x2,
-}
 
-/// Kırpma / katman, içindeki çizim çökse bile kapanır (yoksa çizim aygıtı bozuldu sanılır).
-struct Kapat(ID2D1DeviceContext1, bool);
-impl Drop for Kapat { fn drop(&mut self) { unsafe { if self.1 { self.0.PopLayer() } else { self.0.PopAxisAlignedClip() } } } }
+/// Çizim komutlarının kaydı. Penceresiz de kullanılır (resmin üstüne çizim): `Kayit::yeni(1.0)`, sonra `resme_ciz`.
+pub struct Kayit { pub olcek: f32, l: RefCell<Vec<Komut>> }
 
-const BIRIM: Matrix3x2 = Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 0.0, m32: 0.0 };
+impl Kayit {
+    pub fn yeni(olcek: f32) -> Kayit { Kayit { olcek, l: RefCell::new(Vec::with_capacity(256)) } }
+    fn ekle(&self, k: Komut) { self.l.borrow_mut().push(k) }
+    pub(super) fn bitir(self) -> Vec<Komut> { self.l.into_inner() }
 
-impl<'a> Ciz<'a> {
-    pub(super) fn yeni(ay: Rc<Aygit>, p: &'a Pencere, gi: &'a mut Girdi, alan: Kutu, olcek: f32, zaman: f64, dt: f32) -> Ciz<'a> {
-        Ciz { g: ay.g.clone(), ay, p, gi, alan, olcek, zaman, dt, surer: false, sonraki: None, kirpma: vec![alan], donusum: BIRIM }
-    }
-
-    /// Canlandırma sürüyor: bir sonraki ekran yenilemesinde yeniden çiz.
-    pub fn surdur(&mut self) { self.surer = true }
-    /// En geç `ms` sonra yeniden çiz (saat gibi seyrek güncellemeler; sürekli çizimden ucuz).
-    pub fn sonra(&mut self, ms: u32) { self.sonraki = Some(self.sonraki.map_or(ms, |s| s.min(ms))) }
     /// Ekran pikseline oturt (ince çizgiler bulanmasın).
     pub fn px(&self, v: f32) -> f32 { (v * self.olcek).round() / self.olcek }
     pub fn px_kutu(&self, k: Kutu) -> Kutu { let (x, y) = (self.px(k.x), self.px(k.y)); kutu(x, y, self.px(k.sag_x()) - x, self.px(k.alt_y()) - y) }
     /// Bir ekran pikseli (DIP).
     pub fn ince(&self) -> f32 { 1.0 / self.olcek }
 
-    fn f(&self, r: Renk) -> &ID2D1SolidColorBrush { unsafe { self.ay.firca.SetColor(&r.d2()) }; &self.ay.firca }
-
     // ---------- şekiller
-    pub fn dolgu(&self, k: Kutu, r: f32, renk: Renk) {
-        if renk.a <= 0.0 || k.bos() { return }
-        let b = self.f(renk);
-        unsafe { if r <= 0.0 { self.g.FillRectangle(&k.d2(), b) } else { let r = r.min(k.w / 2.0).min(k.h / 2.0); self.g.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: k.d2(), radiusX: r, radiusY: r }, b) } }
-    }
+    pub fn dolgu(&self, k: Kutu, r: f32, renk: Renk) { if renk.a > 0.0 && !k.bos() { self.ekle(Komut::Dolgu(k, if r <= 0.0 { -1.0 } else { r.min(k.w / 2.0).min(k.h / 2.0) }, Firca::Duz(renk))) } }
     /// Kutunun içine oturan çerçeve.
-    pub fn cerceve(&self, k: Kutu, r: f32, renk: Renk, kalinlik: f32) { if renk.a > 0.0 { let b = self.f(renk).clone(); self.cerceve_f(k, r, &b, kalinlik) } }
-    fn cerceve_f(&self, k: Kutu, r: f32, b: &ID2D1Brush, kalinlik: f32) {
+    pub fn cerceve(&self, k: Kutu, r: f32, renk: Renk, kalinlik: f32) { if renk.a > 0.0 { self.cerceve_f(k, r, Firca::Duz(renk), kalinlik) } }
+    fn cerceve_f(&self, k: Kutu, r: f32, f: Firca, kalinlik: f32) {
         let i = k.ic(kalinlik / 2.0);
-        if i.bos() { return }
-        let r = (r - kalinlik / 2.0).max(0.0).min(i.w / 2.0).min(i.h / 2.0);
-        unsafe { self.g.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: i.d2(), radiusX: r, radiusY: r }, b, kalinlik, None::<&ID2D1StrokeStyle>) }
+        if !i.bos() { self.ekle(Komut::Cerceve(i, (r - kalinlik / 2.0).max(0.0).min(i.w / 2.0).min(i.h / 2.0), f, kalinlik)) }
     }
-    pub fn cizgi(&self, a: Vector2, b: Vector2, renk: Renk, kalinlik: f32) { unsafe { self.g.DrawLine(a, b, self.f(renk), kalinlik, &fabrika().yuvarlak) } }
+    pub fn cizgi(&self, a: Vector2, b: Vector2, renk: Renk, kalinlik: f32) { self.ekle(Komut::Cizgi(a, b, renk, kalinlik)) }
     /// Bir piksellik yatay / dikey ayraç.
     pub fn ayrac_y(&self, x: f32, y: f32, w: f32, renk: Renk) { self.dolgu(kutu(x, self.px(y), w, self.ince()), 0.0, renk) }
     pub fn ayrac_d(&self, x: f32, y: f32, h: f32, renk: Renk) { self.dolgu(kutu(self.px(x), y, self.ince(), h), 0.0, renk) }
-    pub fn daire(&self, m: Vector2, r: f32, renk: Renk) { unsafe { self.g.FillEllipse(&D2D1_ELLIPSE { point: m, radiusX: r, radiusY: r }, self.f(renk)) } }
-    pub fn halka(&self, m: Vector2, r: f32, renk: Renk, kalinlik: f32) { unsafe { self.g.DrawEllipse(&D2D1_ELLIPSE { point: m, radiusX: r, radiusY: r }, self.f(renk), kalinlik, None::<&ID2D1StrokeStyle>) } }
+    pub fn daire(&self, m: Vector2, r: f32, renk: Renk) { self.ekle(Komut::Elips(m, r, r, renk, None)) }
+    pub fn halka(&self, m: Vector2, r: f32, renk: Renk, kalinlik: f32) { self.ekle(Komut::Elips(m, r, r, renk, Some(kalinlik))) }
+    /// Kutuya oturan elipsin çizgisi.
+    pub fn elips(&self, k: Kutu, renk: Renk, kalinlik: f32) { self.ekle(Komut::Elips(k.orta(), k.w / 2.0, k.h / 2.0, renk, Some(kalinlik))) }
     /// Yay parçası: açılar derece, 0 = saat 12, saat yönünde.
     pub fn yay(&self, m: Vector2, r: f32, bas: f32, son: f32, renk: Renk, kalinlik: f32) {
         let fark = son - bas;
@@ -206,74 +194,53 @@ impl<'a> Ciz<'a> {
         let y = Yol::kur(|y| { y.git(a.x, a.y); y.yay(r, r, 0.0, fark.abs() > 180.0, fark > 0.0, b.x, b.y) });
         self.yol_ciz(&y, renk, kalinlik);
     }
-    pub fn yol_doldur(&self, y: &Yol, renk: Renk) { unsafe { self.g.FillGeometry(&y.0, self.f(renk), None::<&ID2D1Brush>) } }
-    pub fn yol_ciz(&self, y: &Yol, renk: Renk, kalinlik: f32) { unsafe { self.g.DrawGeometry(&y.0, self.f(renk), kalinlik, &fabrika().yuvarlak) } }
+    pub fn yol_doldur(&self, y: &Yol, renk: Renk) { self.ekle(Komut::YolDoldur(y.clone(), Firca::Duz(renk))) }
+    /// Yuvarlak uçlu ve köşeli çizgi.
+    pub fn yol_ciz(&self, y: &Yol, renk: Renk, kalinlik: f32) { self.ekle(Komut::YolCiz(y.clone(), Firca::Duz(renk), kalinlik, false)) }
+    /// Düz uçlu çizgi (fosforlu kalem).
+    pub fn yol_ciz_duz(&self, y: &Yol, renk: Renk, kalinlik: f32) { self.ekle(Komut::YolCiz(y.clone(), Firca::Duz(renk), kalinlik, true)) }
 
     // ---------- geçişler ve ışık
-    fn dogrusal(&self, a: Vector2, b: Vector2, d: &[(f32, Renk)]) -> Option<ID2D1LinearGradientBrush> { unsafe { self.g.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: a, endPoint: b }, None, &self.ay.duraklar(d).ok()?).ok() } }
-    fn isinsal(&self, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) -> Option<ID2D1RadialGradientBrush> { unsafe { self.g.CreateRadialGradientBrush(&D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: m, gradientOriginOffset: n(0.0, 0.0), radiusX: rx, radiusY: ry }, None, &self.ay.duraklar(d).ok()?).ok() } }
-    fn doldur_f(&self, k: Kutu, r: f32, b: &ID2D1Brush) { let r = r.min(k.w / 2.0).min(k.h / 2.0); unsafe { self.g.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: k.d2(), radiusX: r, radiusY: r }, b) } }
+    fn doldur_f(&self, k: Kutu, r: f32, f: Firca) { self.ekle(Komut::Dolgu(k, r.min(k.w / 2.0).min(k.h / 2.0).max(0.0), f)) }
     /// a → b doğrultusunda renk geçişiyle doldurur.
-    pub fn gecis(&self, k: Kutu, r: f32, a: Vector2, b: Vector2, d: &[(f32, Renk)]) { if let Some(f) = self.dogrusal(a, b, d) { self.doldur_f(k, r, &f.into()) } }
+    pub fn gecis(&self, k: Kutu, r: f32, a: Vector2, b: Vector2, d: &[(f32, Renk)]) { self.doldur_f(k, r, Firca::Dogrusal(a, b, d.to_vec())) }
     pub fn gecis_dikey(&self, k: Kutu, r: f32, d: &[(f32, Renk)]) { self.gecis(k, r, n(k.x, k.y), n(k.x, k.alt_y()), d) }
     pub fn gecis_yatay(&self, k: Kutu, r: f32, d: &[(f32, Renk)]) { self.gecis(k, r, n(k.x, k.y), n(k.sag_x(), k.y), d) }
     /// Kutuyu, merkezi `m` olan ışıkla doldurur.
-    pub fn isik(&self, k: Kutu, r: f32, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { if let Some(f) = self.isinsal(m, rx, ry, d) { self.doldur_f(k, r, &f.into()) } }
+    pub fn isik(&self, k: Kutu, r: f32, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { self.doldur_f(k, r, Firca::Isinsal(m, rx, ry, d.to_vec())) }
     /// Çerçeveyi ışıkla çizer: kenarın ışığa yakın yeri parlar.
-    pub fn isik_cerceve(&self, k: Kutu, r: f32, kalinlik: f32, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { if let Some(f) = self.isinsal(m, rx, ry, d) { self.cerceve_f(k, r, &f.into(), kalinlik) } }
-    pub fn yol_gecis(&self, y: &Yol, a: Vector2, b: Vector2, d: &[(f32, Renk)]) { if let Some(f) = self.dogrusal(a, b, d) { unsafe { self.g.FillGeometry(&y.0, &f, None::<&ID2D1Brush>) } } }
-    pub fn yol_isik(&self, y: &Yol, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { if let Some(f) = self.isinsal(m, rx, ry, d) { unsafe { self.g.FillGeometry(&y.0, &f, None::<&ID2D1Brush>) } } }
-    pub fn yol_isik_ciz(&self, y: &Yol, kalinlik: f32, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { if let Some(f) = self.isinsal(m, rx, ry, d) { unsafe { self.g.DrawGeometry(&y.0, &f, kalinlik, &fabrika().yuvarlak) } } }
-    pub fn yol_gecis_ciz(&self, y: &Yol, kalinlik: f32, a: Vector2, b: Vector2, d: &[(f32, Renk)]) { if let Some(f) = self.dogrusal(a, b, d) { unsafe { self.g.DrawGeometry(&y.0, &f, kalinlik, &fabrika().yuvarlak) } } }
+    pub fn isik_cerceve(&self, k: Kutu, r: f32, kalinlik: f32, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { self.cerceve_f(k, r, Firca::Isinsal(m, rx, ry, d.to_vec()), kalinlik) }
+    pub fn yol_gecis(&self, y: &Yol, a: Vector2, b: Vector2, d: &[(f32, Renk)]) { self.ekle(Komut::YolDoldur(y.clone(), Firca::Dogrusal(a, b, d.to_vec()))) }
+    pub fn yol_isik(&self, y: &Yol, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { self.ekle(Komut::YolDoldur(y.clone(), Firca::Isinsal(m, rx, ry, d.to_vec()))) }
+    pub fn yol_isik_ciz(&self, y: &Yol, kalinlik: f32, m: Vector2, rx: f32, ry: f32, d: &[(f32, Renk)]) { self.ekle(Komut::YolCiz(y.clone(), Firca::Isinsal(m, rx, ry, d.to_vec()), kalinlik, false)) }
+    pub fn yol_gecis_ciz(&self, y: &Yol, kalinlik: f32, a: Vector2, b: Vector2, d: &[(f32, Renk)]) { self.ekle(Komut::YolCiz(y.clone(), Firca::Dogrusal(a, b, d.to_vec()), kalinlik, false)) }
 
     /// Yumuşak gölge (önceden hesaplanmış dokudan, bulanıklaştırma yapılmaz).
     pub fn golge(&self, k: Kutu, r: f32, yayilma: f32, renk: Renk) { super::golge::ciz(self, k, r, yayilma, renk) }
 
     // ---------- yazı
     /// Yazıyı kutuya çizer, genişliğini verir.
-    pub fn yazi(&self, k: Kutu, m: &str, s: Yz) -> f32 {
+    pub fn yazi(&self, k: Kutu, m: &str, s: Yz) -> f32 { self.yazi_ic(k, m, s, true) }
+    /// Kutusundan taşabilen yazı (kırpılmaz): resmin üstüne yazılan not.
+    pub fn yazi_tasan(&self, k: Kutu, m: &str, s: Yz) -> f32 { self.yazi_ic(k, m, s, false) }
+    fn yazi_ic(&self, k: Kutu, m: &str, s: Yz, kirp: bool) -> f32 {
         if m.is_empty() || k.bos() { return 0.0 }
         let Some((l, w, _)) = yazi_duzeni(m, &s, k.w, k.h) else { return 0.0 };
-        if s.renk.a > 0.0 { unsafe { self.g.DrawTextLayout(n(k.x, k.y), &l, self.f(s.renk), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP) } }
+        if s.renk.a > 0.0 { self.ekle(Komut::Yazi(n(k.x, k.y), l, s.renk, true, kirp)) }
         w.min(k.w)
     }
+    /// Hazır düzeni çizer (metin kutusu: imleç yerleri aynı düzenden okunur).
+    pub(super) fn duzen_ciz(&self, yer: Vector2, l: &IDWriteTextLayout, renk: Renk) { self.ekle(Komut::Yazi(yer, l.clone(), renk, false, true)) }
 
     // ---------- simge
     /// Çizgi simge: kutunun ortasına, kısa kenara sığdırılır; çizgi kalınlığı boyutla orantılı.
     pub fn simge(&self, k: Kutu, s: Simge, renk: Renk) { let b = k.w.min(k.h); self.simge_kalin(k, s, renk, (b / 11.5).clamp(1.2, 2.4)) }
     pub fn simge_kalin(&self, k: Kutu, s: Simge, renk: Renk, kalinlik: f32) {
         let b = k.w.min(k.h);
-        if b < 2.0 || renk.a <= 0.0 { return }
-        let o = b / 24.0;
-        let anahtar = (s.0.as_ptr() as usize, (b * self.olcek * 4.0) as u32, (kalinlik * 32.0) as u32);
-        let g = ONBELLEK.with(|c| {
-            let mut c = c.borrow_mut();
-            if let Some(g) = c.simge.get(&anahtar) { return Some(g.clone()) }
-            let y = c.simge_yol.entry(anahtar.0).or_insert_with(|| Yol::svg(s.0)).clone();
-            let g = unsafe { self.g.CreateStrokedGeometryRealization(&y.0, 0.2 / (o * self.olcek), kalinlik / o, &fabrika().yuvarlak).ok()? };
-            c.simge.insert(anahtar, g.clone());
-            Some(g)
-        });
-        let Some(g) = g else { return };
-        let (x, y) = (self.px(k.mx() - b / 2.0), self.px(k.my() - b / 2.0));
-        unsafe {
-            self.g.SetTransform(&carp(&Matrix3x2 { m11: o, m12: 0.0, m21: 0.0, m22: o, m31: x, m32: y }, &self.donusum));
-            self.g.DrawGeometryRealization(&g, self.f(renk));
-            self.g.SetTransform(&self.donusum);
-        }
+        if b >= 2.0 && renk.a > 0.0 { self.ekle(Komut::Simge { s, b, x: self.px(k.mx() - b / 2.0), y: self.px(k.my() - b / 2.0), kalinlik, renk }) }
     }
 
     // ---------- resim
-    pub(super) fn bitmap(&self, r: &Resim) -> Option<ID2D1Bitmap1> {
-        ONBELLEK.with(|o| {
-            let mut o = o.borrow_mut();
-            let kare = o.kare;
-            if let Some(k) = o.resim.get_mut(&r.kimlik) { k.kare = kare; return Some(k.b.clone()) }
-            let b = unsafe { self.g.CreateBitmap(D2D_SIZE_U { width: r.en, height: r.boy }, Some(r.veri.as_ptr() as _), r.en * 4, &D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, ..Default::default() }).ok()? };
-            o.resim.insert(r.kimlik, ResimKayit { b: b.clone(), kare });
-            Some(b)
-        })
-    }
     /// Resmi kutuya yayarak çizer. Küçültülecekse tam ekran pikseli boyutunda kopyası bir kez üretilir (kare içinde pahalı ölçekleme yok).
     pub fn resim(&self, k: Kutu, r: &Resim, opak: f32) {
         let (w, h) = ((k.w * self.olcek).round() as u32, (k.h * self.olcek).round() as u32);
@@ -294,9 +261,9 @@ impl<'a> Ciz<'a> {
         match kucuk { Some(y) => self.resim_parca(k, &y, None, opak), None => self.resim_parca(k, r, None, opak) }
     }
     /// Resmin `kaynak` parçasını (piksel) çizer.
-    pub fn resim_parca(&self, k: Kutu, r: &Resim, kaynak: Option<Kutu>, opak: f32) {
-        if let Some(b) = self.bitmap(r) { let kn = kaynak.map(|x| x.d2()); unsafe { self.g.DrawBitmap(&b, Some(&k.d2()), opak, D2D1_INTERPOLATION_MODE_LINEAR, kn.as_ref().map(|x| x as *const _), None) } }
-    }
+    pub fn resim_parca(&self, k: Kutu, r: &Resim, kaynak: Option<Kutu>, opak: f32) { self.ekle(Komut::Resim { r: r.clone(), hedef: k, kaynak, opak, yakin: false }) }
+    /// Yumuşatmadan, her pikseli kare olarak büyütür (mozaik).
+    pub fn resim_yakin(&self, k: Kutu, r: &Resim) { self.ekle(Komut::Resim { r: r.clone(), hedef: k, kaynak: None, opak: 1.0, yakin: true }) }
     /// Oranını koruyarak kutunun ortasına sığdırır; büyütmez. Çizilen yeri verir.
     pub fn resim_sigdir(&self, k: Kutu, r: &Resim, opak: f32) -> Kutu {
         let o = (k.w * self.olcek / r.en as f32).min(k.h * self.olcek / r.boy as f32).min(1.0);
@@ -306,39 +273,65 @@ impl<'a> Ciz<'a> {
     }
     /// Yuvarlak köşeli, kutuyu dolduracak şekilde kırpılmış resim.
     pub fn resim_kapla(&self, k: Kutu, r: f32, rs: &Resim, opak: f32) {
-        let Some(b) = self.bitmap(rs) else { return };
         let o = (k.w / rs.en as f32).max(k.h / rs.boy as f32);
-        let t = Matrix3x2 { m11: o, m12: 0.0, m21: 0.0, m22: o, m31: k.x + (k.w - rs.en as f32 * o) / 2.0, m32: k.y + (k.h - rs.boy as f32 * o) / 2.0 };
-        unsafe {
-            if let Ok(f) = self.g.CreateBitmapBrush(&b, Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 { extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_INTERPOLATION_MODE_LINEAR }), Some(&D2D1_BRUSH_PROPERTIES { opacity: opak, transform: t })) { self.doldur_f(k, r, &f.into()) }
-        }
+        let m = Matrix3x2 { m11: o, m12: 0.0, m21: 0.0, m22: o, m31: k.x + (k.w - rs.en as f32 * o) / 2.0, m32: k.y + (k.h - rs.boy as f32 * o) / 2.0 };
+        self.ekle(Komut::ResimFirca { r: rs.clone(), k, yaricap: r.min(k.w / 2.0).min(k.h / 2.0).max(0.0), opak, m })
     }
+    /// Ham ekran görüntüsünü kutuya çizer.
+    pub fn ham(&self, k: Kutu, r: Arc<dyn Ham>) { self.ekle(Komut::Ham(r, k)) }
+    /// `f`in çizdikleri `k` kutusuna kırpılır (etkileşim bölgeleri için `Ciz::icinde`).
+    pub fn kirp(&self, k: Kutu, f: impl FnOnce()) { self.ekle(Komut::Kirp(k)); f(); self.ekle(Komut::Bitti) }
+}
+
+/// Kaydı `w` × `h` piksellik resmin (önçarpılmış BGRA) üstüne çizer; `kok`: resmin sol üst köşesinin çizim koordinatı.
+/// Çiziciyi bekler: arayüzden değil, arka plandan çağrılır.
+pub fn resme_ciz(v: Vec<u8>, w: u32, h: u32, kok: (f32, f32), k: Kayit) -> Result<Vec<u8>> { super::cizici::resme(v, w, h, kok, k.bitir()) }
+
+/// Bir karenin çizim ve etkileşim bağlamı. Çizim işlevleri `Kayit`tadır.
+pub struct Ciz<'a> {
+    kayit: Kayit,
+    pub p: &'a Pencere,
+    pub gi: &'a mut Girdi,
+    /// Pencerenin tamamı.
+    pub alan: Kutu,
+    pub olcek: f32,
+    /// Süreç başından beri geçen saniye ve son kareden bu yana geçen süre.
+    pub zaman: f64,
+    pub dt: f32,
+    pub(super) surer: bool,
+    pub(super) sonraki: Option<u32>,
+    kirpma: Vec<Kutu>,
+    donusum: Matrix3x2,
+}
+impl Deref for Ciz<'_> { type Target = Kayit; fn deref(&self) -> &Kayit { &self.kayit } }
+
+pub(super) const BIRIM: Matrix3x2 = Matrix3x2 { m11: 1.0, m12: 0.0, m21: 0.0, m22: 1.0, m31: 0.0, m32: 0.0 };
+
+impl<'a> Ciz<'a> {
+    pub(super) fn yeni(p: &'a Pencere, gi: &'a mut Girdi, alan: Kutu, olcek: f32, zaman: f64, dt: f32) -> Ciz<'a> {
+        Ciz { kayit: Kayit::yeni(olcek), p, gi, alan, olcek, zaman, dt, surer: false, sonraki: None, kirpma: vec![alan], donusum: BIRIM }
+    }
+    pub(super) fn bitir(self) -> Vec<Komut> { self.kayit.bitir() }
+
+    /// Canlandırma sürüyor: bir sonraki ekran yenilemesinde yeniden çiz.
+    pub fn surdur(&mut self) { self.surer = true }
+    /// En geç `ms` sonra yeniden çiz (saat gibi seyrek güncellemeler; sürekli çizimden ucuz).
+    pub fn sonra(&mut self, ms: u32) { self.sonraki = Some(self.sonraki.map_or(ms, |s| s.min(ms))) }
 
     // ---------- kırpma, saydamlık, dönüşüm
-    pub fn icinde<T>(&mut self, k: Kutu, f: impl FnOnce(&mut Self) -> T) -> T {
-        unsafe { self.g.PushAxisAlignedClip(&k.d2(), D2D1_ANTIALIAS_MODE_ALIASED) };
-        let _kapat = Kapat(self.g.clone(), false);
-        let e = self.kirpma.last().copied().unwrap_or(self.alan);
-        self.kirpma.push(e.kesisim(&self.disari(k)));
+    fn sarili<T>(&mut self, k: Komut, kirp: Option<Kutu>, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.ekle(k);
+        if let Some(k) = kirp { let e = self.kirpma.last().copied().unwrap_or(self.alan); self.kirpma.push(e.kesisim(&self.disari(k))) }
         let s = f(self);
-        self.kirpma.pop();
+        if kirp.is_some() { self.kirpma.pop(); }
+        self.ekle(Komut::Bitti); // içerideki çizim çökerse açık kalır: çizici kendisi kapatır
         s
     }
+    pub fn icinde<T>(&mut self, k: Kutu, f: impl FnOnce(&mut Self) -> T) -> T { self.sarili(Komut::Kirp(k), Some(k), f) }
     /// Yuvarlak köşeli kırpma ve / veya grup saydamlığı (katman açar; ucuz değil, küçük alanlarda kullan).
-    pub fn katman<T>(&mut self, k: Kutu, r: f32, opak: f32, f: impl FnOnce(&mut Self) -> T) -> T {
-        unsafe {
-            let maske: Option<ID2D1Geometry> = (r > 0.0).then(|| fabrika().d2.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect: k.d2(), radiusX: r, radiusY: r }).ok().map(Into::into)).flatten();
-            let mut p = D2D1_LAYER_PARAMETERS1 { contentBounds: k.d2(), geometricMask: ManuallyDrop::new(maske), maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: BIRIM, opacity: opak, opacityBrush: ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS1_NONE };
-            self.g.PushLayer(&p, None::<&ID2D1Layer>);
-            ManuallyDrop::drop(&mut p.geometricMask);
-        }
-        let _kapat = Kapat(self.g.clone(), true);
-        let e = self.kirpma.last().copied().unwrap_or(self.alan);
-        self.kirpma.push(e.kesisim(&self.disari(k)));
-        let s = f(self);
-        self.kirpma.pop();
-        s
-    }
+    pub fn katman<T>(&mut self, k: Kutu, r: f32, opak: f32, f: impl FnOnce(&mut Self) -> T) -> T { self.sarili(Komut::Katman(k, r, opak, None), Some(k), f) }
+    /// Yalnız `y` yolunun içini çizer (`k`: yolun sınırı).
+    pub fn yolda<T>(&mut self, y: &Yol, k: Kutu, f: impl FnOnce(&mut Self) -> T) -> T { self.sarili(Komut::Katman(k, 0.0, 1.0, Some(y.clone())), None, f) }
     /// İçeriği `merkez` etrafında ölçekler ve kaydırır (etkileşim bölgeleri de birlikte taşınır).
     pub fn donustur<T>(&mut self, dx: f32, dy: f32, olcek: f32, merkez: Vector2, f: impl FnOnce(&mut Self) -> T) -> T {
         let y = Matrix3x2 { m11: olcek, m12: 0.0, m21: 0.0, m22: olcek, m31: merkez.x * (1.0 - olcek) + dx, m32: merkez.y * (1.0 - olcek) + dy };
@@ -349,13 +342,14 @@ impl<'a> Ciz<'a> {
         let (s, c) = derece.to_radians().sin_cos();
         self.matris(Matrix3x2 { m11: c, m12: s, m21: -s, m22: c, m31: m.x - m.x * c + m.y * s, m32: m.y - m.x * s - m.y * c }, f)
     }
-    fn matris<T>(&mut self, y: Matrix3x2, f: impl FnOnce(&mut Self) -> T) -> T {
+    /// İçeriği verilen dönüşümle çizer (geçerli dönüşümün üstüne).
+    pub fn matris<T>(&mut self, y: Matrix3x2, f: impl FnOnce(&mut Self) -> T) -> T {
         let e = self.donusum;
         self.donusum = carp(&y, &e);
-        unsafe { self.g.SetTransform(&self.donusum) };
+        self.ekle(Komut::Donusum(self.donusum));
         let s = f(self);
         self.donusum = e;
-        unsafe { self.g.SetTransform(&self.donusum) };
+        self.ekle(Komut::Donusum(e));
         s
     }
     /// Yerel kutunun pencere koordinatı.
@@ -396,6 +390,6 @@ impl<'a> Ciz<'a> {
 }
 
 /// a sonra b.
-fn carp(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
+pub(super) fn carp(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 { m11: a.m11 * b.m11 + a.m12 * b.m21, m12: a.m11 * b.m12 + a.m12 * b.m22, m21: a.m21 * b.m11 + a.m22 * b.m21, m22: a.m21 * b.m12 + a.m22 * b.m22, m31: a.m31 * b.m11 + a.m32 * b.m21 + b.m31, m32: a.m31 * b.m12 + a.m32 * b.m22 + b.m32 }
 }
