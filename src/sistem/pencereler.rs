@@ -12,7 +12,7 @@ use windows::{
     Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation},
     Win32::{
         Foundation::*, Graphics::{Dwm::*, Gdi::*}, Storage::{EnhancedStorage::PKEY_AppUserModel_ID, Packaging::Appx::GetApplicationUserModelId},
-        System::{Com::{CoTaskMemFree, StructuredStorage::PropVariantToStringAlloc}, LibraryLoader::GetModuleHandleW, Power::*, RemoteDesktop::*, SystemServices::GUID_SESSION_DISPLAY_STATUS, Threading::*},
+        System::{Com::{CoTaskMemFree, StructuredStorage::PropVariantToStringAlloc}, LibraryLoader::{GetModuleHandleW, GetProcAddress}, Power::*, RemoteDesktop::*, SystemServices::GUID_SESSION_DISPLAY_STATUS, Threading::*},
         UI::{Accessibility::*, HiDpi::*, Shell::{PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow}, *}, WindowsAndMessaging::*},
     },
     core::*,
@@ -94,7 +94,14 @@ fn tara(e: &Ekran, biz: u32) -> Vec<Bakis> {
     extern "system" fn topla(h: HWND, l: LPARAM) -> BOOL { unsafe { if IsWindowVisible(h).as_bool() { (*(l.0 as *mut Vec<HWND>)).push(h) } } true.into() }
     let mut l: Vec<HWND> = Vec::with_capacity(128);
     unsafe { let _ = EnumWindows(Some(topla), LPARAM(&mut l as *mut _ as isize)); }
-    l.into_iter().map(|h| bak(h, e, biz)).collect()
+    l.into_iter().map(|h| { let mut b = bak(h, e, biz); if b.sinif == "Ghost" { asli(&mut b) } b }).collect()
+}
+/// Yanıt vermeyen pencerenin yerine Windows'un koyduğu kopya: asıl pencerenin numarasıyla anılır ki bardaki yeri değişmesin.
+fn asli(b: &mut Bakis) {
+    type F = unsafe extern "system" fn(HWND) -> HWND;
+    static ASIL: std::sync::OnceLock<Option<F>> = std::sync::OnceLock::new();
+    let f = ASIL.get_or_init(|| unsafe { GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("HungWindowFromGhostWindow"))).map(|f| std::mem::transmute::<_, F>(f)) });
+    if let Some(h) = f.map(|f| unsafe { f(w(b.h)) }).filter(|h| !h.is_invalid()) { (b.h, b.kok, b.pid) = (no(h), no(h), pencere_pid(h)) }
 }
 
 // ---------- kimlik (arka planda; pencere başına bir kez, HWND + süreç numarasıyla saklanır)
@@ -279,7 +286,8 @@ impl Gozlem {
 
         let eski = self.son.take();
         let tanidik = |h: isize| eski.as_ref().is_some_and(|m| m.pencereler.iter().any(|p| p.h == h));
-        let ait: Vec<&Bakis> = l.iter().filter(|b| bara_ait(b, self.biz, tanidik(b.h), self.masaustu)).collect();
+        let mut gorulen = std::collections::HashSet::new();
+        let ait: Vec<&Bakis> = l.iter().filter(|b| bara_ait(b, self.biz, tanidik(b.h), self.masaustu) && gorulen.insert(b.h)).collect();
         self.kimlikle(&ait, z);
         let pencereler: Vec<PencereBilgi> = ait.iter().map(|b| { let k = self.kimlikler.get(&(b.h, b.pid)).and_then(|x| x.k.clone()).unwrap_or_default(); PencereBilgi { h: b.h, pid: b.pid, exe: k.exe, kimlik: k.kimlik, baslik: b.baslik.clone(), kucuk: b.kucuk } }).collect();
 
@@ -300,7 +308,7 @@ impl Gozlem {
     fn yer_kancasi(&mut self, on: HWND) {
         let p = pencere_pid(on);
         if self.yer.as_ref().map(|y| y.0) == Some(p) { return }
-        self.yer = if p == 0 || p == self.biz { None } else { kanca(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, p, 0).map(|k| (p, k)) };
+        self.yer = if p == 0 { None } else { kanca(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, p, 0).map(|k| (p, k)) };
     }
     /// Bilinmeyen kimlikleri arka plana sorar, kısa süre bekler: çoğu yetişir ve simge ilk seferde doğru çıkar; geciken sonra işlenir.
     fn kimlikle(&mut self, ait: &[&Bakis], z: u64) {
@@ -352,6 +360,11 @@ mod sinama {
         let b = Instant::now(); g.bak();
         println!("ilk bakış {ilk:.1} ms · sonraki {:.1} ms · pencere {} · kanca {} · Win+D {}", b.elapsed().as_secs_f64() * 1e3, g.son.as_ref().unwrap().pencereler.len(), g.kancalar.len(), g.masaustu);
         assert_eq!(g.kancalar.len(), 5);
+        drop(g);
+        let sure = || { let (mut a, mut c, mut k, mut u) = Default::default(); unsafe { GetProcessTimes(GetCurrentProcess(), &mut a, &mut c, &mut k, &mut u).unwrap(); } (k.dwLowDateTime + u.dwLowDateTime) as f64 / 1e4 };
+        izle(|_| {}); std::thread::sleep(Duration::from_secs(1)); let once = sure(); std::thread::sleep(Duration::from_secs(8));
+        println!("gözlem 8 saniyede {:.1} ms işlemci", sure() - once);
+        assert!(kilit(&SON).is_some());
     }
     #[test] fn bizim_komut_satiri() { assert!(komut_satiri(std::process::id()).is_some_and(|k| !k.is_empty())); assert!(uygulama_kimligi(std::process::id()).is_none()); }
 }

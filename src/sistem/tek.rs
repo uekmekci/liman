@@ -51,7 +51,7 @@ fn sureli(h: HANDLE, ms: u32, f: impl FnOnce(*mut OVERLAPPED) -> Result<()>) -> 
         match f(&mut o) {
             Ok(()) => {}
             Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => if WaitForSingleObject(olay.0, ms) != WAIT_OBJECT_0 { let _ = CancelIoEx(h, Some(&o)); },
-            Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => return Some(0),
+            Err(e) if [ERROR_PIPE_CONNECTED, ERROR_NO_DATA].iter().any(|k| e.code() == k.to_hresult()) => return Some(0), // karşı taraf çoktan bağlandı (ve belki gitti)
             Err(_) => return None,
         }
         let mut n = 0;

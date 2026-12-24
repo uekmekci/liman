@@ -84,9 +84,9 @@ fn gezgin_ayarla(s: &mut impl Sistem, ac: bool, exe: &str) -> bool {
 // ---------- gerçek Windows
 struct Win { gorevler: Option<ITaskFolder> }
 impl Win {
-    /// Arka plan iş parçacığında (COM açık) kurulur; Görev Zamanlayıcı kapalıysa görevsiz çalışır.
+    /// Görev Zamanlayıcı kapalıysa görevsiz çalışır.
     fn yeni() -> Win {
-        let b = || -> Result<ITaskFolder> { unsafe { let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?; let v = VARIANT::default(); s.Connect(&v, &v, &v, &v)?; s.GetFolder(&BSTR::from("\\")) } };
+        let b = || -> Result<ITaskFolder> { unsafe { let _ = CoIncrementMTAUsage(); let s: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?; let v = VARIANT::default(); s.Connect(&v, &v, &v, &v)?; s.GetFolder(&BSTR::from("\\")) } };
         Win { gorevler: b().map_err(|e| ayar::kaydet_satir("hata.txt", &format!("Görev Zamanlayıcı açılamadı: {:08X}", e.code().0))).ok() }
     }
 }
@@ -111,7 +111,7 @@ pub fn oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(mo
 pub fn kur(ac: bool, f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(ac)) } is_sonra(move || ayarla(&mut Win::yeni(), ac, &exe(), &sid()), f) }
 /// Exe taşındıysa kaydı düzeltir (açılışta, düşük öncelikte). Zorla kapatılmış önceki kopyadan gizli kalan görev çubuğunu da geri getirir.
 pub fn onar() { if !sinamada() { is(|| { super::cubuk::artigi_temizle_esz(); onar_esz(); }) } }
-/// `--acilis`: onarır ve sonucu söyler ("kapalı", "yerinde", "görev", "kayıt"). COM açık olmalı.
+/// `--acilis`: onarır ve sonucu söyler ("kapalı", "yerinde", "görev", "kayıt").
 pub fn onar_esz() -> &'static str { onar_ic(&mut Win::yeni(), &exe(), &sid()) }
 /// Klasörler Windows Gezgini yerine Dosyalar ile açılsın mı.
 pub fn gezgin_oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(false)) } is_sonra(|| gezgin_acik(&Win { gorevler: None }), f) }

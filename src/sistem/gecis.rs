@@ -168,7 +168,7 @@ static NO: AtomicU64 = AtomicU64::new(0);
 /// Yalnız en yeni geçiş kalır; kapatmalar atlanmaz.
 fn sirala(l: &mut VecDeque<Istek>, i: Istek) { if i.ne == Ne::Kapat { if !l.contains(&i) { l.push_back(i) } } else { l.retain(|x| x.ne == Ne::Kapat); l.push_back(i) } }
 pub fn iste(i: Istek) {
-    if crate::cekirdek::sinamada() || i.h == 0 { return }
+    if crate::cekirdek::sinamada() || i.h == 0 || i.pid == 0 { return } // süreci bilinmeyen pencere kapanmıştır; numarası başkasında olabilir
     let mut s = kilit(&SIRA);
     if i.ne != Ne::Kapat { NO.fetch_add(1, SeqCst); }
     sirala(&mut s.l, i);
