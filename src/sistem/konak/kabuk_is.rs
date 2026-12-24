@@ -25,7 +25,8 @@ fn programi(o: &IShellItem2) -> String {
     const ARACI: [&str; 13] = ["cmd", "powershell", "pwsh", "control", "mmc", "rundll32", "explorer", "msiexec", "wscript", "cscript", "java", "javaw", "pythonw"];
     if !diskte(&h) || !h.to_ascii_lowercase().ends_with(".exe") || ARACI.contains(&govde(&h).to_ascii_lowercase().as_str()) && !ozellik(o, &PKEY_Link_Arguments).is_empty() { String::new() } else { h }
 }
-/// "Tüm uygulamalar" (`shell:AppsFolder`), ada göre sıralı. Bir öğe bile okunamazsa None: eksik liste "kaldırıldı" sanılmasın.
+/// "Tüm uygulamalar" (`shell:AppsFolder`), ada göre sıralı. Sayım yarıda kesilirse None: eksik liste "kaldırıldı" sanılmasın.
+/// Tek tek okunamayan öğe (bozuk kayıt, boş ad) atlanır: biri yüzünden bütün liste sonsuza dek "okunamadı" kalmasın.
 pub fn uygulamalar() -> Option<Vec<Kurulu>> {
     unsafe {
         let k: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None).ok()?;
@@ -36,9 +37,8 @@ pub fn uygulamalar() -> Option<Vec<Kurulu>> {
             e.Next(&mut b, Some(&mut n)).ok()?;
             if n == 0 { break }
             for o in b.into_iter().take(n as usize) {
-                let o: IShellItem2 = o?.cast().ok()?;
-                let ad = yazi(o.GetDisplayName(SIGDN_NORMALDISPLAY))?;
-                let no = yazi(o.GetDisplayName(SIGDN_PARENTRELATIVEPARSING))?;
+                let Some(o) = o.and_then(|o| o.cast::<IShellItem2>().ok()) else { continue };
+                let (Some(ad), Some(no)) = (yazi(o.GetDisplayName(SIGDN_NORMALDISPLAY)), yazi(o.GetDisplayName(SIGDN_PARENTRELATIVEPARSING))) else { continue };
                 let (paket, hedef) = (ozellik(&o, &PAKET_KLASORU), ozellik(&o, &PKEY_Link_TargetParsingPath));
                 l.push(Kurulu { u: Uygulama { ad, yol: format!("{UYGULAMALAR}{no}"), exe: programi(&o) }, iz: if hedef.is_empty() { paket } else { hedef } });
             }

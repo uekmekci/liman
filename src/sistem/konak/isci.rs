@@ -240,11 +240,14 @@ mod sinama {
             unsafe { let _ = windows::Win32::System::Ole::OleInitialize(None); SHParseDisplayName(&HSTRING::from(k2.as_path()), None, &mut p, 0, None).unwrap(); }
             izle(&[Some(Pidl(p))], Duration::from_millis(300), move |_| { let _ = g.send(()); })
         });
-        std::thread::sleep(Duration::from_millis(500));
-        assert!(a.try_recv().is_err());
-        for i in 0..5 { std::fs::write(k.join(format!("{i}.lnk")), b"x").unwrap(); std::thread::sleep(Duration::from_millis(40)); }
-        a.recv_timeout(Duration::from_secs(5)).expect("değişiklik bildirilmedi");
-        std::thread::sleep(Duration::from_millis(500)); assert!(a.try_recv().is_err(), "birleştirilmedi");
-        std::fs::remove_file(k.join("0.lnk")).unwrap(); a.recv_timeout(Duration::from_secs(5)).expect("silme bildirilmedi");
+        // Kabuk bildirimleri kendi sırasıyla, yüklü bilgisayarda saniyeler sonra dağıtır; kaydın bittiğini de söylemez: süre tutulmaz, olay beklenir.
+        let durul = || { let mut n = 0; while a.recv_timeout(Duration::from_millis(1500)).is_ok() { n += 1 } n };
+        assert_eq!(durul(), 0, "değişiklik yokken bildirim");
+        let mut ilk = 0;
+        while a.recv_timeout(Duration::from_secs(2)).is_err() { ilk += 1; assert!(ilk < 30, "değişiklik bildirilmedi"); std::fs::write(k.join(format!("ilk{ilk}.lnk")), b"x").unwrap(); }
+        durul();
+        for i in 0..8 { std::fs::write(k.join(format!("{i}.lnk")), b"x").unwrap(); }
+        a.recv_timeout(Duration::from_secs(60)).expect("toplu değişiklik bildirilmedi"); assert!(durul() < 3, "birleştirilmedi");
+        std::fs::remove_file(k.join("0.lnk")).unwrap(); a.recv_timeout(Duration::from_secs(60)).expect("silme bildirilmedi");
     }
 }

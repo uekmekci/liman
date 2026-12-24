@@ -105,7 +105,7 @@ fn boylar(yol: &str, no: i32) -> Option<Vec<u32>> {
     unsafe {
         let m = LoadLibraryExW(&HSTRING::from(yol), None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE).ok()?;
         let mut d = (no.max(0), None);
-        if no < 0 { d.1 = Some(FindResourceW(Some(m), PCWSTR(-no as usize as _), RT_GROUP_ICON)) } else { let _ = EnumResourceNamesW(Some(m), RT_GROUP_ICON, Some(sirada), &mut d as *mut _ as isize); }
+        if no < 0 { d.1 = Some(FindResourceW(Some(m), PCWSTR(no.unsigned_abs() as usize as _), RT_GROUP_ICON)) } else { let _ = EnumResourceNamesW(Some(m), RT_GROUP_ICON, Some(sirada), &mut d as *mut _ as isize); }
         let l = d.1.filter(|k| !k.is_invalid()).and_then(|k| { let p = LockResource(LoadResource(Some(m), k).ok()?); (!p.is_null()).then(|| oku(std::slice::from_raw_parts(p as *const u8, SizeofResource(Some(m), k) as usize), 14))? });
         let _ = FreeLibrary(m);
         l

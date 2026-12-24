@@ -296,7 +296,7 @@ impl Bekci {
     fn teslim(&mut self, a: &Anahtar, r: Option<Resim>) {
         let Some(b) = self.bekleyen.remove(a) else { return };
         match &r {
-            Some(r) => { kilit(&BELLEK).koy(a.clone(), r.clone(), false); self.bellek_vakti = Some(Instant::now() + self.bellek_bosta); if let Some((k, m)) = b.kayit { let r = r.clone(); is(move || PAKET.koy(k, m, &r)) } }
+            Some(r) => { kilit(&BELLEK).koy(a.clone(), r.clone(), false); self.bellek_vakti = Some(Instant::now() + self.bellek_bosta); if let Some((k, m)) = b.kayit { let r = r.clone(); is_yolda(Path::new("*paket"), move || PAKET.koy(k, m, &r)) } } // yüzlerce simge birden gelince havuz iş parçacığıyla dolmasın
             None => { if self.olumsuz.len() > 2000 { self.olumsuz.clear() } self.olumsuz.insert(a.clone(), Instant::now()); }
         }
         ui(move || for f in b.geri { f(r.clone()) })
