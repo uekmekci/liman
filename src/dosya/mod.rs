@@ -9,6 +9,8 @@ impl Gorunum for Gezgin {
     fn ciz(&mut self, c: &mut Ciz) {
         let p = c.p.clone();
         for f in std::mem::take(&mut self.odak_istek) { f(c.gi) }
+        let ad = yol::ad(self.yer().hedef()).to_string();
+        if self.baslik != ad { p.baslik(&format!("{ad} – Dosyalar")); self.baslik = ad }
         self.hedefler.clear();
         self.simgeler.kare_basi();
         c.dolgu(c.alan, 0.0, t().panel);
@@ -27,7 +29,6 @@ impl Gorunum for Gezgin {
         self.gezinti_ciz(c, gez);
         let ok = 4.0 * 34.0 + 10.0;
         self.oneri_ciz(c, kutu(gez.x + ok, gez.y + 50.0, 360.0, 0.0));
-        if !self.sorular.is_empty() { c.gi.perde() }
         self.baslik_ciz(c);
         self.soru_ciz(c);
         self.simgeler.kare_sonu(&p);
@@ -40,6 +41,8 @@ impl Gorunum for Gezgin {
                 match d { Dugme::Geri if self.sorular.is_empty() => self.geri(p), Dugme::Ileri if self.sorular.is_empty() => self.ileri(p), _ => return false }
                 true
             }
+            // sekmelerin üstünde teker: yan sekmeye
+            Olay::Teker { y, dikey, .. } if *y < ust::CIZGI && *dikey != 0.0 && self.sorular.is_empty() => { let i = if *dikey > 0.0 { self.aktif.checked_sub(1) } else { Some(self.aktif + 1) }; if let Some(i) = i { self.sekme_sec(i, p) } true }
             Olay::Tus { tus, ctrl, shift, alt, .. } => self.tus(*tus, *ctrl, *shift, *alt, p),
             Olay::Yazi(k) => self.harf(*k, p),
             Olay::Boyut | Olay::Tasindi => { self.boyutlandi(p); false }

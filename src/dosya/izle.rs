@@ -93,9 +93,9 @@ unsafe fn dongu(klasor: &str, gizli: bool, dur: HANDLE) {
         let mut ov = OVERLAPPED { hEvent: io, ..Default::default() };
         let oku = |t: &mut Vec<u32>, ov: &mut OVERLAPPED| ReadDirectoryChangesW(HANDLE(H.get() as _), t.as_mut_ptr() as _, (TAMPON * 4) as u32, false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_ATTRIBUTES, None, Some(ov), None);
         let mut suruyor = oku(&mut t, &mut ov).is_ok();
-        let (mut bekleyen, mut ilk, mut son, mut kacti, mut son_bastan) = (Vec::new(), Instant::now(), Instant::now(), false, None::<Instant>);
+        let (mut bekleyen, mut ilk, mut son, mut kacti) = (Vec::new(), Instant::now(), Instant::now(), false);
         loop {
-            let ver_vakti = if kacti { son_bastan.map_or(son, |s| s + Duration::from_secs(1)).max(son + Duration::from_millis(120)) } else { (son + Duration::from_millis(120)).min(ilk + Duration::from_millis(500)) };
+            let ver_vakti = (son + Duration::from_millis(120)).min(ilk + Duration::from_millis(500));
             let ms = if bekleyen.is_empty() && !kacti { INFINITE } else { ver_vakti.saturating_duration_since(Instant::now()).as_millis() as u32 + 1 };
             let s = MsgWaitForMultipleObjectsEx(Some(&[dur, io]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if s == WAIT_OBJECT_0 { break }
@@ -119,7 +119,7 @@ unsafe fn dongu(klasor: &str, gizli: bool, dur: HANDLE) {
             }
             if (kacti || !bekleyen.is_empty()) && Instant::now() >= ver_vakti {
                 let l = std::mem::take(&mut bekleyen);
-                if std::mem::take(&mut kacti) { son_bastan = Some(Instant::now()); ver(Haber::BastanOku) }
+                if std::mem::take(&mut kacti) { ver(Haber::BastanOku) }
                 else { ver(Haber::Degisti(topla(l).into_iter().map(|(eski, ad)| Degisim { satir: tek_esz(klasor, &ad).filter(|s| gizli || s.oz & GIZLI == 0), eski, ad }).collect())) }
             }
         }

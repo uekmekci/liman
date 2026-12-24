@@ -61,6 +61,8 @@ impl Yer {
     pub fn aranan(&self) -> Aranan { if self.arama.is_some() { Aranan::default() } else { Aranan::yeni(&self.suz) } }
     pub fn secili(&self, i: usize) -> bool { self.gor.get(i).is_some_and(|s| self.secim.var(s.no)) }
     pub fn secililer(&self) -> Vec<Arc<Satir>> { if self.secim.adet() == 0 { vec![] } else { self.gor.iter().filter(|s| self.secim.var(s.no)).cloned().collect() } }
+    /// Seçili olan tek satır.
+    pub fn tek(&self) -> Option<&Arc<Satir>> { if self.secim.adet() != 1 { return None } self.odak.filter(|i| self.secili(*i)).and_then(|i| self.gor.get(i)).or_else(|| self.gor.iter().find(|s| self.secim.var(s.no))) }
     pub fn secili_yollar(&self) -> Vec<String> { self.secililer().iter().map(|s| s.tam(&self.yol)).collect() }
     pub fn boyutu(&self, s: &Satir) -> Option<u64> { if s.klasor { self.boyutlar.get(&s.no).copied() } else { Some(s.boyut) } }
     /// İçinde dosya işlemi yapılabilir mi.

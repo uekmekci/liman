@@ -32,7 +32,7 @@ pub struct Gezgin {
     pub hedefler: Vec<(Kutu, Hedef, u64)>, pub ustunde: Option<(u64, f64)>,
     /// Odaktaki satırın yeri: menü tuşu orada açar.
     pub odak_kutu: Kutu,
-    pub soru_no: u64,
+    pub soru_no: u64, pub baslik: String,
     pub odak_istek: Vec<OdakIstek>,
     sayac: u64, olcu: (f32, f32), kayit: usize, sakla: Option<Durum>,
 }
@@ -40,7 +40,7 @@ pub struct Gezgin {
 impl Gezgin {
     /// `acilan`: dışarıdan verilen klasör; yoksa son oturum.
     pub fn olustur(d: Durum, sik: Vec<String>, acilan: Option<String>) -> Gezgin {
-        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
+        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, baslik: String::new(), odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
         match acilan {
             Some(y) => { g.sekme_ekle(y); g.sakla = Some(d) }
             None => {
@@ -246,7 +246,7 @@ impl Gezgin {
         y.arama = None;
         y.boyutlar.clear(); y.alinti.clear();
         if farkli { (y.hepsi, y.gor, y.odak, y.capa) = Default::default(); y.birak(); (y.kay, y.kay_kur, y.bos_alan) = (0.0, true, None) }
-        if yazi_kutusu { self.kement = None; p.baslik(&format!("{} – Dosyalar", yol::ad(&hedef))); }
+        if yazi_kutusu { self.kement = None }
         self.kaydet(p);
     }
     /// `kesin`: liste tam; aranan yoksa artık bekleme.
@@ -283,7 +283,7 @@ impl Gezgin {
         if yerler::ag_surucusu(&yer) { return }
         is(move || {
             let var = |y: &str| std::path::Path::new(y).is_dir();
-            if var(&yer) { return posta.gonder(move |g, p| { if g.bul(no).is_some_and(|y| y.bilet == bilet) { g.yukle(no, yer, Nasil::Yenile, p) } }) }
+            if var(&yer) { return posta.gonder(move |g, p| { if g.bul(no).is_some_and(|y| y.bilet == bilet && dongu::zaman() - y.son_okuma > 2.0) { g.yukle(no, yer, Nasil::Yenile, p) } }) }
             let u = yol::zincir(&yer).into_iter().rev().find(|y| *y == yol::PC || var(y)).unwrap_or_else(|| yol::PC.into());
             posta.gonder(move |g, p| if g.bul(no).is_some_and(|y| yol::ayni(&y.yol, &yer)) { g.yukle(no, u, Nasil::Yeni, p); g.bildir(format!("“{}” artık yok", yol::ad(&yer)), true, p) });
         });
@@ -293,11 +293,17 @@ impl Gezgin {
     fn haber(&mut self, iz: (u64, u64), h: Haber, p: &Pencere) {
         let no = iz.0;
         let Some(y) = self.bul(no) else { return };
-        if let Some(u) = y.yukleme.as_mut().filter(|u| u.izleyici.as_ref().is_some_and(|i| i.0 == iz)) { if let Haber::Degisti(d) = h { u.bekleyen.extend(d) } return }
-        if y.izleyici.as_ref().is_none_or(|i| i.0 != iz) { return }
+        let yeni = y.yukleme.as_mut().filter(|u| u.izleyici.as_ref().is_some_and(|i| i.0 == iz));
+        if yeni.is_none() && y.izleyici.as_ref().is_none_or(|i| i.0 != iz) { return }
         match h {
-            Haber::Degisti(d) => { y.bekleyen.extend(d); self.bekleyeni_isle(no, p) }
-            Haber::BastanOku => { let yer = y.yol.clone(); if y.yukleme.is_none() && y.arama.is_none() && y.adlanan.is_none() { self.yukle(no, yer, Nasil::Yenile, p) } }
+            Haber::Degisti(d) => { if let Some(u) = yeni { u.bekleyen.extend(d) } else { y.bekleyen.extend(d); self.bekleyeni_isle(no, p) } }
+            // çok değişen klasör en çok saniyede bir baştan okunur
+            Haber::BastanOku => {
+                let (kalan, yer) = (1.0 - (dongu::zaman() - y.son_okuma), y.yol.clone());
+                if y.yukleme.is_some() || y.adlanan.is_some() || kalan > 0.0 { let posta = p.posta::<Gezgin>(); sonra((kalan * 1000.0).max(250.0) as u32, move || posta.gonder(move |g, p| g.haber(iz, Haber::BastanOku, p))); }
+                else if y.arama.is_none() { self.yukle(no, yer, Nasil::Yenile, p) }
+            }
+            _ if yeni.is_some() => {}
             Haber::Yitti => self.yitti(no, p),
             Haber::Cikariliyor(_gonderen) => {
                 let s = yol::surucu(&y.yol).unwrap_or("").to_string();
@@ -440,8 +446,10 @@ impl Gezgin {
     /// Pencere kapanıyor: önce gizle, sonra yaz ve çık.
     pub fn kapanis(&mut self, p: &Pencere) {
         let suren = self.isler.len();
-        if suren > 0 && !matches!(self.sorular.front(), Some(Soru::Onay { .. })) {
-            return self.sor(Soru::onay("İşlem sürüyor", &format!("{} Pencereyi kapatırsan yarıda kalır.", if suren == 1 { "Bir dosya işlemi henüz bitmedi.".into() } else { format!("{suren} dosya işlemi henüz bitmedi.") }), "Durdur ve kapat", true, |g, p| { for i in g.isler.drain(..) { i.iptal.et() } g.kapanis(p) }), p);
+        if suren > 0 {
+            const DUR: &str = "Durdur ve kapat";
+            if self.sorular.iter().any(|s| matches!(s, Soru::Onay { dugme, .. } if dugme == DUR)) { return }
+            return self.sor(Soru::onay("İşlem sürüyor", &format!("{} Pencereyi kapatırsan yarıda kalır.", if suren == 1 { "Bir dosya işlemi henüz bitmedi.".into() } else { format!("{suren} dosya işlemi henüz bitmedi.") }), DUR, true, |g, p| { for i in g.isler.drain(..) { i.iptal.et() } g.kapanis(p) }), p);
         }
         self.oniz.birak("");
         if sinamada() { return p.kapat() }

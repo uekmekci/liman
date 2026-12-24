@@ -10,6 +10,8 @@ const TEPE: f32 = 7.0;
 const SEKME: (f32, f32) = (76.0, 210.0);
 const BASLIK_DUGME: f32 = 46.0;
 
+/// Çizginin üstündeki gök: gövdeden koyu, o anki gökten renk almış. Yazı okunaklı kalacak kadar.
+fn gok_rengi(panel: Renk, g: &gok::Gok) -> (Renk, Renk) { (panel.karis(Renk::SIYAH, 0.34).karis(g.ust, 0.22), panel.karis(Renk::SIYAH, 0.22).karis(g.ufuk, 0.13)) }
 /// Yatay çizgi; [x0, x1] arasında `tepe`ye kabarır. `kapali`: kabarmanın gövdesi.
 fn kabarma(w: f32, x0: f32, x1: f32, tepe: f32, kapali: bool) -> Yol {
     let (l, h) = (CIZGI, CIZGI - tepe);
@@ -44,7 +46,8 @@ impl Gezgin {
         let (t, g, w) = (t(), gok::simdi(), c.alan.w);
         let p = c.p.clone();
         // gök
-        c.gecis_dikey(kutu(0.0, 0.0, w, CIZGI), 0.0, &[(0.0, t.panel.karis(Renk::SIYAH, 0.34).karis(g.ust, 0.22)), (1.0, t.panel.karis(Renk::SIYAH, 0.16).karis(g.ufuk, 0.15))]);
+        let (ust, alt) = gok_rengi(t.panel, &g);
+        c.gecis_dikey(kutu(0.0, 0.0, w, CIZGI), 0.0, &[(0.0, ust), (1.0, alt)]);
         c.tasima_alani(kutu(0.0, 0.0, w, CIZGI));
         let mut a = kutu(11.0, 0.0, w - 11.0 - 3.0 * BASLIK_DUGME, CIZGI);
         let yk = a.sol(34.0).ortala(34.0, 30.0);
@@ -110,7 +113,7 @@ impl Gezgin {
         });
         let son = (a.x + bas(n_) - kay).min(a.x + a.w);
         if c.simge_dugme(kutu(son + 6.0, TEPE + 1.0, 30.0, 28.0), simge::EKLE, "Yeni sekme (Ctrl+T)").tik { let y = self.yer().hedef().to_string(); p.posta::<Gezgin>().gonder(move |g, p| g.sekme_ac(y, p)) }
-        // pencere düğmeleri
+        if !self.sorular.is_empty() { c.gi.perde() } // yalnız soru ve pencere düğmeleri etkileşir
         for (i, (s, ad)) in [(simge::PENCERE_KUCULT, "Simge durumuna küçült"), (if p.kaplandi() { simge::PENCERE_ONCEKI } else { simge::PENCERE_KAPLA }, if p.kaplandi() { "Önceki boyut" } else { "Ekranı kapla" }), (simge::KAPAT, "Kapat")].into_iter().enumerate() {
             let k = kutu(w - (3 - i) as f32 * BASLIK_DUGME, 0.0, BASLIK_DUGME, 34.0);
             let e = c.bolge_ayrinti(kimlik(("baslik-d", i)), k, Imlec::Ok, false, ad, Rol::Dugme);
@@ -150,7 +153,8 @@ impl Gezgin {
         a.w -= 14.0;
         let y = self.yer();
         let (geri, ileri, ust) = (!y.geri.is_empty(), !y.ileri.is_empty(), y.yol != yol::PC || y.arama.is_some());
-        let mut d = |c: &mut Ciz, a: &mut Kutu, s, ad: &str, etkin| c.simge_dugme_ayrinti(kimlik(("sd", ad)), a.sol(34.0).ortala(34.0, 34.0), s, ad, false, etkin).tik;
+        let lid = liste_id(self.sagda);
+        let d = |c: &mut Ciz, a: &mut Kutu, s, ad: &str, etkin| { let e = c.simge_dugme_ayrinti(kimlik(("sd", ad)), a.sol(34.0).ortala(34.0, 34.0), s, ad, false, etkin); if e.tik && !e.halka { c.gi.odakla(lid) } e.tik };
         if d(c, &mut a, simge::OK_SOL, "Geri (Alt+Sol)", geri) { self.geri(&p) }
         if d(c, &mut a, simge::OK_SAG, "İleri (Alt+Sağ)", ileri) { self.ileri(&p) }
         if d(c, &mut a, simge::OK_UST, "Üst klasör (Geri tuşu)", ust) { self.yukari(&p) }
@@ -162,9 +166,9 @@ impl Gezgin {
         a.sag(10.0);
         // komutlar
         let y = self.yer();
-        let (liste, sec, tek) = (yol::liste(&y.yol), y.secim.adet(), y.secim.adet() == 1);
+        let (liste, sec) = (yol::liste(&y.yol), y.secim.adet());
         let islem = sec > 0 && !liste && y.hazir;
-        let sanal_tek = tek && y.secili_yollar().iter().any(|y| yol::sanal(y));
+        let sanal_tek = y.tek().is_some_and(|s| yol::sanal(&s.tam(&y.yol)));
         let ozellik = if sec > 0 { !sanal_tek && !yol::ftp(&y.yol) } else { !yol::sanal(&y.yol) && y.yol != yol::PC };
         let yazilir = y.yazilir();
         if genis {
@@ -285,7 +289,9 @@ impl Gezgin {
         let p = c.p.clone();
         let mut a = k;
         a.w -= 10.0;
-        let mut d = |c: &mut Ciz, s, ad: &str, secili| { let k = a.sag(34.0).ortala(32.0, 28.0); (c.simge_dugme_ayrinti(kimlik(("sd", ad)), k, s, ad, secili, true).tik, k) };
+        let lid = liste_id(self.sagda);
+        // fareyle tıklanınca klavye listede kalır
+        let mut d = |c: &mut Ciz, s, ad: &str, secili| { let k = a.sag(34.0).ortala(32.0, 28.0); let e = c.simge_dugme_ayrinti(kimlik(("sd", ad)), k, s, ad, secili, true); if e.tik && !e.halka { c.gi.odakla(lid) } (e.tik, k) };
         if d(c, simge::PANEL_SAG, "Önizleme bölmesi (Alt+P)", self.oniz_acik).0 { self.oniz_degis(&p) }
         if d(c, simge::IKI_BOLME, "Çift bölme (F6)", self.cift).0 { self.cift_degis(&p) }
         if d(c, simge::IZGARA, "Karo görünümü: küçük resimler (Ctrl+Shift+2)", self.karo).0 { self.karo_degis(&p) }
@@ -316,6 +322,7 @@ impl Gezgin {
             c.yazi(kx, &b.yazi, yazi.renk(if b.hata { t.uyari } else { t.yazi }));
             a.sol(10.0);
             if b.geri && baglanti(c, a.sol(56.0), "Geri al") { self.bildirim = None; self.geri_al(false, &p) }
+            if a.w > 220.0 { a.sol(14.0); let m = self.durum_yazisi(c); c.yazi(a, &m, yazi.renk(t.soluk.alfa(0.8))); }
             return;
         }
         let m = self.durum_yazisi(c);
@@ -349,3 +356,15 @@ fn baglanti(c: &mut Ciz, k: Kutu, ad: &str) -> bool {
     e.tik
 }
 pub fn sutun_adi(s: Sutun) -> &'static str { match s { Sutun::Ad => "Ad", Sutun::Tarih => "Değiştirilme", Sutun::Tur => "Tür", Sutun::Boyut => "Boyut" } }
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    #[test] fn gokte_yazi_okunur() {
+        for d in [0xFFFFFF, 0x808080, 0xE8A58C, 0x2E7D32, 0x1565C0, 0xFFEB3B] { let p = gok::govde_rengi(Renk::h(d)); for s in 0..48 {
+            let g = gok::Gok::hesapla(41.0, 29.0, 1_797_984_000 + s * 1800);
+            let (t, (u, a)) = (g.tema(p), gok_rengi(p, &g));
+            for z in [u, a] { let k = t.soluk.ustune(z).karsitlik(z); assert!(k >= 4.5, "{d:06X} {s}: {k}") }
+        } }
+    }
+}

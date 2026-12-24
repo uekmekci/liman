@@ -44,7 +44,7 @@ impl Gezgin {
     /// Seçim değiştiyse yeni önizlemeyi hazırlatır. Hızlı gezinirken yalnız son öğe yüklenir.
     pub fn oniz_guncelle(&mut self, p: &Pencere) {
         let y = self.yer();
-        let tek = if y.secim.adet() == 1 { y.secililer().first().cloned() } else { None };
+        let tek = y.tek().cloned();
         let anahtar = tek.as_ref().map(|s| (s.tam(&y.yol), s.tarih, s.boyut));
         let o = &self.oniz;
         if let (Some(a), Some(b)) = (&anahtar, &o.anahtar) { if a.0 == b.0 && (a == b || matches!(o.icerik, Icerik::Medya(_))) { // boyut hesaplandıysa satırlar tazelensin

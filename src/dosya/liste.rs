@@ -184,6 +184,10 @@ impl Gezgin {
         let t = t();
         let p = c.p.clone();
         let mut l: Vec<(Sutun, f32)> = self.sutunlar.clone();
+        // içerik aramasında bulunan satıra yer aç
+        let icerik = self.bolme(sag).arama.as_ref().is_some_and(|a| a.icerik);
+        if icerik { l.retain(|x| x.0 != Sutun::Tarih); if let Some(x) = l.iter_mut().find(|x| x.0 == Sutun::Tur) { x.1 = (k.w * 0.45).max(x.1) } }
+        let adi = |s: Sutun| if icerik && s == Sutun::Tur { "Eşleşen satır" } else { sutun_adi(s) };
         for dusen in [Sutun::Tur, Sutun::Tarih, Sutun::Boyut] { if k.w - l.iter().map(|x| x.1).sum::<f32>() < 220.0 { l.retain(|x| x.0 != dusen) } }
         let mut a = k;
         let mut yer: Vec<(Sutun, Kutu)> = l.iter().rev().map(|(s, w)| (*s, a.sag(*w))).collect();
@@ -191,14 +195,14 @@ impl Gezgin {
         yer.reverse();
         let sira = self.bolme(sag).sira;
         for (i, (s, b)) in yer.iter().enumerate() {
-            let e = c.bolge_ayrinti(kimlik(("sutun", sag, s)), *b, Imlec::Ok, false, &format!("Sırala: {}", sutun_adi(*s)), Rol::Dugme);
+            let e = c.bolge_ayrinti(kimlik(("sutun", sag, s)), *b, Imlec::Ok, false, &format!("Sırala: {}", adi(*s)), Rol::Dugme);
             let secili = sira.sutun == *s;
             let mut y = b.ic2(8.0, 0.0);
             if *s == Sutun::Ad { y.sol(28.0); }
             let yz_ = yz(12.0).kalin(if secili { 600 } else { 400 }).renk(if secili || e.uzerinde { t.yazi } else { t.soluk });
-            let w = olc(sutun_adi(*s), yz_).0;
+            let w = olc(adi(*s), yz_).0;
             let sola = *s != Sutun::Boyut;
-            c.yazi(y, sutun_adi(*s), if sola { yz_ } else { yz_.sona() });
+            c.yazi(y, adi(*s), if sola { yz_ } else { yz_.sona() });
             if secili { c.simge(kutu(if sola { y.x + w + 5.0 } else { y.sag_x() - w - 17.0 }, y.y, 12.0, y.h).ortala(12.0, 12.0), if sira.ters { simge::ALT } else { simge::UST }, t.yazi) }
             if e.tik { self.sirala(sag, *s, &p) }
             // yer değiştirme: komşu sütunun ortasını geçince
@@ -265,8 +269,9 @@ impl Gezgin {
     /// Tür sütunu; içerik aramasında eşleşen satır (görünen satırlar için arka planda bulunur).
     fn tur_metni(&mut self, c: &mut Ciz, sag: bool, s: &Arc<Satir>) -> String {
         let posta = c.p.posta::<Gezgin>();
+        let tam = s.tam(&self.bolme(sag).yol);
+        if self.bolme(sag).yol == yol::AG { if let Some(a) = self.yerler.ag.iter().find(|a| !a.2.is_empty() && yol::ayni(&a.1, &tam)) { return a.2.clone() } }
         let y = self.bolme_mut(sag);
-        let tam = s.tam(&y.yol);
         let Some(a) = y.arama.as_ref().filter(|a| a.icerik && !s.klasor) else { return tur_yazi(s, &tam) };
         match y.alinti.get(&s.no) {
             Some(Some(m)) => m.clone(),

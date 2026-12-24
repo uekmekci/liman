@@ -194,6 +194,9 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     // önizlenen dosya değişince önizleme yenilenir, değişmeyince yerinde kalır
     s.tikla("dosya 3.txt"); s.dur(150); s.bekle(); assert!(matches!(s.g(|g| std::mem::take(&mut g.oniz.icerik)), Icerik::Metin(_))); s.t(VK_F5); s.bekle(); s.dur(100); assert!(matches!(s.g(|g| std::mem::take(&mut g.oniz.icerik)), Icerik::Bos), "tazeleme değişmeyen önizlemeyi yeniden yüklemez");
     std::fs::write(k.join("dosya 3.txt"), "yeni içerik").unwrap(); assert!(s.0.bekle(3000, || s.g(|g| matches!(&g.oniz.icerik, Icerik::Metin(m) if m.satirlar[0] == "yeni içerik"))));
+    // sel gibi değişiklik: izleyici taşar, liste yine eksiksiz olur
+    for i in 0..1500 { std::fs::write(k.join(format!("sel {i}.bin")), "").unwrap() } assert!(s.0.bekle(8000, || s.adlar().iter().filter(|a| a.starts_with("sel ")).count() == 1500), "{}", s.adlar().len());
+    for i in 0..1500 { std::fs::remove_file(k.join(format!("sel {i}.bin"))).unwrap() } assert!(s.0.bekle(8000, || !s.adlar().iter().any(|a| a.starts_with("sel ")))); s.bekle();
     // açık klasör silinirse üstüne çıkar
     s.cift_tikla("b klasör"); s.bekle(); s.dur(150); std::fs::remove_dir(k.join("b klasör")).unwrap(); assert!(s.0.bekle(4000, || s.y(|y| y.yol.ends_with("canli")) ), "{}", s.y(|y| y.yol.ends_with("b klasör")));
 }
@@ -261,6 +264,18 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     // silinecek dosyayı bırakır
     s.g(|g| g.oniz.birak_yollar(&[yazi(&k.join("s.wav"))])); assert!(s.0.bekle(2000, || s.g(|g| g.oniz.serbest()))); std::fs::remove_file(k.join("s.wav")).unwrap();
 }
+/// Elle (Windows'un kendi videolarından biriyle): `cargo test --profile hizli video_karesi -- --ignored`
+#[test] #[ignore] fn video_karesi() {
+    fn ara(k: &Path, d: u8) -> Option<PathBuf> { std::fs::read_dir(k).ok()?.flatten().find_map(|e| { let y = e.path(); if y.is_dir() { (d > 0).then(|| ara(&y, d - 1)).flatten() } else { simgeler::uzantisi(&e.file_name().to_string_lossy(), &[".mp4", ".wmv"]).then_some(y) } }) }
+    let (k, y) = uc_satir("video");
+    let Some(v) = ara(Path::new(r"C:\Windows"), 4) else { return println!("video yok") };
+    let ad = format!("film.{}", v.extension().unwrap().to_string_lossy()); std::fs::copy(&v, k.join(&ad)).unwrap();
+    let s = ac(&[y], 1200.0, 700.0);
+    s.tikla(&ad); assert!(s.0.bekle(8000, || s.g(|g| matches!(&g.oniz.icerik, Icerik::Medya(m) if kilit(&m.durum).kare.is_some())))); s.tikla("Oynat"); s.dur(700);
+    s.g(|g| if let Icerik::Medya(m) = &g.oniz.icerik { m.git(2.0) }); s.dur(500); s.foto("video");
+    s.g(|g| if let Icerik::Medya(m) = &g.oniz.icerik { let d = kilit(&m.durum); let k = d.kare.as_ref().unwrap(); println!("{}x{} kare, {} ayrı renk", k.en, k.boy, k.veri.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect::<std::collections::HashSet<_>>().len()) });
+    assert!(s.g(|g| matches!(&g.oniz.icerik, Icerik::Medya(m) if kilit(&m.durum).konum > 0.2)));
+}
 /// Elle: `cargo test --profile hizli arayuz_yuz_bin -- --ignored --nocapture`
 #[test] #[ignore] fn arayuz_yuz_bin() {
     let k = concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama/yuzbin").replace('/', "\\");
@@ -273,4 +288,31 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     while s.y(|y| y.yukleme.is_some()) { let t = std::time::Instant::now(); dongu::pompala(0); en_uzun = en_uzun.max(t.elapsed().as_secs_f64() * 1e3); if s.y(|y| y.gor.len() > 100) { ilk.get_or_insert(b.elapsed()); } }
     println!("ilk satırlar {:?}, hepsi {:?}, en uzun arayüz turu {en_uzun:.1} ms", ilk.unwrap(), b.elapsed());
     for (ad, f) in [("hepsini seç", (&|s: &Sahne2| s.tus(VK_A, true, false, false)) as &dyn Fn(&Sahne2)), ("sona git", &|s| s.t(VK_END)), ("süz", &|s| { s.ctrl(VK_F); s.yaz("ça"); }), ("çiz", &|s| s.p.ciz_kare())] { let t = std::time::Instant::now(); f(&s); println!("{ad}: {:?}", t.elapsed()); }
+}
+/// Gerçek işlerle uçtan uca (isler/ iskeletken atlanır). Silme yok: kullanıcının geri dönüşüm kutusuna dokunulmaz.
+#[test] fn gercek_islerle() {
+    let (k, y) = uc_satir("isler");
+    let s = ac(&[y.clone()], 1200.0, 700.0);
+    let bitti = || { assert!(s.0.bekle(8000, || s.g(|g| g.isler.is_empty())), "iş bitmedi"); s.bekle(); };
+    s.tus(VK_N, true, true, false); bitti(); s.dur(50);
+    if s.g(|g| g.bildirim.as_ref().is_some_and(|b| b.yazi.contains("hazır değil"))) { return }
+    assert_eq!(s.y(|y| y.adlanan.as_ref().map(|a| a.metin.clone())).as_deref(), Some("Yeni klasör"), "yeni klasörün adı hemen yazılır: {:?}", s.adlar());
+    s.yaz("Projeler"); s.t(VK_RETURN); bitti(); assert_eq!(s.secili(), ["Projeler"]); assert!(k.join("Projeler").is_dir() && !k.join("Yeni klasör").exists());
+    // aynı ad: hata bildirilir, dosya durur
+    s.tikla("dosya 1.txt"); s.t(VK_F2); s.yaz("dosya 2"); s.t(VK_RETURN); bitti(); assert!(k.join("dosya 1.txt").exists()); assert!(s.g(|g| g.bildirim.as_ref().is_some_and(|b| b.hata) || !g.sorular.is_empty())); s.t(VK_ESCAPE); s.dur(20);
+    // toplu ad ve geri alma
+    s.tikla("dosya 1.txt"); s.ek(false, true); s.tikla("dosya 10.txt"); s.ek(false, false); s.t(VK_F2); s.yaz("rapor #"); s.t(VK_RETURN); s.dur(20); bitti(); assert!(s.adlar().contains(&"rapor 04.txt".to_string()), "{:?}", s.adlar());
+    s.ctrl(VK_Z); bitti(); assert!(s.adlar().contains(&"dosya 10.txt".to_string()), "{:?}", s.adlar());
+    // öbür bölmeye kopyala, çakışmada sor
+    s.t(VK_F6); s.bekle(); s.cift_tikla("b klasör"); s.bekle(); s.t(VK_TAB); s.tikla("dosya 1.txt");
+    s.p.ile::<Gezgin, _>(|g, p| { assert!(!g.sagda); g.diger_bolmeye(false, p) }); bitti(); assert!(k.join("b klasör").join("dosya 1.txt").exists());
+    s.p.ile::<Gezgin, _>(|g, p| g.diger_bolmeye(false, p)); assert!(s.0.bekle(4000, || s.g(|g| matches!(g.sorular.front(), Some(Soru::Cakisma { .. }))))); s.tikla("İkisini de tut"); s.dur(20); bitti(); assert_eq!(std::fs::read_dir(k.join("b klasör")).unwrap().count(), 2);
+    s.t(VK_F6);
+    // arama: ad ve içerik
+    s.ctrl(VK_F); s.yaz("iç"); s.t(VK_RETURN); assert!(s.0.bekle(4000, || s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti)))); assert_eq!(s.adlar(), ["iç.md"]); s.foto("arama");
+    s.t(VK_ESCAPE); s.bekle(); s.tikla("Dosya içeriğinde ara"); s.yaz("GAMMA"); s.t(VK_RETURN); assert!(s.0.bekle(4000, || s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti)))); assert_eq!(s.adlar(), ["iç.md"]); s.dur(100);
+    assert_eq!(s.y(|y| y.alinti.values().flatten().next().cloned()).as_deref(), Some("2: Beta gamma")); s.foto("arama-icerik"); s.t(VK_ESCAPE); s.bekle();
+    // zip
+    s.tikla("a klasör"); s.p.ile::<Gezgin, _>(|g, p| g.zip(false, p)); assert!(s.0.bekle(5000, || k.join("a klasör.zip").exists())); bitti(); assert_eq!(s.secili(), ["a klasör.zip"]);
+    s.p.ile::<Gezgin, _>(|g, p| g.zip(true, p)); assert!(s.0.bekle(5000, || k.join("a klasör (2)").join("a klasör").join("iç.md").exists() || k.join("a klasör (2)").join("iç.md").exists()));
 }
