@@ -5,7 +5,10 @@ use windows::{Win32::{Foundation::*, System::{DataExchange::*, Memory::*, Ole::C
 
 thread_local! { static SAHIP: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; }
 /// Pano iş parçacığında çalıştırır.
-pub fn calistir(f: impl FnOnce() + Send + 'static) { static S: OnceLock<Sta> = OnceLock::new(); S.get_or_init(|| Sta::yeni("pano")).calistir(f) }
+pub fn calistir(f: impl FnOnce() + Send + 'static) { S.get_or_init(|| Sta::yeni("pano")).calistir(f) }
+static S: OnceLock<Sta> = OnceLock::new();
+/// Çıkıştan önce: verilmiş pano işleri süreçle birlikte ölmesin (pano başkasındaysa ~1 sn dener; en çok 1,5 sn beklenir).
+pub fn bosalt_esz() { if let Some(s) = S.get() { let (g, a) = std::sync::mpsc::channel(); s.calistir(move || { let _ = g.send(()); }); let _ = a.recv_timeout(std::time::Duration::from_millis(1500)); } }
 /// Bu iş parçacığının pano sahibi penceresi (sahipsiz panoya veri konamaz).
 pub fn sahip() -> HWND {
     if SAHIP.get() == 0 { if let Ok(h) = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) } { SAHIP.set(h.0 as isize) } }
@@ -66,4 +69,18 @@ pub fn yazi_al() -> Option<String> {
     kapat();
     let u: Vec<u16> = v?.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).take_while(|x| *x != 0).collect();
     Some(String::from_utf16_lossy(&u))
+}
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    /// Alttaki sınamanın açtığı süreç: pano işi sürerken biter (panonun kendisine dokunmaz).
+    #[test] #[ignore] fn cikan_surec() { let Some(y) = std::env::var_os("WBD_PANO_SINAMA") else { return }; calistir(move || { std::thread::sleep(std::time::Duration::from_millis(200)); std::fs::write(y, "bitti").unwrap(); }); crate::cekirdek::dongu::bitir(0) }
+    /// Ctrl+C'nin hemen ardından kapatılan program kopyayı yitirmez: pano o an başkasındaysa yazma ~1 sn sürebilir.
+    #[test] fn cikis_panoyu_bekler() {
+        let k = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(r"target\sinama"); std::fs::create_dir_all(&k).unwrap();
+        let y = k.join(format!("pano-{}.txt", std::process::id())); let _ = std::fs::remove_file(&y);
+        std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "cekirdek::pano::sinama::cikan_surec", "--ignored"]).env("WBD_PANO_SINAMA", &y).stdout(std::process::Stdio::null()).status().unwrap();
+        let v = std::fs::read_to_string(&y); let _ = std::fs::remove_file(&y); assert_eq!(v.ok().as_deref(), Some("bitti"), "süreç pano işini yarıda kesti");
+    }
 }

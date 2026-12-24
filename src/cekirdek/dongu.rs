@@ -535,7 +535,7 @@ pub fn surec_ms() -> f64 {
     }
 }
 /// Süreci hemen bitirir: çizim aygıtının yıkıcıları kapanışta kilitlenmesin / çökmesin (bellek zaten işletim sistemine döner).
-pub fn bitir(kod: u32) -> ! { use std::io::Write; ayar::kayit_bosalt(); let _ = std::io::stdout().flush(); unsafe { let _ = TerminateProcess(GetCurrentProcess(), kod); } std::process::exit(kod as i32) }
+pub fn bitir(kod: u32) -> ! { use std::io::Write; super::pano::bosalt_esz(); ayar::kayit_bosalt(); let _ = std::io::stdout().flush(); unsafe { let _ = TerminateProcess(GetCurrentProcess(), kod); } std::process::exit(kod as i32) }
 
 /// Sınama: arka plan işleri bitene ya da süre dolana kadar döngüyü elle yürütür.
 pub fn pompala(ms: u64) {
