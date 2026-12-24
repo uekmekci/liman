@@ -285,7 +285,7 @@ pub fn oge_ciz(c: &Ciz, k: Kutu, u: &Uyg, opak: f32) {
 }
 
 /// Beyaz yazının (4,5:1) bu parlaklıktaki duvar kâğıdında okunması için gövdenin en az opaklığı; koyu kâğıtta 0.
-fn govde_tabani(zemin: f32, panel: Renk) -> f32 { let z = Renk { r: zemin, g: zemin, b: zemin, a: 1.0 }; (0..20).map(|i| i as f32 * 0.05).find(|a| Renk::BEYAZ.karsitlik(z.karis(panel, *a)) >= 4.5).unwrap_or(1.0) }
+pub fn govde_tabani(zemin: f32, panel: Renk) -> f32 { let z = Renk { r: zemin, g: zemin, b: zemin, a: 1.0 }; (0..20).map(|i| i as f32 * 0.05).find(|a| Renk::BEYAZ.karsitlik(z.karis(panel, *a)) >= 4.5).unwrap_or(1.0) }
 /// Üstündeki beyaz sayı okunacak kadar koyu su: barın gövdesi ne kadar saydam olursa olsun.
 fn sivi(mut r: Renk) -> Renk { while Renk::BEYAZ.karsitlik(r) < 5.0 { r = r.karis(Renk::SIYAH, 0.05) } r.alfa(0.92) }
 

@@ -1,5 +1,5 @@
 //! Seçeneklerin ne yapacağını gösteren küçük çizimler: canlı küçük masa, bar ve saat örnekleri. Kullanıcının kendi duvar kâğıdı ve kendi simgeleriyle.
-use crate::{ayarlar::Ayarlar, bar::gorunum::{isikli_cizgi, isik_huzmesi, oge_ciz}, bar::model::Uyg, cekirdek::*, gok::{self, Gok}, kabuk, sistem::duvar::Duvar};
+use crate::{ayarlar::Ayarlar, bar::gorunum::{govde_tabani, isikli_cizgi, isik_huzmesi, oge_ciz}, bar::model::Uyg, cekirdek::*, gok::{self, Gok}, kabuk, sistem::duvar::Duvar};
 use std::{cell::RefCell, sync::Arc};
 
 thread_local! { static DUVAR: RefCell<Option<Arc<Duvar>>> = const { RefCell::new(None) }; static IZLENIYOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
@@ -26,10 +26,12 @@ pub fn bar_ciz(c: &mut Ciz, k: Kutu, a: &Ayarlar, o: f32, oran: f32) {
     let (p, q) = match a.konum { 0 => (n(b.x, b.y), n(b.sag_x(), b.y)), 1 => (n(b.x, b.alt_y()), n(b.sag_x(), b.alt_y())), 2 => (n(b.sag_x(), b.y), n(b.sag_x(), b.alt_y())), _ => (n(b.x, b.y), n(b.x, b.alt_y())) };
     let yer = |u: f32| n(p.x + (q.x - p.x) * u, p.y + (q.y - p.y) * u);
     let (iu, m) = (0.06 + 0.88 * g.yol, yer(0.06 + 0.88 * g.yol));
-    if a.bar != 1 {
+    // gerçek bar gibi: açık kâğıtta gövde okunacak kadar koyu, şeffaf stilde de
+    let taban = DUVAR.with(|d| d.borrow().as_ref().map_or(0.0, |d| { let (l, sapma) = d.parlaklik(kutu((b.x - k.x) / k.w, (b.y - k.y) / k.h, b.w / k.w, b.h / k.h)); govde_tabani((l + sapma).min(1.0), t.panel) }));
+    if a.bar != 1 || taban > 0.0 {
         c.golge(b, r, 8.0 * o, Renk::SIYAH.alfa(0.34));
         if a.bar == 2 { if let Some(d) = duvar(true) { c.resim_kapla(b, r, &d, 1.0) } }
-        c.dolgu(b, r, t.panel.alfa(1.0 - a.saydam));
+        c.dolgu(b, r, t.panel.alfa((if a.bar == 1 { 0.0 } else { 1.0 - a.saydam }).max(taban)));
     }
     let uc = (r / uz.max(1.0)).min(0.4);
     let (x, y) = (yer(uc), yer(1.0 - uc));

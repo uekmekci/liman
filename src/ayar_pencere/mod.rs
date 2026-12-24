@@ -18,7 +18,7 @@ use S::*;
 const L: [(S, Bolum, &str, &str, &str); 23] = [
     (Ton, Bolum::Gorunum, "Renk", "Barın ve panellerin tonu. Duvar kâğıdından seçilirse kâğıt değişince o da değişir.", "tema palet koyu duvar kâğıdı"),
     (Canli, Bolum::Gorunum, "Canlandırmalar", "Kapalıyken paneller beklemeden açılır; yavaş bilgisayarda ferahlatır.", "animasyon hareket efekt hız"),
-    (Stil, Bolum::Bar, "Bar stili", "Cam duvar kâğıdını hafifçe geçirir, buzlu bulanıklaştırır, şeffafta yalnız çizgi ve simgeler kalır.", "cam şeffaf buzlu bulanık"),
+    (Stil, Bolum::Bar, "Bar stili", "Cam duvar kâğıdını hafifçe geçirir, buzlu bulanıklaştırır, şeffafta yalnız çizgi ve simgeler kalır. Açık renkli duvar kâğıdında gövde, yazılar okunsun diye koyulaşır.", "cam şeffaf buzlu bulanık"),
     (Konum, Bolum::Bar, "Barın yeri", "Paneller de o kenardan açılır.", "konum alt üst sol sağ"),
     (Saydam, Bolum::Bar, "Saydamlık", "Barın arkasındaki duvar kâğıdı ne kadar görünsün.", "opak alfa"),
     (Gosterge, Bolum::Bar, "Gösterge", "Barın ucundaki küçük küre. Üzerine gelince en çok tüketen programları gösterir.", "pil bellek ram işlemci cpu"),
