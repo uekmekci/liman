@@ -242,7 +242,8 @@ impl Kabuk {
             Eylem::Sabitler(m) => { if let Some(l) = self.bar.ile::<BarGorunum, _>(|v, _| v.sabitler()) { sabit_kur(l) } ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur(); self.klasoru_tazele() }
             Eylem::Onizle(i, u) => {
                 let Some(o) = oge(self, i) else { return };
-                if self.acik.is_some_and(|a| a != PanelTur::Onizleme) { return }
+                // imleç sağ tıklanan simgede kaldı: önizleme açılan menünün önüne geçmesin
+                if self.acik.is_some_and(|a| a != PanelTur::Onizleme) || bul_tur::<menu::MenuGorunum>().is_some() { return }
                 let l: Vec<PencereBilgi> = o.pencereler.iter().filter_map(|h| self.masa.pencereler.iter().find(|p| p.h == *h).cloned()).collect();
                 if l.is_empty() { return }
                 let sekme = l.iter().filter(|p| sekmeler::sekmeli(&p.exe)).map(|p| (p.h, p.baslik.clone())).collect::<Vec<_>>();
