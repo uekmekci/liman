@@ -216,6 +216,7 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     assert!(!s.adlar().iter().any(|a| a.contains("Halka"))); ayarlar::degistir(|a| a.saat_stil = 6); k.png("gorunum-halka"); assert!(s.var("Saat: Halka, seçili")); s.tikla("Saat: Ufuk"); assert_eq!(ayarlar::al().saat_stil, 0);
     s.tikla("Konum: Üst"); assert_eq!((ayarlar::al().konum, k.komutlar.take()), (1, vec![Komut::PanelKapat]));
 }
+#[test] fn sayfa_cizgisi_kosede_kisalir() { assert_eq!([kose_payi(0.0), kose_payi(panel::KOSE), kose_payi(300.0)], [panel::KOSE, 0.0, 0.0]); assert!((kose_payi(6.0) - 8.13).abs() < 0.05) }
 #[test] fn haller() {
     // masaüstü PC: Wi-Fi, Bluetooth, parlaklık, pil yok
     let az = Durum { ses: Ses { var: Some(true), duzey: 0.3, cikislar: vec![Cikis { id: "h".into(), ad: "Hoparlör".into(), aygit: "Realtek".into(), tur: CikisTuru::Hoparlor, secili: true }], ..Default::default() }, ag: Ag { radyo: Radyo::Yok, kablo: Kablo::Internet, ..Default::default() }, mavi: Mavi { radyo: Radyo::Yok, ..Default::default() }, ..Default::default() };

@@ -388,6 +388,9 @@ pub fn yazi_dugme(c: &mut Ciz, k: Kutu, ad: &str, s: Option<Simge>, sonda: bool)
     e
 }
 
+/// Kenara `d` uzaklıktaki yatay çizgi, köşe yayının içinde kalmak için iki uçtan ne kadar kısalır.
+pub fn kose_payi(d: f32) -> f32 { let r = panel::KOSE; let q = (r - d).clamp(0.0, r); r - (r * r - q * q).sqrt() }
+
 impl Icerik for DenetimIcerik {
     const AD: &'static str = "Denetim merkezi";
     fn boyut(&self) -> (f32, f32) { (EN, self.boy) }
@@ -402,7 +405,9 @@ impl Icerik for DenetimIcerik {
         let (ana, alt) = if ustten { (kutu(k.x, y, k.w, k.alt_y() - y), kutu(k.x, k.y, k.w, y - k.y)) } else { (kutu(k.x, k.y, k.w, y - k.y), kutu(k.x, y, k.w, k.alt_y() - y)) };
         if s < 1.0 { c.icinde(ana, |c| self.ana(c, k)) }
         if s > 0.0 { let a = self.alt; c.icinde(alt, |c| sayfa::ciz(self, a, c, k)) }
-        if s > 0.0 && s < 1.0 { isikli_cizgi(c, &Yol::kur(|p| { p.git(k.x, y); p.cizgi(k.sag_x(), y) }), n(k.x + k.w * gok::simdi().yol, y), &gok::simdi()) }
+        // çizgi panelin yuvarlak köşesinden dışarı taşmasın
+        let ice = kose_payi((y - k.y).min(k.alt_y() - y));
+        if s > 0.0 && s < 1.0 { isikli_cizgi(c, &Yol::kur(|p| { p.git(k.x + ice, y); p.cizgi(k.sag_x() - ice, y) }), n(k.x + k.w * gok::simdi().yol, y), &gok::simdi()) }
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         match o {
