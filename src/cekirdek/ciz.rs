@@ -98,17 +98,24 @@ pub(super) enum Komut {
 
 struct YaziKayit { l: IDWriteTextLayout, w: f32, h: f32, kare: u64 }
 #[derive(Default)]
-struct Onbellek { kare: u64, yazi: HashMap<u64, YaziKayit>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, kucuk_kare: u64, kucuk_adet: u32 }
+struct Onbellek { kare: u64, yazi: HashMap<u64, YaziKayit>, kucuk: HashMap<(u64, u32, u32), (Option<Resim>, u64)>, /** bu karede küçültmeye giden süre */ kucuk_sure: std::time::Duration, /** küçültülemeden kabaca çizilen resim var: sıradaki karede tamamlansın */ eksik: bool }
 thread_local! { static ONBELLEK: RefCell<Onbellek> = Default::default(); }
 
+/// Bir karede resim küçültmeye ayrılan süre.
+const KUCULT_BUTCE: std::time::Duration = std::time::Duration::from_millis(5);
+/// Son karede nitelikli küçültülemeyen resim kaldı mı (pencere bir kare daha çizer; simge pürüzlü kalmasın).
+pub(super) fn eksik_kaldi() -> bool { ONBELLEK.with(|o| std::mem::take(&mut o.borrow_mut().eksik)) }
+#[cfg(test)] pub(super) fn kucultulen(k: &[u64]) -> usize { ONBELLEK.with(|o| { let o = o.borrow(); k.iter().filter(|k| o.kucuk.keys().any(|x| x.0 == **k)).count() }) }
 /// Her kare başında: uzun süredir kullanılmayan yazı düzenlerini ve küçültülmüş resimleri bırak.
 pub(super) fn onbellek_kare() {
     ONBELLEK.with(|o| {
         let mut o = o.borrow_mut();
         o.kare += 1;
+        o.kucuk_sure = Default::default();
         let k = o.kare;
         if k % 120 == 0 { o.yazi.retain(|_, v| k - v.kare < 600); o.kucuk.retain(|_, v| k - v.1 < 600); }
         if o.yazi.len() > 6000 { o.yazi.retain(|_, v| k - v.kare < 4); }
+        if o.kucuk.len() > 100 && o.kucuk.values().filter_map(|v| v.0.as_ref()).map(|r| r.veri.len()).sum::<usize>() > 32 << 20 { o.kucuk.retain(|_, v| k - v.1 < 4) }
     })
 }
 
@@ -249,12 +256,11 @@ impl Kayit {
             let mut o = o.borrow_mut();
             let kare = o.kare;
             if let Some(x) = o.kucuk.get_mut(&(r.kimlik, w, h)) { x.1 = kare; return x.0.clone() }
-            // canlanan boyutlar her karede yeni kopya üretmesin
-            let yeni = o.kucuk_kare == kare && o.kucuk_adet >= 24;
-            if o.kucuk_kare != kare { (o.kucuk_kare, o.kucuk_adet) = (kare, 0) }
-            if yeni { return None }
-            o.kucuk_adet += 1;
+            // küçültme arayüzde yapılır (simge başına 0,6 ms, zayıf işlemcide birkaç katı): yüzlerce simge birden gelince kareler arasında bölünür
+            if o.kucuk_sure > KUCULT_BUTCE { o.eksik = true; return None }
+            let bas = std::time::Instant::now();
             let y = super::resim::kucult(r, w, h).ok();
+            o.kucuk_sure += bas.elapsed();
             o.kucuk.insert((r.kimlik, w, h), (y.clone(), kare));
             y
         });

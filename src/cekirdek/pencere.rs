@@ -436,7 +436,7 @@ impl Pencere {
         gi.basla();
         let mut c = Ciz::yeni(self, &mut gi, kutu(0.0, 0.0, w, h), o, z, dt);
         korumali("çizim", || v.ciz(&mut c));
-        let (surer, sonraki) = (c.surer, c.sonraki);
+        let (surer, sonraki) = (c.surer | eksik_kaldi(), c.sonraki);
         let l = c.bitir();
         #[cfg(test)] SONRAKI.set(sonraki);
         i.surer.set(surer);

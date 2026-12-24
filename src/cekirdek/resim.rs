@@ -109,3 +109,39 @@ pub fn png(r: &Resim) -> Result<Vec<u8>> {
 }
 pub fn png_yaz(r: &Resim, yol: &Path) -> std::io::Result<()> { let v = png(r).map_err(|h| std::io::Error::other(h.message()))?; std::fs::write(yol, v) }
 #[allow(unused)] const _: i32 = DXGI_FORMAT_B8G8R8A8_UNORM.0;
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    use crate::cekirdek::{Ciz, Gorunum, kutu, sahne::Sahne, sinama_baslat};
+    /// Bozuk, yarım ve dev başlıklı veri: hata döner, çökmez, bellek patlatmaz.
+    #[test] fn bozuk_veri() {
+        sinama_baslat();
+        let r = Resim::yeni(40, 30, (0..40 * 30).flat_map(|i| [(i % 256) as u8 / 2, 60, 90, 255]).collect());
+        let p = png(&r).unwrap();
+        assert_eq!(coz_bellek(&p, 20).map(|x| ((x.0.en, x.0.boy), x.1, x.2)).unwrap(), ((20, 15), 40, 30));
+        for n in [0, 1, 7, 8, 20, 33, p.len() / 2, p.len() - 9] { let _ = coz_bellek(&p[..n], 64); }
+        for n in 0..p.len() { let mut b = p.clone(); b[n] ^= 0x5A; let _ = coz_bellek(&b, 64); }
+        // 100 000 x 100 000 piksel diyen başlık (sağlaması doğru): ayırmadan geri çevrilir
+        let mut dev = p[..33].to_vec();
+        for k in [16, 20] { dev[k..k + 4].copy_from_slice(&100_000u32.to_be_bytes()) }
+        let crc = dev[12..29].iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }));
+        dev[29..33].copy_from_slice(&(!crc).to_be_bytes());
+        dev.extend(&p[33..]);
+        assert!(coz_bellek(&dev, 256).is_err());
+        for b in [&b"BM"[..], &[0xFF, 0xD8, 0xFF, 0xE0, 0, 16], b"GIF89a\xff\xff\xff\xff\0\0\0", b"II*\0\x08\0\0\0\xff\xff", &[0, 0, 1, 0, 1, 0, 0, 0], b"metin dosyasi"] { assert!(coz_bellek(b, 64).is_err()) }
+        assert!(coz(Path::new("target/sinama/yok.png"), 64).is_err());
+        assert!(kucult(&r, 1, 1).is_ok());
+    }
+    /// Yüzlerce simge aynı anda gelir: hiçbiri pürüzlü (küçültülmemiş) kalmaz, küçültme kareler arasında bölünür, sonra durulur.
+    #[test] fn simge_yagmuru() {
+        struct S(Vec<Resim>);
+        impl Gorunum for S { fn ciz(&mut self, c: &mut Ciz) { for (i, r) in self.0.iter().enumerate() { c.resim(kutu((i % 30) as f32 * 20.0, (i / 30) as f32 * 20.0, 16.0, 16.0), r, 1.0) } } }
+        sinama_baslat();
+        let l: Vec<_> = (0..400).map(|_| Resim::yeni(256, 256, vec![90; 256 * 256 * 4])).collect();
+        let k: Vec<_> = l.iter().map(|r| r.kimlik()).collect();
+        let s = Sahne::yeni(S(l), 600.0, 300.0);
+        assert!(s.durulma().is_some(), "durulmuyor");
+        let n = super::super::ciz::kucultulen(&k);
+        assert_eq!(n, 400, "{} simge pürüzlü kaldı", 400 - n);
+    }
+}
