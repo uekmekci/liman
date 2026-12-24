@@ -129,7 +129,7 @@ pub fn kayitli_exe_esz() -> Option<String> {
     let g = s.gorevler.as_ref().and_then(|k| unsafe { k.GetTask(&BSTR::from(AD)).ok()?.Xml().ok() }).map(|x| xml_exe(&String::from_utf16_lossy(&x))).filter(|k| !k.is_empty());
     g.or_else(|| [AD].iter().chain(&ESKI).find_map(|a| s.oku(RUN, a)).map(|d| komuttaki(&d).into()))
 }
-fn gecici(exe: &str) -> bool { let k = |y: &std::path::Path| std::fs::canonicalize(y).unwrap_or_else(|_| y.into()); k(exe.as_ref()).starts_with(k(&std::env::temp_dir())) }
+fn gecici(exe: &str) -> bool { ayar::gecici(exe.as_ref()) }
 /// Exe taşındıysa kaydı düzeltir (açılışta, düşük öncelikte). Zorla kapatılmış önceki kopyadan gizli kalan görev çubuğunu da geri getirir.
 pub fn onar() { if !sinamada() && ayar::deneme().is_empty() { is(|| { super::cubuk::artigi_temizle_esz(); super::prtsc::tazele_esz(); onar_esz(); }) } }
 /// `--acilis`: onarır ve sonucu söyler ("geçici", "kapalı", "yerinde", "görev", "kayıt").

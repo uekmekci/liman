@@ -1,4 +1,4 @@
-//! Dosyalar. Tercihler exe'nin yanında (taşınabilir; yazılamıyorsa kullanıcının yerel klasöründe); makineye özel durum (önbellek, kayıt,
+//! Dosyalar. Tercihler exe'nin yanında (taşınabilir; yazılamıyorsa ya da geçiciyse kullanıcının yerel klasöründe); makineye özel durum (önbellek, kayıt,
 //! görev çubuğu bilgisi) her zaman kullanıcının yerel klasöründe: aynı exe'yi iki kullanıcı kullanabilir.
 use super::dongu::kilit;
 use std::{collections::HashSet, fs, io::{self, Write}, path::{Path, PathBuf}, sync::{Mutex, OnceLock, mpsc}, time::Duration};
@@ -9,11 +9,12 @@ pub fn klasor() -> &'static PathBuf {
     K.get_or_init(|| {
         if let Some(k) = std::env::var_os("WBD_KLASOR") { let k = PathBuf::from(k); let _ = fs::create_dir_all(&k); return k }
         let exe = exe_klasoru();
-        let dene = exe.join(format!(".yaz{}", std::process::id()));
-        if fs::write(&dene, b"").is_ok() { let _ = fs::remove_file(&dene); return exe }
-        yerel().clone()
+        if yazilir(&exe) { exe } else { yerel().clone() }
     })
 }
+/// Geçici klasördeki exe (zip'in içinden, tarayıcının "Aç"ından): klasörü birkaç gün içinde silinir.
+pub fn gecici(exe: &Path) -> bool { let k = |y: &Path| fs::canonicalize(y).unwrap_or_else(|_| y.into()); k(exe).starts_with(k(&std::env::temp_dir())) }
+fn yazilir(k: &Path) -> bool { if gecici(k) { return false } let dene = k.join(format!(".yaz{}", std::process::id())); let v = fs::write(&dene, b"").is_ok(); if v { let _ = fs::remove_file(&dene); } v }
 fn exe_klasoru() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 /// Makineye ve kullanıcıya özel klasör: %LOCALAPPDATA%\\Win Bar Desktop.
 pub fn yerel() -> &'static PathBuf {
@@ -28,7 +29,12 @@ const TERCIHLER: [&str; 14] = ["ayarlar.txt", "tema.txt", "sehir.txt", "sabit.tx
 /// Bu klasörden ilk kez mi çalışıyoruz?
 pub fn bos() -> bool { !TERCIHLER.iter().any(|a| yol(a).exists()) }
 /// Yeni sürüm başka klasöre indirilmiş: önceki kopyanın yanındaki ayarlar, sabitlenenler ve geçmiş buraya da alınır (oradakilere dokunulmaz).
-pub fn tasin_esz(eski_exe: &str) { if let Some(k) = Path::new(eski_exe).parent().filter(|k| *k != klasor()) { tasin(k, klasor()) } }
+pub fn tasin_esz(eski_exe: &str) { tasin_ic(eski_exe, yerel(), klasor()) }
+fn tasin_ic(eski_exe: &str, yerel: &Path, yeni: &Path) {
+    let k = Path::new(eski_exe).parent().filter(|k| *k != yeni);
+    if !k.is_some_and(yazilir) { tasin(yerel, yeni) } // önceki kopya yanına yazamıyordu (Program Files, zip'in içi) ya da silinmiş: ayarları yerel klasördedir
+    if let Some(k) = k { tasin(k, yeni) }
+}
 fn tasin(eski: &Path, yeni: &Path) { for a in TERCIHLER { if !yeni.join(a).exists() { let _ = fs::copy(eski.join(a), yeni.join(a)); } } }
 pub fn yerel_yol(ad: &str) -> PathBuf { yerel().join(ad) }
 
@@ -167,6 +173,15 @@ mod sinama {
         tasin(&e, &y); tasin(&k.join("yok"), &y);
         let mut l: Vec<_> = fs::read_dir(&y).unwrap().flatten().map(|d| (d.file_name().into_string().unwrap(), fs::read_to_string(d.path()).unwrap())).collect(); l.sort();
         assert_eq!(l, [("ftp.txt", "x"), ("sabit.txt", "yeni"), ("tema.txt", "1;2")].map(|(a, m)| (a.to_string(), m.to_string())), "yalnız bizim dosyalarımız gelir, var olanın üstüne yazılmaz"); assert!(e.join("tema.txt").exists());
+    }
+    /// Program Files'tan ya da zip'in içinden kullanılmış kopyanın ayarları yerel klasördedir: exe yazılabilen bir yere konunca oradan da gelir.
+    #[test] fn yerelden() {
+        let k = Path::new("target/sinama/yerelden"); let _ = fs::remove_dir_all(k); let (e, l, y) = (k.join("eski"), k.join("yerel"), k.join("yeni")); for d in [&e, &l, &y] { fs::create_dir_all(d).unwrap() }
+        fs::write(e.join("sabit.txt"), "ilk").unwrap(); for a in ["sabit.txt", "ayarlar.txt"] { fs::write(l.join(a), "son").unwrap() }
+        let dene = |eski: &Path| { for a in ["sabit.txt", "ayarlar.txt"] { let _ = fs::remove_file(y.join(a)); } tasin_ic(&eski.to_string_lossy(), &l, &y); ["sabit.txt", "ayarlar.txt"].map(|a| fs::read_to_string(y.join(a)).unwrap_or_default()) };
+        for eski in [k.join("silinmis/a.exe"), "".into(), y.join("a.exe")] { assert_eq!(dene(&eski), ["son", "son"], "{eski:?}") }
+        assert_eq!(dene(&e.join("a.exe")), ["ilk", ""], "yanına yazabilen kopyanın ayarları kendi klasöründedir");
+        let g = std::env::temp_dir().join(format!("wbd-yazilir-{}", std::process::id())); fs::create_dir_all(&g).unwrap(); let v = yazilir(&g); let _ = fs::remove_dir_all(&g); assert!(!v && yazilir(&y), "zip'in içinden açılan kopyanın ayarları geçici klasörle silinirdi");
     }
     #[test] fn kodlamalar() {
         crate::cekirdek::sinama_baslat();
