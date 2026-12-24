@@ -212,3 +212,42 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     eprintln!("{} ms; ses {:?}, çıkış {}, wifi {:?}, bağlı {}, bluetooth {:?}, parlaklık {}, harici {}, pil {}, güç {}, gece {}", b.elapsed().as_millis(), d.ses.var, d.ses.cikislar.len(), d.ag.radyo, d.ag.bagli.is_some(), d.mavi.radyo, d.parlaklik.ic.is_some(), d.parlaklik.dis.len(), d.pil.is_some(), d.guc.is_some(), d.gece.is_some());
     assert!(d.ag.liste.is_empty() && !d.ag.araniyor);
 }
+/// Bekleyen durum sabit durur: tarama, bağlanma, ekrana sorma sürerken kare çizilmez.
+#[test] fn av_bekleyis_durulur() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let dur = |ne: &str| assert!(k.s.durulma().is_some_and(|s| s < 1.5), "{ne}");
+    dur("ana sayfa");
+    k.s.tikla("Ağları göster"); assert!(durum().ag.araniyor); dur("tarama sürerken");
+    k.s.tikla("Ofis, Kayıtlı"); assert!(durum().ag.deneniyor.is_some()); dur("ağa bağlanırken");
+    degistir(|d| { d.ag.liste.clear(); d.ag.deneniyor = None }); dur("ağlar aranıyor yazısı");
+    k.s.tikla("Geri"); k.s.tikla("Aygıtları göster"); k.s.tikla("Mutfak hoparlörü"); assert!(durum().mavi.deneniyor.is_some()); dur("aygıt bağlanırken");
+    degistir(|d| d.mavi.liste = None); dur("aygıtlar okunurken");
+    k.s.tikla("Geri"); degistir(|d| d.parlaklik.dis[0].hal = DisHal::Bilinmiyor); k.s.tikla("Ekranları göster"); assert_eq!(durum().parlaklik.dis[0].hal, DisHal::Soruluyor); dur("ekrana sorulurken");
+}
+/// Ekran sayfası açıkken takılan ekrana da sorulur; sonsuza dek "bilinmiyor" kalmaz.
+#[test] fn av_ekran_sonradan() {
+    let k = ac(dolu(), 12.0, 0x3E6A8A, 0);
+    k.s.tikla("Ekranları göster"); istekler();
+    degistir(|d| d.parlaklik.dis.push(DisEkran { id: "yeni".into(), ad: "Yeni ekran".into(), hal: DisHal::Bilinmiyor, deger: 0.0 })); k.s.durul();
+    assert_eq!(istekler(), [Istek::EkranlariYokla(false)]); assert_eq!(durum().parlaklik.dis[1].hal, DisHal::Soruluyor);
+}
+/// Kapanmakta olan panelde ikinci tıklama (çift tıklama alışkanlığı) kısayolu bir daha çalıştırmaz; yarım kalan sürükleme barda asılı kalmaz.
+#[test] fn av_kapanirken() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let s = &k.s;
+    s.p.girdi(|g| g.sakin = false);
+    let c = s.bul("Yansıt").unwrap();
+    s.bas(Dugme::Sol, c.mx(), c.my()); for i in 1..=4 { kuyruga_git(s, c.mx() + 8.0 * i as f32, c.my() + 20.0 * i as f32) }
+    assert!(k.komutlar.take().iter().any(|x| matches!(x, Komut::Surukle(..))));
+    panel::kapat::<DenetimIcerik>(&s.p); dongu::pompala(2);
+    assert!(k.komutlar.take().contains(&Komut::SurukleIptal), "sürükleme iptal edilmedi");
+    s.birak(Dugme::Sol, c.mx() + 32.0, c.my() + 80.0); k.komutlar.take(); istekler();
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let s = &k.s;
+    s.p.girdi(|g| g.sakin = false);
+    let c = s.bul("Hesap Makinesi").unwrap();
+    s.tikla_yer(c.mx(), c.my()); assert_eq!(istekler(), [Istek::Ac("wbd:hesap".into())]);
+    panel::kapat::<DenetimIcerik>(&s.p); istekler();
+    s.tikla_yer(c.mx(), c.my()); assert_eq!(istekler(), [], "kapanırken ikinci kez çalıştı");
+}
+fn kuyruga_git(s: &Sahne, x: f32, y: f32) { s.fare(x, y) }

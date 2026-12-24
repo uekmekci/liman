@@ -26,7 +26,7 @@ pub fn ciz(v: &mut DenetimIcerik, s: Sayfa, c: &mut Ciz, k: Kutu) {
     if !ayar.is_empty() && simgecik(c, kimlik("win-ayar"), sag.sag(32.0), simge::DIS_BAG, "Windows ayarlarında aç", 17.0, t().soluk).tik { v.windows_ayari(ayar) }
     if s == Sayfa::Wifi && d.ag.radyo == Radyo::Acik && !d.ag.araniyor && simgecik(c, kimlik("yenile"), sag.sag(32.0), simge::YENILE, "Ağları yenile", 17.0, t().soluk).tik { tara() }
     c.yazi(sag, ad, yz(20.0).baslik().kalin(500).renk(t().yazi));
-    if s == Sayfa::Wifi && d.ag.araniyor { cizgi::kosan_isik(c, a.x, y, a.w) } else { cizgi::olcek(c, a.x, y, a.w, 0.0, Renk::YOK) }
+    if s == Sayfa::Wifi && d.ag.araniyor { cizgi::kosan_isik(c, kimlik("isik-tara"), a.x, y, a.w) } else { cizgi::olcek(c, a.x, y, a.w, 0.0, Renk::YOK) }
     match s { Sayfa::Wifi => wifi(v, c, a, &d), Sayfa::Bluetooth => mavi(v, c, a, &d), Sayfa::Ses => ses(v, c, a, &d), Sayfa::Ekran => ekran(v, c, a, &d), _ => gorunum(v, c, a) }
 }
 /// Radyoyu açar / kapar; ekranda hemen değişir, aygıt reddederse geri döner.
@@ -111,10 +111,7 @@ fn wifi(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu, d: &Durum) {
 }
 /// Yükleme yazısı ancak 300 ms sonra görünür: çabuk gelen liste titremesin.
 fn gecikti(c: &mut Ciz, ne: &str) -> bool {
-    let (z, kare) = (c.zaman, c.gi.hafiza::<(f64, f64)>(kimlik(ne)));
-    if z - kare.1 > 0.5 { kare.0 = z } // yeni bir bekleyiş
-    kare.1 = z;
-    let b = z - kare.0;
+    let b = cizgi::bekleyis(c, kimlik(ne));
     if b < 0.3 { c.sonra(((0.3 - b) * 1000.0) as u32 + 10) }
     b >= 0.3
 }
@@ -128,7 +125,7 @@ fn ag_satiri(v: &mut DenetimIcerik, c: &mut Ciz, b: &mut Kutu, ag: &Ag, o: &AgOg
     if o.guvenlik != Guvenlik::Acik { c.simge(kutu(k.sag_x() - 48.0, k.y, 20.0, k.h).ortala(14.0, 14.0), simge::KILIT, t.soluk) }
     let mut menu = (e.sag && o.profil.is_some()).then_some(None);
     if o.profil.is_some() { let m = kutu(k.sag_x() - 24.0, k.y + 5.0, 30.0, 30.0); if simgecik(c, kimlik((id, "menu")), m, simge::DAHA, &format!("{} seçenekleri", o.ad), 17.0, t.soluk).tik { menu = Some(Some(m)) } }
-    if deneniyor { cizgi::kosan_isik(c, k.x, k.alt_y() - 2.0, k.w) }
+    if deneniyor { cizgi::kosan_isik(c, kimlik((id, "isik")), k.x, k.alt_y() - 2.0, k.w) }
     if e.tik && !deneniyor {
         if o.bagli { menu = Some(Some(k)) }
         else if v.acilan.as_ref() == Some(&o.ad) { v.satiri_kapat(); yerinde_degistir(|d| d.ag.hata = None) }
@@ -198,9 +195,10 @@ fn mavi(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu, d: &Durum) {
         let deneniyor = m.deneniyor.as_ref().filter(|z| z.0 == x.id).map(|z| z.1);
         let pil = x.pil.filter(|_| x.bagli).map_or(String::new(), |p| format!("Pil %{p}"));
         let not = match (deneniyor, x.bagli) { (Some(true), _) => "Bağlanıyor".to_string(), (Some(false), _) => "Kesiliyor".into(), (None, true) => if pil.is_empty() { "Bağlı".into() } else { pil }, _ => String::new() };
-        let e = satir(v, c, kimlik(("cihaz", &x.id)), s, x.tur.simge(), &x.ad, &not, x.bagli, 0.0);
+        let id = kimlik(("cihaz", &x.id));
+        let e = satir(v, c, id, s, x.tur.simge(), &x.ad, &not, x.bagli, 0.0);
         c.ipucu(&e, if !x.baglanir { "Windows ayarlarında aç" } else if x.bagli { "Bağlantıyı kes" } else { "Bağlan" });
-        if deneniyor.is_some() { cizgi::kosan_isik(c, s.x, s.alt_y() - 2.0, s.w) }
+        if deneniyor.is_some() { cizgi::kosan_isik(c, kimlik((id, "isik")), s.x, s.alt_y() - 2.0, s.w) }
         if m.hata.as_ref() == Some(&x.id) { c.yazi(kutu(s.x + 32.0, b.y, s.w - 32.0, 16.0), "Bağlanılamadı. Aygıt açık ve yakında mı?", yz(12.0).renk(t().uyari)); }
         if e.tik && deneniyor.is_none() {
             if !x.baglanir { v.windows_ayari("ms-settings:bluetooth"); continue }
@@ -282,7 +280,7 @@ fn ekran(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu, d: &Durum) {
             deger_yazisi(c, b, &x.ad, &y, !hazir);
             match x.hal {
                 DisHal::Hazir => { v.cizgili(c, Ayarlanan::Dis(x.id.clone()), cz, b.y + 39.0, &format!("{}, yüzde {}", x.ad, yuzde(x.deger)), t().vurgu); }
-                DisHal::Bilinmiyor | DisHal::Soruluyor => cizgi::kosan_isik(c, cz.x, b.y + 39.0, cz.w),
+                DisHal::Bilinmiyor | DisHal::Soruluyor => cizgi::kosan_isik(c, kimlik(("isik-ekran", &x.id)), cz.x, b.y + 39.0, cz.w),
                 DisHal::Desteklemiyor => cizgi::olcek(c, cz.x, b.y + 39.0, cz.w, 0.0, Renk::YOK),
                 DisHal::Yanitsiz => {
                     cizgi::olcek(c, cz.x, b.y + 39.0, cz.w, 0.0, Renk::YOK);

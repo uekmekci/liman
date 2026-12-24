@@ -153,7 +153,7 @@ impl GucModu {
 }
 /// Pilin yanındaki cümle: "3 sa 20 dk kaldı", "dolmasına 45 dk", "fişte".
 pub fn pil_yazisi(p: &Pil) -> String {
-    let sure = |d: u32| if d >= 60 { format!("{} sa {} dk", d / 60, d % 60) } else { format!("{d} dk") };
+    let sure = crate::sistem::olcum::sure_yazi;
     match (p.fiste, p.sarj, p.kalan) {
         (true, true, Some(d)) if d > 0 => format!("dolmasına {}", sure(d)),
         (true, true, _) => "şarj oluyor".into(), (true, false, _) => if p.yuzde >= 99 { "dolu" } else { "fişte" }.into(),
@@ -185,7 +185,7 @@ mod sinama {
     use super::*;
     #[test] fn yazilar() {
         let p = |fiste, sarj, kalan, yuzde| pil_yazisi(&Pil { yuzde, fiste, sarj, kalan });
-        assert_eq!([p(false, false, Some(200), 62), p(true, true, Some(45), 62), p(true, true, None, 62), p(true, false, None, 100), p(true, false, None, 80), p(false, false, None, 62)], ["3 sa 20 dk kaldı", "dolmasına 45 dk", "şarj oluyor", "dolu", "fişte", "pilde"]);
+        assert_eq!([p(false, false, Some(200), 62), p(true, true, Some(45), 62), p(true, true, None, 62), p(true, false, None, 100), p(true, false, None, 80), p(false, false, None, 62), p(false, false, Some(120), 62)], ["3 sa 20 dk kaldı", "dolmasına 45 dk", "şarj oluyor", "dolu", "fişte", "pilde", "2 sa kaldı"]);
         let mut a = Ag { radyo: Radyo::Acik, ..Default::default() };
         assert_eq!(wifi_yazisi(&a), "Bağlı değil"); a.bagli = Some("Ev".into()); assert_eq!(wifi_yazisi(&a), "Ev, internet yok"); a.internet = true; assert_eq!(wifi_yazisi(&a), "Ev");
         a.sinyal = 30; assert_eq!(ag_simgesi(&a), simge::WIFI_AZ); a.kablo = Kablo::Internet; assert_eq!(ag_simgesi(&a), simge::AG);

@@ -267,14 +267,15 @@ impl DenetimIcerik {
             c.ipucu(&e, &format!("{not}\nBara sürükle ya da sağ tıkla"));
             bilesen::halka(c, &e, 12.0);
             let u = Uyg::yeni(ad, yol);
-            if let Some((x, y)) = e.surukle { if self.surukle.is_some() || x * x + y * y > 100.0 { let f = c.fare().unwrap_or_default(); let q = p.ekranda(kutu(f.x, f.y, 0.0, 0.0)); kabuk::komut(Komut::Surukle(u.clone(), (q.0, q.1))); suren = Some((u.clone(), f)) } }
+            if let Some((x, y)) = e.surukle.filter(|_| self.acik) { if self.surukle.is_some() || x * x + y * y > 100.0 { let f = c.fare().unwrap_or_default(); let q = p.ekranda(kutu(f.x, f.y, 0.0, 0.0)); kabuk::komut(Komut::Surukle(u.clone(), (q.0, q.1))); suren = Some((u.clone(), f)) } }
             if e.birakti && self.surukle.take().is_some() { kabuk::komut(Komut::SurukleBirak) }
             if e.sag {
                 let x = u.clone();
                 let m = Menu::<Panel<DenetimIcerik>>::yeni().oge(if kabuk::sabitli(&u) { "Bardan kaldır" } else { "Bara sabitle" }, if kabuk::sabitli(&u) { simge::IGNE_KALDIR } else { simge::IGNE }, "", move |_, _| kabuk::komut(Komut::SabitDegis(x)));
                 m.ayrac().oge_ise(gece, "Gece ışığı ayarları…", Isaret::Yok, "", |v, _| v.i.windows_ayari("ms-settings:nightlight")).ac_farede(&p);
             }
-            if e.tik {
+            // kapanmakta olan panelde ikinci tıklama (çift tıklama alışkanlığı) programı bir daha başlatmasın
+            if e.tik && self.acik {
                 // Gece ışığı panel açıkken değişir; öbürleri paneli kapatıp çalışır
                 if let (true, Some(g)) = (gece, d.gece) { yerinde_degistir(|d| d.gece = Some(!g)); iste(Istek::Gece(!g)) } else { kabuk::komut(Komut::PanelKapat); iste(Istek::Ac(yol.to_string())) }
             }
@@ -301,6 +302,8 @@ pub fn durum_degisti(p: &Pencere) {
     p.ile::<Panel<DenetimIcerik>, _>(|v, p| {
         // parola tutmadı (kayıtlı ağın parolası değişmiş de olabilir): satır yeniden sorarak açılır
         if let (Sayfa::Wifi, None, Some((ad, AgHata::Parola))) = (v.i.sayfa, &v.i.acilan, &durum().ag.hata) { v.i.acilan = Some(ad.clone()); p.girdi(|g| g.odakla(kimlik(sayfa::PAROLA))); }
+        // sayfa açıkken takılan ekran: ona da sorulsun (sorulmayan sonsuza dek "bekliyor" görünür)
+        if v.i.sayfa == Sayfa::Ekran && durum().parlaklik.dis.iter().any(|e| e.hal == DisHal::Bilinmiyor) { sayfa::ekranlari_sor(false) }
         v.i.boyla(p)
     });
     p.yenile()
@@ -390,6 +393,7 @@ impl Icerik for DenetimIcerik {
     const AD: &'static str = "Denetim merkezi";
     fn boyut(&self) -> (f32, f32) { (EN, self.boy) }
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
+        cizgi::kare(c);
         self.kaydiricilar.clear();
         self.satirlar.clear();
         let s = c.yaylan(kimlik("sayfa-s"), (self.sayfa != Sayfa::Ana) as u8 as f32, if self.sayfa == Sayfa::Ana { 1600.0 } else { 900.0 }).clamp(0.0, 1.0);
@@ -439,7 +443,7 @@ impl Icerik for DenetimIcerik {
         // panel inerken sayfa değişmesin; indikten sonra bir dahaki açılışa hazırlanır
         let q = p.clone();
         sonra(400, move || { q.ile::<Panel<DenetimIcerik>, _>(|v, p| if !v.i.acik { v.i.git(Sayfa::Ana, p); v.i.boyla(p) }); });
-        self.surukle = None;
+        if self.surukle.take().is_some() { kabuk::komut(Komut::SurukleIptal) } // bar yer açmış bekliyor
         p.girdi(|g| g.odakla(0));
         iste(Istek::Kapandi);
     }
