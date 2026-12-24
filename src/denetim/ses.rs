@@ -81,8 +81,9 @@ impl Aygit {
             let d = e.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
             let v: IAudioEndpointVolume = d.Activate(CLSCTX_ALL, None)?;
             let haber: IAudioEndpointVolumeCallback = DuzeyHaber(AtomicU64::new(u64::MAX)).into();
-            v.RegisterControlChangeNotify(&haber)?;
-            Ok(Aygit { id: al_dizgi(d.GetId()?), d, v, haber, yonetici: None, oturumlar: vec![] })
+            let id = al_dizgi(d.GetId()?);
+            v.RegisterControlChangeNotify(&haber)?; // en son: bundan sonra düşen adım haberi kayıtlı bırakırdı
+            Ok(Aygit { id, d, v, haber, yonetici: None, oturumlar: vec![] })
         }
     }
     fn oku(&self) -> Result<(f32, bool)> { unsafe { Ok((self.v.GetMasterVolumeLevelScalar()?, self.v.GetMute()?.as_bool())) } }

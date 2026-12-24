@@ -42,11 +42,13 @@ fn bagli_ekranlar() -> Vec<Bagli> {
     }
 }
 
-// ---------- yardımcı süreç: satır satır "oku<sekme>kimlik", "yaz<sekme>kimlik<sekme>0-1"; yanıt "tamam<sekme>değer" | "yok" | "hata"
+// ---------- yardımcı süreç: satır satır "oku<sekme>kimlik", "yaz<sekme>kimlik<sekme>0-1"; açılınca "hazir", sonra her satıra "tamam<sekme>değer" | "yok" | "hata"
 /// Ana süreç ölürse (boru kapanırsa) kendini bitirir; o sırada bir ekranda takılı olsa bile.
 pub fn calistir() -> ! {
     let (g, a) = channel::<String>();
     std::thread::spawn(move || { for s in std::io::stdin().lock().lines() { let Ok(s) = s else { break }; if g.send(s).is_err() { break } } dongu::bitir(0) });
+    println!("hazir");
+    let _ = std::io::stdout().flush();
     let mut en_cok: HashMap<String, u32> = HashMap::new();
     while let Ok(s) = a.recv() {
         let mut p = s.split('\t');
@@ -114,7 +116,10 @@ impl Yardimci {
         let (g, oku) = channel();
         let c = cocuk.stdout.take().unwrap();
         std::thread::Builder::new().name("ekran-oku".into()).stack_size(1 << 18).spawn(move || { dongu::arka_oncelik(); for s in BufReader::new(c).lines().map_while(|s| s.ok()) { if g.send(s).is_err() { break } } })?;
-        Ok(Yardimci { yaz: cocuk.stdin.take(), cocuk, oku })
+        let mut y = Yardimci { yaz: cocuk.stdin.take(), cocuk, oku };
+        // sürecin açılışı (yavaş disk, virüs taraması) ekranın yanıt süresinden sayılmaz: ekran haksız yere kara listeye girerdi
+        if y.oku.recv_timeout(Duration::from_secs(30)).is_err() { y.bitir(); return Err(std::io::ErrorKind::TimedOut.into()) }
+        Ok(y)
     }
     fn sor(&mut self, s: &str) -> Yanit {
         if self.yaz.as_mut().is_none_or(|y| writeln!(y, "{s}").and_then(|_| y.flush()).is_err()) { return Yanit::Sustu }

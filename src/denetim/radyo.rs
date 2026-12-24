@@ -10,7 +10,7 @@ fn listele() -> Result<Vec<R>> {
     let l = sinirli!(Radio::GetRadiosAsync(), 15_000)?;
     let mut c = vec![];
     for r in &l {
-        let tur = r.Kind()?;
+        let Ok(tur) = r.Kind() else { continue };
         if tur != RadioKind::WiFi && tur != RadioKind::Bluetooth { continue }
         let abone = r.StateChanged(&TypedEventHandler::new(|_, _| { RADYO.koy(Mesaj::Olay(TAZELE)); Ok(()) }))?;
         c.push(R { r, tur, abone });
@@ -33,9 +33,11 @@ pub fn calis(k: &'static Isci) {
     let mut l: Vec<R> = vec![];
     // uçak modunu biz açtıysak: kapattığımız radyolar
     let mut kapatilan: Option<Vec<RadioKind>> = None;
-    let mut deneme = 0;
+    let (mut deneme, mut son) = (0, None);
     loop {
         let m = k.al((l.is_empty() && deneme > 0 && deneme < 4).then_some(10_000));
+        // radyolar henüz okunamadan istek geldi: boş listeyle "radyo yok" denirdi
+        if l.is_empty() && matches!(m, Some(Mesaj::Istek(Istek::Wifi(_) | Istek::Bluetooth(_) | Istek::Ucak(_)))) { l = listele().unwrap_or_default(); if l.is_empty() { deneme = 1; continue } }
         match m {
             Some(Mesaj::Istek(Istek::Wifi(b))) => { kapatilan = None; ayarla(&l, RadioKind::WiFi, b) }
             Some(Mesaj::Istek(Istek::Bluetooth(b))) => { kapatilan = None; ayarla(&l, RadioKind::Bluetooth, b) }
@@ -51,7 +53,8 @@ pub fn calis(k: &'static Isci) {
         if kapatilan.is_some() && (w == Radyo::Acik || b == Radyo::Acik) { kapatilan = None }
         let u = kapatilan.is_some() || sistem_ucak();
         yayinla(move |d| { d.ag.radyo = w; d.ag.ucak = u; if w != Radyo::Acik { d.ag.bagli = None; d.ag.liste.clear(); d.ag.araniyor = false } d.mavi.radyo = b });
-        // açılan radyonun ağları ve aygıtları birazdan gelir
+        // açılan radyonun ağları ve aygıtları birazdan gelir; değişen yoksa onlar boşuna uyanmaz
+        if son.replace((w, b)) == Some((w, b)) { continue }
         AG.koy(Mesaj::Olay(TAZELE)); MAVI.koy(Mesaj::Olay(TAZELE));
     }
 }
