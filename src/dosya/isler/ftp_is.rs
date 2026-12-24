@@ -17,6 +17,15 @@ impl<'a> Oturum<'a> {
     }
     fn yap<T>(&mut self, mut g: impl FnMut(&mut Ftp) -> R<T>) -> R<T> { match self.bir(&mut g) { Err(Hata::Kopuk(_)) if !self.iptal.edildi() => self.bir(&mut g), r => r } }
 }
+/// Sunucuda taşır. Yanıtı yiten komut işlenmiş olabilir: yeniden denenince "yok" denen kaynak hedefte duruyorsa taşınmıştır.
+fn uzak_tasi(o: &mut Oturum, e: &str, y: &str) -> R<()> {
+    let r = o.bir(&mut |f| f.tasi(e, y));
+    if !matches!(r, Err(Hata::Kopuk(_))) || o.iptal.edildi() { return r }
+    let r = o.bir(&mut |f| f.tasi(e, y));
+    if matches!(r, Err(Hata::Ileti(_))) && !uzak_var(o, e)? && uzak_var(o, y)? { return Ok(()) }
+    r
+}
+fn uzak_var(o: &mut Oturum, yol: &str) -> R<bool> { let (u, ad) = yol.rsplit_once('/').unwrap_or(("", yol)); Ok(o.yap(|f| f.liste(u))?.iter().any(|s| s.ad == ad)) }
 fn yerel(k: u32) -> Hata { Hata::Ileti(hata_metni(k)) }
 fn io(e: std::io::Error) -> Hata { yerel(iok(&e)) }
 
@@ -60,7 +69,7 @@ fn uzak_plan(o: &mut Oturum, i: &Is, yol: &str, s: &Satir, hedef: &str, hatalar:
     while let Some((yol, s, hedef, bagda, derin)) = y.pop() {
         if i.dur() { return Err(Hata::Durdu) }
         let klasor = s.klasor || (s.baglanti && !bagda && o.yap(|f| f.klasor_mu(&yol))?);
-        plan.push(Kalem { a: yol.clone(), b: hedef.clone(), klasor, boyut: if klasor { 0 } else { s.boyut.unwrap_or(0) }, tarih: s.tarih() });
+        plan.push(Kalem { a: yol.clone(), b: hedef.clone(), klasor, boyut: if klasor || s.baglanti { 0 } else { s.boyut.unwrap_or(0) }, tarih: s.tarih() });
         if !klasor { continue }
         i.yaz("Hazırlanıyor", -1.0, format!("{}  ·  {} öğe", s.ad, plan.len()));
         if derin >= DERINLIK { hatalar.push(format!("{}: klasörler çok derin", s.ad)); continue }
@@ -95,7 +104,9 @@ fn indir_dosya(o: &mut Oturum, i: &Is, k: &Kalem, ez: bool, s: &Sayac) -> R<()> 
     let mut d = File::options().write(true).create_new(true).open(uzun(&g)).map_err(io)?;
     let (mut n, mut kez) = (0u64, 0);
     let r = loop {
-        let r = o.bir(&mut |f| f.indir(&k.a, n, &mut |v| { if i.dur() { return Err(Hata::Durdu) } d.write_all(v).map_err(io)?; n += v.len() as u64; s.bayt.fetch_add(v.len() as u64, Relaxed); s.yaz(i, ad); Ok(()) }));
+        let mut r = o.bir(&mut |f| f.indir(&k.a, n, &mut |v| { if i.dur() { return Err(Hata::Durdu) } d.write_all(v).map_err(io)?; n += v.len() as u64; s.bayt.fetch_add(v.len() as u64, Relaxed); s.yaz(i, ad); Ok(()) }));
+        // yarım veriye de "tamam" diyen sunucu var: listedeki boya ulaşmadıysa sunucuya sorulur
+        if r.is_ok() && n < k.boyut && o.yap(|f| f.boyut(&k.a)).ok().flatten().unwrap_or(k.boyut) > n { r = Err(Hata::Kopuk("dosyanın tamamı gelmedi".into())) }
         match r {
             Err(Hata::Kopuk(_)) if yeniden(i, &mut kez) => {}
             Err(Hata::Ileti(_)) if n > 0 && kez > 0 && kez < 4 => { kez = 4; s.bayt.fetch_sub(n, Relaxed); n = 0; if let Err(e) = d.set_len(0).and_then(|_| d.seek(SeekFrom::Start(0))) { break Err(io(e)) } } // REST bilmiyor: baştan
@@ -114,11 +125,12 @@ fn yukle_dosya(o: &mut Oturum, i: &Is, k: &Kalem, vardi: bool, s: &Sayac) -> R<(
     let (mut n, mut kez, mut basladi) = (0u64, 0, false);
     loop {
         let bas = n;
-        let r = o.bir(&mut |f| f.yukle(&k.b, bas > 0, &mut |v| { basladi = true; if i.dur() { return Err(Hata::Durdu) } let x = d.read(v).map_err(io)?; n += x as u64; s.bayt.fetch_add(x as u64, Relaxed); s.yaz(i, ad); Ok(x) }));
+        let mut r = o.bir(&mut |f| f.yukle(&k.b, bas > 0, &mut |v| { basladi = true; if i.dur() { return Err(Hata::Durdu) } let x = d.read(v).map_err(io)?; n += x as u64; s.bayt.fetch_add(x as u64, Relaxed); s.yaz(i, ad); Ok(x) }));
+        if r.is_ok() && o.yap(|f| f.boyut(&k.b)).ok().flatten().is_some_and(|b| b != n) { r = Err(Hata::Kopuk("dosyanın tamamı ulaşmadı".into())) }
         match r {
             Err(Hata::Kopuk(_)) if yeniden(i, &mut kez) => {
-                // sunucuya gerçekte ne kadarı ulaştı: oradan sürdür, bilinmiyorsa baştan
-                let var = o.yap(|f| f.boyut(&k.b)).ok().flatten().filter(|b| *b <= n).unwrap_or(0);
+                // sunucuya gerçekte ne kadarı ulaştı: oradan sürdür, bilinmiyorsa baştan (üzerine yazarken oradaki hâlâ eski dosya olabilir)
+                let var = o.yap(|f| f.boyut(&k.b)).ok().flatten().filter(|b| *b <= n && !vardi).unwrap_or(0);
                 s.bayt.fetch_sub(n - var, Relaxed); n = var; d.seek(SeekFrom::Start(n)).map_err(io)?;
             }
             Ok(()) => return Ok(()),
@@ -126,16 +138,19 @@ fn yukle_dosya(o: &mut Oturum, i: &Is, k: &Kalem, vardi: bool, s: &Sayac) -> R<(
         }
     }
 }
-/// Ağacı sunucudan siler: önce içi. Bağlantı dosya gibi silinir, hedefine dokunulmaz.
-fn uzak_sil(o: &mut Oturum, i: &Is, yol: &str, s: &Satir) -> R<()> {
+/// Ağacı sunucudan siler: önce içi. Bağlantı dosya gibi silinir, hedefine dokunulmaz. `inen` (taşımada): yalnız indirildiği hâliyle duran silinir.
+fn uzak_sil(o: &mut Oturum, i: &Is, yol: &str, s: &Satir, inen: Option<&HashMap<String, (u64, i64)>>) -> R<()> {
     let (mut y, mut klasorler) = (vec![(yol.to_string(), s.clone(), 0)], Vec::new());
     while let Some((yol, s, d)) = y.pop() {
         if i.dur() { return Err(Hata::Durdu) }
+        if inen.is_some_and(|l| l.get(&yol).is_none_or(|x| !s.klasor && !s.baglanti && *x != (s.boyut.unwrap_or(0), s.tarih()))) { return Err(Hata::Ileti(format!("“{}” bu sırada değişti", s.ad))) }
         if s.klasor && d < DERINLIK { for x in o.yap(|f| f.liste(&yol))? { y.push((format!("{yol}/{}", x.ad), x, d + 1)) } klasorler.push(yol) } else { i.yaz("Siliniyor", -1.0, s.ad.clone()); o.yap(|f| f.dosya_sil(&yol))? }
     }
     for k in klasorler.iter().rev() { o.yap(|f| f.klasor_sil(k))? }
     Ok(())
 }
+/// Taşınan öğenin sunucudaki özgünü: bu sırada gelen ya da değişen dosya silinmez.
+fn ozgunu_sil(o: &mut Oturum, i: &Is, yol: &str, inen: &HashMap<String, (u64, i64)>) -> R<()> { let (u, ad) = yol.rsplit_once('/').unwrap_or(("", yol)); match o.yap(|f| f.liste(u))?.iter().find(|s| s.ad == ad) { Some(s) => uzak_sil(o, i, yol, s, Some(inen)), None => Ok(()) } }
 /// Seçilen adreslerin sunucudaki karşılığı (dosya mı, klasör mü, bağlantı mı): üst klasörler birer kez okunur.
 fn bul(o: &mut Oturum, yollar: &[&str], hatalar: &mut Vec<String>) -> R<Vec<Option<Satir>>> {
     let mut l: HashMap<String, Vec<Satir>> = HashMap::new();
@@ -187,6 +202,8 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
         let mut ad = if veris { oge.ad.clone() } else { ad_temizle(&oge.ad) };
         let ayni_yer = alis && y.rsplit_once('/').is_some_and(|(u, _)| u == hedef);
         if ayni_yer && tasi { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
+        // aynı sunucuya iki ayrı adresle (kullanıcılı, adsız) bakılıyor: öğe kendi üzerine aktarılıp silinmesin
+        if !ayni_yer && alis && veris && sunucu_adi(&kk).eq_ignore_ascii_case(sunucu_adi(&hk)) && bol(y).1 == bol(&birlestir(hedef, &ad)).1 && dolu.get(&anahtar(&ad)).is_some_and(|d| (d.boyut, d.tarih) == (oge.boyut, oge.tarih)) { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
         if alis && hedef.starts_with(&format!("{y}/")) || hedef == *y { hatalar.push(format!("{}: klasör kendi içine aktarılamaz", oge.ad)); continue }
         let dolu_mu = |a: &str| dolu.contains_key(&anahtar(a)) || alinan.contains(&anahtar(a));
         if ayni_yer { ad = kopya_adi(&ad, oge.klasor, dolu_mu) } else if alinan.contains(&anahtar(&ad)) { ad = bos_ad(&ad, oge.klasor, dolu_mu) } else if let Some(e) = dolu.get(&anahtar(&ad)) { cakisan.push((isler.len(), oge.clone(), e.clone())) }
@@ -208,21 +225,31 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
         let b = birlestir(hedef, &ad);
         if ayni_kok && tasi {
             let (e, t) = (bol(&y).1, bol(&b).1);
-            let r = match k.yap(|f| f.tasi(e, t)) { Err(Hata::Ileti(_)) if uzerine && !oge.klasor => k.yap(|f| f.dosya_sil(t)).and_then(|_| k.yap(|f| f.tasi(e, t))), r => r };
+            let r = match uzak_tasi(&mut k, e, t) {
+                // var olanın üzerine yazdırmayan sunucu: eskisi önce kenara alınır, taşıma olmazsa geri konur
+                Err(Hata::Ileti(_)) if uzerine && !oge.klasor && !dolu.get(&anahtar(&ad)).is_some_and(|d| d.klasor) => {
+                    let g = format!("{}/.{}.wbd-ad", &t[..t.rfind('/').unwrap_or(0)], rastgele());
+                    uzak_tasi(&mut k, t, &g).and_then(|_| match uzak_tasi(&mut k, e, t) {
+                        Ok(()) => { let _ = k.yap(|f| f.dosya_sil(&g)); Ok(()) }
+                        Err(h) => if uzak_tasi(&mut Oturum::yeni(&kk, &Iptal::default()), &g, t).is_err() { Err(Hata::Ileti(format!("{}; hedefteki dosya “{}” adıyla kaldı", h.metin(), son_ad(&g)))) } else { Err(h) },
+                    })
+                }
+                r => r,
+            };
             match r { Ok(()) => { *tamam += 1; yeni.push(b) } Err(Hata::Ileti(e)) => hatalar.push(format!("{ad}: {e}")), Err(e) => return Err(e) }
             continue;
         }
         let once = hatalar.len();
         let yerel_hedef = if veris && alis { birlestir(&gecici_klasor().map_err(Hata::Ileti)?, &ad_temizle(&ad)) } else { b.clone() };
         let p = if alis { uzak_plan(&mut k, i, bol(&y).1, s.as_ref().unwrap(), &yerel_hedef, hatalar)? } else { match yerel_plan(i, &y, bol(&b).1, hatalar) { Ok(p) => p, Err(Hata::Ileti(e)) => { hatalar.push(format!("{ad}: {e}")); continue } Err(e) => return Err(e) } };
-        planlar.push((y, s, ad, b, yerel_hedef, p, uzerine, hatalar.len() == once));
+        planlar.push((y, ad, b, yerel_hedef, p, uzerine, hatalar.len() == once));
     }
-    let (bayt, adet) = planlar.iter().flat_map(|p| &p.5).filter(|k| !k.klasor).fold((0, 0), |t, k| (t.0 + k.boyut, t.1 + 1));
+    let (bayt, adet) = planlar.iter().flat_map(|p| &p.4).filter(|k| !k.klasor).fold((0, 0), |t, k| (t.0 + k.boyut, t.1 + 1));
     if alis { yer_denetle(&if veris { pano::gecici_kok() } else { hedef.to_string() }, bayt)? }
     let sayac = Sayac::yeni(ne, if alis && veris { bayt * 2 } else { bayt }, adet);
     let mut kutuya = Vec::new();
     let mut sonuc = Ok(());
-    for (y, s, ad, b, yerel_hedef, plan, uzerine, mut saglam) in planlar {
+    for (y, ad, b, yerel_hedef, plan, uzerine, mut saglam) in planlar {
         let mut calis = |plan: Vec<Kalem>, al: bool| -> R<bool> {
             let mut iyi = true;
             for x in plan {
@@ -238,6 +265,7 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
             }
             Ok(iyi)
         };
+        let inen: HashMap<String, (u64, i64)> = plan.iter().map(|x| (x.a.clone(), (x.boyut, x.tarih))).collect();
         let r = if alis && veris {
             let r = calis(plan, true).and_then(|a| { let mut h2 = Vec::new(); let p = yerel_plan(i, &yerel_hedef, bol(&b).1, &mut h2)?; Ok(calis(p, false)? && a && h2.is_empty()) });
             let _ = std::fs::remove_dir_all(uzun(ust_klasor(&yerel_hedef)));
@@ -246,7 +274,7 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
         match r { Ok(a) => saglam &= a, Err(e) => { sonuc = Err(e); break } }
         if !saglam { continue }
         // taşıma: özgün ancak öğenin tamamı ulaştıktan sonra gider
-        if tasi && alis { match uzak_sil(&mut k, i, bol(&y).1, s.as_ref().unwrap()) { Ok(()) => {} Err(Hata::Ileti(e)) => { hatalar.push(format!("{ad}: aktarıldı ama sunucudan silinemedi; {e}")); yeni.push(b); continue } Err(e) => { sonuc = Err(e); break } } } else if tasi { kutuya.push(y) }
+        if tasi && alis { match ozgunu_sil(&mut k, i, bol(&y).1, &inen) { Ok(()) => {} Err(Hata::Ileti(e)) => { hatalar.push(format!("{ad}: aktarıldı ama sunucudan silinemedi; {e}")); yeni.push(b); continue } Err(e) => { sonuc = Err(e); break } } } else if tasi { kutuya.push(y) }
         *tamam += 1;
         yeni.push(b);
     }
@@ -263,7 +291,7 @@ pub fn sil(i: &Is, adresler: &[String]) -> Sonuc {
     i.yaz("Siliniyor", -1.0, "bağlanıyor");
     let yollar: Vec<&str> = l.iter().map(|a| bol(a).1).filter(|y| !y.is_empty()).collect();
     let mut calis = || -> R<()> {
-        for (y, s) in yollar.iter().zip(bul(&mut o, &yollar, &mut hatalar)?) { let Some(s) = s else { continue }; match uzak_sil(&mut o, i, y, &s) { Ok(()) => n += 1, Err(Hata::Ileti(e)) => hatalar.push(format!("{}: {e}", s.ad)), Err(e) => return Err(e) } }
+        for (y, s) in yollar.iter().zip(bul(&mut o, &yollar, &mut hatalar)?) { let Some(s) = s else { continue }; match uzak_sil(&mut o, i, y, &s, None) { Ok(()) => n += 1, Err(Hata::Ileti(e)) => hatalar.push(format!("{}: {e}", s.ad)), Err(e) => return Err(e) } }
         Ok(())
     };
     if let Err(e) = calis() && e != Hata::Durdu { hatalar.push(e.metin()) }
@@ -287,13 +315,13 @@ pub fn adlandir(i: &Is, l: &[(String, String)]) -> Sonuc {
     let dolasik = c.iter().any(|(_, y)| kaynak.contains(&**y));
     let adimlar: Vec<(String, String)> = if dolasik { let g: Vec<String> = c.iter().map(|_| format!("{ust}/.{}.wbd-ad", rastgele())).collect(); c.iter().zip(&g).map(|(c, g)| (c.0.to_string(), g.clone())).chain(g.iter().cloned().zip(c.iter().map(|c| c.1.clone()))).collect() } else { c.iter().map(|c| (c.0.to_string(), c.1.clone())).collect() };
     for (n, (e, y)) in adimlar.iter().enumerate() {
-        let Err(h) = o.yap(|f| f.tasi(e, y)) else { continue };
+        let Err(h) = uzak_tasi(&mut o, e, y) else { continue };
         let mut s = hata(h);
         if !dolasik { return Sonuc { tamam: false, ileti: s, yeni: c[..n].iter().map(|c| format!("{kok}{}", c.1)).collect() } }
         // yarıda kaldı: ters sırayla hepsi eski adına
         let bos = Iptal::default();
         let mut o = Oturum::yeni(kok, &bos);
-        for (e, y) in adimlar[..n].iter().rev() { if o.yap(|f| f.tasi(y, e)).is_err() { s += &format!("; “{}” sunucuda “{}” adıyla kaldı", son_ad(e), son_ad(y)); break } }
+        for (e, y) in adimlar[..n].iter().rev() { if uzak_tasi(&mut o, y, e).is_err() { s += &format!("; “{}” sunucuda “{}” adıyla kaldı", son_ad(e), son_ad(y)); break } }
         return olmadi(s)
     }
     oldu(if c.len() == 1 { "Yeniden adlandırıldı".into() } else { format!("{} öğe yeniden adlandırıldı", c.len()) }, c.iter().map(|c| format!("{kok}{}", c.1)).collect())
