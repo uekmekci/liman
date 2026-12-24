@@ -113,7 +113,7 @@ fn kayit_yazi(alt: PCWSTR, ad: PCWSTR) -> Option<String> {
 /// Dosya bu bilgisayarda mı? Kopmuş bir ağ sürücüsü beklemeye almasın diye ağ yolları hiç açılmaz.
 fn yerel(y: &Path) -> bool {
     let s = y.to_string_lossy();
-    s.len() > 3 && s.as_bytes()[1] == b':' && unsafe { GetDriveTypeW(&HSTRING::from(&s[..3])) } != 4 // DRIVE_REMOTE
+    s.get(1..2) == Some(":") && s.get(..3).is_some_and(|k| unsafe { GetDriveTypeW(&HSTRING::from(k)) } != 4) // DRIVE_REMOTE
 }
 fn renk(c: u32) -> Renk { Renk::h((c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF) }
 fn kaynak() -> Kaynak {
@@ -293,7 +293,7 @@ mod sinama {
         let a = |x: u32| b.veri[((50 * 100 + x) * 4) as usize];
         assert!(a(2) < 5 && a(97) > 245 && (90..170).contains(&a(50)) && (0..99).all(|x| a(x) <= a(x + 1)));
     }
-    #[test] fn yerel_yollar() { assert!(!yerel(Path::new(r"\\sunucu\pay\a.jpg")) && !yerel(Path::new("")) && yerel(Path::new(r"C:\a.jpg"))); }
+    #[test] fn yerel_yollar() { assert!(!yerel(Path::new(r"\\sunucu\pay\a.jpg")) && !yerel(Path::new("")) && yerel(Path::new(r"C:\a.jpg"))); for y in ["C:ğ.jpg", "ğ:a", "C:", "C", "ığ"] { let _ = yerel(Path::new(y)); } }
     /// Salt okuma: bu bilgisayarın kâğıdı gerçekten okunuyor mu (yalnız boyut yazılır).
     #[test] #[ignore] fn canli() { sinama_baslat(); let t = std::time::Instant::now(); let k = kaynak(); let d = Duvar::yeni(oku_esz(&k)); println!("aday {} yerleşim {} küçük {}x{} parlaklık {:.2} süre {:?}", k.dosyalar.len(), k.konum, d.kucuk.en, d.kucuk.boy, d.parlaklik(kutu(0.0, 0.0, 1.0, 1.0)).0, t.elapsed()); }
 }

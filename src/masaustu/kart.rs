@@ -78,6 +78,7 @@ impl Gorunum for Kart {
         let (hava, hata, _) = veri::al();
         let an = hava.as_ref().and_then(|h| h.anlik(u));
         let dar = c.alan.h < 120.0;
+        if an.is_none() && !dar { birazdan(super::yerlestir) } // günlerce çevrimdışı: tahmin tükendi, kart boş gövdeyle kalmaz
         let k = c.alan;
         c.p.govde(&[(k, KOSE - 2.0)]); // bölge köşeyi biraz dışından keser: kenar yumuşaklığı kalır
 

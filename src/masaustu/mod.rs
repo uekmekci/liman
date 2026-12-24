@@ -17,6 +17,8 @@ thread_local! {
     /// (ön durum, Win+D)
     static MASA: Cell<(OnDurum, bool)> = const { Cell::new((OnDurum::Masaustu, false)) };
     static BEKLEYEN: Cell<usize> = const { Cell::new(0) };
+    /// Son yerleşimin ölçeği.
+    static OLCEK: Cell<f32> = const { Cell::new(0.0) };
 }
 fn pencereler() -> Option<Pencereler> { P.with(|p| p.borrow().clone()) }
 /// Masaüstü kaplanmış ya da tam ekran bir pencerenin altında ya da oturum kilitli: hiçbir şey kendiliğinden çizilmez.
@@ -38,7 +40,8 @@ pub fn kur() {
     duvar::izle(|d| { DUVAR.with(|x| *x.borrow_mut() = Some(d)); murekkep() });
     medya::izle(|m| if let Some(p) = pencereler() { p.parca.ile::<Parca, _>(|v, _| v.kur(m)); parca::denetle() });
     // ekran düzeni art arda değişir: durulunca bir kez yerleş, geç oturan sürücüler için bir kez daha bak
-    sistem_dinle(|o| match o { SistemOlay::Ekran | SistemOlay::Uyandi | SistemOlay::GorevCubugu => yerlesim_iste(), SistemOlay::Gorunurluk => parca::denetle(), _ => {} });
+    // Windows'un metin boyutu değişince ekran olayı gelmez, yalnız `Ayar`: pencereler eski boyunda kalıp büyüyen yazıyı kesmesin
+    sistem_dinle(|o| match o { SistemOlay::Ekran | SistemOlay::Uyandi | SistemOlay::GorevCubugu => { if o == SistemOlay::Ekran { if let Some(p) = pencereler() { tahmin::kapat(&p.tahmin) } } yerlesim_iste() } SistemOlay::Ayar => { sonra(300, || if pencereler().is_some_and(|p| p.saat.olcek() != OLCEK.get()) { yerlestir() }); } SistemOlay::Gorunurluk => parca::denetle(), _ => {} });
     veri::basla();
 }
 /// Yerleşimi durulunca yeniler (ekran olayları yığınla gelir; bekleyen iş yenilenmez, yoksa fırtınada hiç sıra gelmez).
@@ -65,14 +68,16 @@ fn sirala() { if let Some(p) = pencereler() { sira::uygula(MASA.get().1, [&p.tut
 /// Birincil ekrandaki yerler (DIP): saatin çizgisinin sol ucu, kartın sol üst köşesi.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Yer { cizgi: (f32, f32), kart: (f32, f32) }
-fn yerler(ekran: (f32, f32), cizgi: f32, boy: f32, saat_var: bool, bar_sagda: bool) -> Yer {
-    let kart_x = (ekran.0 - kart::EN - if bar_sagda { 120.0 } else { 60.0 }).max(16.0);
+fn yerler(ekran: (f32, f32), cizgi: f32, boy: f32, saat_var: bool, bar: u8) -> Yer {
+    // yandaki bar dar ekranda saatin hizasına kadar uzar
+    let sol = if bar == 2 { 88.0 } else { 24.0 };
+    let kart_x = (ekran.0 - kart::EN - if bar == 3 { 120.0 } else { 60.0 }).max(16.0);
     let ust = 116.0;
     let y = ust + boy;
     let orta = (ekran.0 - cizgi) / 2.0;
     // geniş saat karta değmesin: sola kayar; oraya da sığmıyorsa kart alta iner
     let x = orta.min(kart_x - 32.0 - cizgi);
-    if !saat_var || x >= 24.0 { Yer { cizgi: (x.max(24.0).min(orta.max(0.0)), y), kart: (kart_x, 110.0) } } else { Yer { cizgi: (orta.max(8.0), y), kart: (((ekran.0 - kart::EN) / 2.0).max(8.0), y + 72.0) } }
+    if !saat_var || x >= sol { Yer { cizgi: (x.max(sol).min(orta.max(0.0)), y), kart: (kart_x, 110.0) } } else { Yer { cizgi: (orta.max(sol - 16.0), y), kart: (((ekran.0 - kart::EN) / 2.0).max(sol - 16.0), y + 72.0) } }
 }
 /// Pencereleri ayarlara ve ekrana göre yerleştirir, gösterir, gizler.
 fn yerlestir() {
@@ -81,7 +86,8 @@ fn yerlestir() {
     let o = p.saat.olcek();
     let s = saat::olcu(a.saat_stil, a.saat_boyut);
     let saat_var = a.saat_stil != 2;
-    let y = yerler((ew as f32 / o, eh as f32 / o), s.cizgi, s.boy, saat_var, a.konum == 3);
+    let y = yerler((ew as f32 / o, eh as f32 / o), s.cizgi, s.boy, saat_var, a.konum);
+    OLCEK.set(o);
     let px = |v: f32| (v * o).round() as i32;
     let koy = |p: &Pencere, x: f32, y: f32, w: f32, h: f32| p.yerlestir(ex + px(x), ey + px(y), px(w), px(h));
     if saat_var { koy(&p.saat, y.cizgi.0 - s.kenar, y.cizgi.1 - s.ust, s.cizgi + 2.0 * s.kenar, s.ust + s.alt) }
@@ -90,7 +96,7 @@ fn yerlestir() {
     koy(&p.golge, y.kart.0 - GOLGE_PAY, y.kart.1 - GOLGE_PAY, kart::EN + 2.0 * GOLGE_PAY, kh + 2.0 * GOLGE_PAY);
     murekkep();
     let l = [(&p.golge, a.hava), (&p.kart, a.hava), (&p.saat, saat_var), (&p.tutamak, saat_var)];
-    for (p, v) in l { if v { if !p.gorunur() { sira::alta(p) } p.goster() } else { p.gizle() } p.yenile() }
+    for (p, v) in l { if !v { p.gizle() } else if !p.gorunur() { sira::alta(p); p.goster() } p.yenile() }
     if !a.hava { tahmin::kapat(&p.tahmin) }
     gunes_yeri();
     parca::denetle();
@@ -284,6 +290,8 @@ pub mod sinama {
         // daralt / genişlet: tahmini açmaz, ayara yazılır
         Sahne { p: p().kart.clone() }.tikla("Genişlet"); assert!(!ayarlar::al().hava_dar && !p().tahmin.gorunur() && p().kart.boyut().1 == kart::boy(false));
         Sahne { p: p().kart.clone() }.tikla("Daralt"); assert!(ayarlar::al().hava_dar); assert!((p().kart.boyut().1 - kart::boy(true)).abs() < 1.0);
+        // günlerce çevrimdışı: son saat de geçince kart boş gövdeyle kalmaz, daralır
+        kur_(13.0, Some(ornek(2, 40, 12.6)), KOYU, |_| {}); assert!(p().kart.boyut().1 > 200.0); gok::ani_sabitle(Some(G + 40 * 86_400)); p().kart.ciz_kare(); dongu::pompala(5); assert!(p().kart.boyut().1 < 120.0);
         kur_(9.0, None, KOYU, |a| a.hava_dar = true); veri::koy(Err(veri::Hata::Sunucu)); kosede(&p().kart, &mut m, 1035, 435);
         m.kaydet(Path::new("target/masaustu/kart-halleri.png"));
     }
@@ -320,6 +328,7 @@ pub mod sinama {
         let p = pencereler().unwrap();
         let ver = |m| { p.parca.ile::<Parca, _>(|v, _| v.kur(m)); parca::denetle(); dongu::pompala(5) };
         ver(None); assert!(!p.parca.gorunur(), "bir şey çalmıyorken yok");
+        p.parca.ile::<Parca, _>(|v, _| *v = Parca::default()); ver(md("Dünden kalan sekme", "", false, false)); assert!(!p.parca.gorunur(), "açılışta zaten duraklatılmış olan gösterilmez");
         ver(md("Uzun İnce Bir Yoldayım", "Âşık Veysel", true, true)); assert!(p.parca.gorunur()); resimle(m, "parca");
         let mut g = sahne::Masa::yeni(1300, 560, [Renk::h(0xDDE9EE); 3], Renk::h(0xDDE9EE));
         let mut koy = |i: i32, j: i32| kosede(&p.parca, &mut g, i * 640 + 20, j * 60 + 20);
@@ -379,14 +388,16 @@ pub mod sinama {
     }
     #[test] fn yerlesim() {
         let o = saat::olcu(0, 1);
-        let y = yerler((1536.0, 864.0), o.cizgi, o.boy, true, false);
+        let y = yerler((1536.0, 864.0), o.cizgi, o.boy, true, 0);
         assert!((y.cizgi.0 + o.cizgi / 2.0 - 768.0).abs() < 1.0 && y.kart == (1536.0 - kart::EN - 60.0, 110.0), "geniş ekranda saat ortada: {y:?}");
-        assert_eq!(yerler((1280.0, 720.0), o.cizgi, o.boy, true, true).kart.0, 1280.0 - kart::EN - 120.0, "sağdaki bara yer bırakır");
+        assert_eq!(yerler((1280.0, 720.0), o.cizgi, o.boy, true, 3).kart.0, 1280.0 - kart::EN - 120.0, "sağdaki bara yer bırakır");
         for en in [640.0, 768.0, 1024.0, 1093.0, 1366.0, 1920.0, 3840.0] { for b in 0..3 { for s in [0, 3, 4, 5, 6] {
             let o = saat::olcu(s, b);
-            let y = yerler((en, 700.0), o.cizgi, o.boy, true, false);
+            let y = yerler((en, 700.0), o.cizgi, o.boy, true, 0);
             let yanyana = y.cizgi.0 + o.cizgi + 24.0 <= y.kart.0; let altalta = y.kart.1 >= y.cizgi.1 + 40.0;
             assert!(y.cizgi.0 >= 0.0 && (yanyana || altalta), "{en} {b} {s}: {y:?}");
+            // soldaki bar (8 + 58 DIP) dar ekranda saatin hizasına kadar uzar: saat onun altında başlamaz
+            let y = yerler((en, 700.0), o.cizgi, o.boy, true, 2); assert!(y.cizgi.0 >= 72.0 && y.kart.0 >= 72.0, "sol bar {en} {b} {s}: {y:?}");
         } } }
     }
 }
