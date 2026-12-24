@@ -1,7 +1,7 @@
 //! Denetim merkezi: ses, parlaklık, Wi-Fi, Bluetooth, medya, kısayollar. Çizgiden yükselen panelin içeriği.
 //! Arayüz (`gorunum`, `sayfa`, `cizgi`) aygıtlarla yalnız `durum` üzerinden konuşur; her aygıtın kendi uzun ömürlü işçisi vardır (`isci`).
 use crate::{bar::panel, cekirdek::Pencere};
-mod cizgi; mod durum; mod gorunum; mod isci; mod sayfa;
+mod cizgi; mod durum; mod gorunum; mod isci; mod sayfa; mod yan;
 mod ag; mod ekran; mod guc; mod mavi; mod parlaklik; mod radyo; mod ses;
 #[cfg(test)] mod sinama;
 pub use durum::ozet_izle;

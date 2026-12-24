@@ -101,9 +101,10 @@ pub fn degistir(f: impl FnOnce(&mut Durum)) {
     DURUM.with(|d| { let mut d = d.borrow_mut(); let eski = d.clone(); let y = Rc::make_mut(&mut d); f(y); tutulani_koru(&eski, y) });
     ozet_duyur();
     if let Some(p) = bul_tur::<Panel<super::DenetimIcerik>>() { super::gorunum::durum_degisti(&p) }
+    super::yan::durum_degisti();
 }
-/// Kullanıcının değiştirdiği, çizim içinden: o kare zaten çiziliyor.
-pub fn yerinde_degistir(f: impl FnOnce(&mut Durum)) { DURUM.with(|d| f(Rc::make_mut(&mut d.borrow_mut()))); ozet_duyur() }
+/// Kullanıcının değiştirdiği, çizim içinden: o kare zaten çiziliyor; panelle yan listeden öbürü de yenilenir.
+pub fn yerinde_degistir(f: impl FnOnce(&mut Durum)) { DURUM.with(|d| f(Rc::make_mut(&mut d.borrow_mut()))); ozet_duyur(); super::yan::tazele() }
 /// İşçi yanıt vermezse arayüz beklemeyi `ms` sonra kendisi bitirir.
 pub fn sureli(ms: u32, f: impl FnOnce(&mut Durum) + 'static) { sonra(ms, || degistir(f)); }
 fn tutulani_koru(eski: &Durum, y: &mut Durum) {
