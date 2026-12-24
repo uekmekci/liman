@@ -45,7 +45,11 @@ trait Dunya {
     fn ger(&mut self);
     fn uyu(&mut self, ms: u32);
 }
-fn otomatik_kur(d: &mut impl Dunya) { let x = d.durum(); if x & ABS_AUTOHIDE == 0 { d.durum_kur(x | ABS_AUTOHIDE) } } // zaten kuruluyken yinelemek Explorer'ı döngüye sokuyor
+/// Dönen: şimdi kuruldu mu. Zaten kuruluyken yinelemek Explorer'ı döngüye sokuyor.
+fn otomatik_kur(d: &mut impl Dunya) -> bool { let x = d.durum(); let yeni = x & ABS_AUTOHIDE == 0; if yeni { d.durum_kur(x | ABS_AUTOHIDE) } yeni }
+/// Kendiliğinden gizlenme kurulunca Explorer çubuğu bir kez daha gösterip kenara kaydırır (ölçülen: ~200 ms sonra). O bitmeden gizlenen çubuk
+/// geri gelip parlıyordu: ilk gizleme bu kadar (ms) bekler. Daha yavaş bilgisayarda kalan tek parlamayı "gösterildi" kancası toplar.
+const KAYMA: u64 = 500;
 /// Çubukları gösterir, asıl ayarı geri koyar. Kaç kez, hangi süreçten çağrılırsa çağrılsın zararsız. false: Explorer yok ya da direniyor (kayıt durur).
 fn geri(d: &mut impl Dunya, hatira: Option<u32>, sil: bool) -> bool {
     let k = d.kayit();
@@ -106,11 +110,10 @@ impl Cubuk {
         let asil = d.kayit().map_or_else(|| if d.gorunur(ilk) { d.durum() } else { 0 }, |k| k.durum);
         if !d.kayit_yaz(&Kayit { durum: asil, pid: self.pid, bas: self.bas, takildi: false }) { self.iste = false; self.evre = Evre::Bosta; return None }
         self.hatira = Some(asil);
-        otomatik_kur(d);
-        if d.gorunur(ilk) { d.gizle(ilk) }
+        if otomatik_kur(d) { self.dinlen = z + KAYMA } else if d.gorunur(ilk) { d.gizle(ilk) }
         self.evre = Evre::Gizli;
         (self.onar, self.onar_vakti, self.son) = (0, z + ONAR[0], z);
-        Some(self.onar_vakti)
+        Some(if self.dinlen > z { self.onar_vakti.min(self.dinlen) } else { self.onar_vakti })
     }
     fn koru(&mut self, d: &mut impl Dunya, z: u64) -> Option<u64> {
         let l = d.cubuklar();
@@ -143,7 +146,7 @@ impl Cubuk {
             }
         }
         if self.onar < ONAR.len() {
-            if z >= self.onar_vakti { otomatik_kur(d); if self.onar == 0 { d.ger() } self.onar += 1; if self.onar < ONAR.len() { self.onar_vakti = z + ONAR[self.onar] } }
+            if z >= self.onar_vakti { if otomatik_kur(d) { self.dinlen = self.dinlen.max(z + KAYMA) } if self.onar == 0 { d.ger() } self.onar += 1; if self.onar < ONAR.len() { self.onar_vakti = z + ONAR[self.onar] } }
             if self.onar < ONAR.len() { sonraki = Some(sonraki.map_or(self.onar_vakti, |s: u64| s.min(self.onar_vakti))) }
         }
         sonraki
@@ -168,7 +171,8 @@ fn nabiz_isle(d: &mut impl Dunya, is: NabizIs, pid: u32) {
     match is {
         NabizIs::Yok | NabizIs::Bitir => {}
         NabizIs::Goster => { geri(d, None, false); }
-        NabizIs::Gizle => { d.kayit_yaz(&Kayit { takildi: false, ..k }); otomatik_kur(d); if let Some(h) = d.cubuklar().first().copied().filter(|h| d.gorunur(*h)) { d.gizle(h) } }
+        // kayıt "takıldı" derken koruyucu karışmaz: Explorer'ın kaydırması bitsin, sonra bir kez gizle
+        NabizIs::Gizle => { if otomatik_kur(d) { d.uyu(KAYMA as u32) } d.kayit_yaz(&Kayit { takildi: false, ..k }); if let Some(h) = d.cubuklar().first().copied().filter(|h| d.gorunur(*h)) { d.gizle(h) } }
     }
 }
 /// Kendiliğinden mi düştü; 0, 1 ve -1 birinin bilerek kapattığını söyler. 101: Rust'ın kendi hatası (panik).
@@ -395,12 +399,15 @@ pub fn bekci(pid: u32) -> ! {
 mod sinama {
     use super::*;
     /// Sahte Explorer. `inat`: gizlenen çubuğu hemen yeniden gösterir. Gizleme eşzamansızdır: bir sonraki `uyu` / `gec` ile işler.
-    struct Sahte { kabuk: u32, yas: u64, l: Vec<(isize, bool)>, durum: u32, kayit: Option<Kayit>, yazilmaz: bool, yanitsiz: bool, odak: isize, inat: bool, yolda: Vec<isize>, koruyucu: Option<Box<Cubuk>>, gizleme: usize, kurma: usize, gerdi: usize }
-    impl Sahte { fn yeni(durum: u32) -> Sahte { Sahte { kabuk: 50, yas: 1_000_000, l: vec![(1, true), (2, true)], durum, kayit: None, yazilmaz: false, yanitsiz: false, odak: 0, inat: false, yolda: vec![], koruyucu: None, gizleme: 0, kurma: 0, gerdi: 0 } }
-        fn gec(&mut self) { for h in std::mem::take(&mut self.yolda) { if let Some(x) = self.l.iter_mut().find(|x| x.0 == h) { x.1 = self.inat } } }
+    struct Sahte { kabuk: u32, yas: u64, l: Vec<(isize, bool)>, durum: u32, kayit: Option<Kayit>, yazilmaz: bool, yanitsiz: bool, odak: isize, inat: bool, yolda: Vec<isize>, koruyucu: Option<Box<Cubuk>>, gizleme: usize, kurma: usize, gerdi: usize, /** kendiliğinden gizlenme kurulunca Explorer'ın çubuğu yeniden göstereceği an */ kayma: Option<u64>, parlama: usize, gosterdi: bool }
+    impl Sahte { fn yeni(durum: u32) -> Sahte { Sahte { kabuk: 50, yas: 1_000_000, l: vec![(1, true), (2, true)], durum, kayit: None, yazilmaz: false, yanitsiz: false, odak: 0, inat: false, yolda: vec![], koruyucu: None, gizleme: 0, kurma: 0, gerdi: 0, kayma: None, parlama: 0, gosterdi: false } }
+        fn gec(&mut self) {
+            if self.kayma.is_some_and(|k| self.yas >= k) { self.kayma = None; if self.l.first().is_some_and(|x| !x.1) { self.parlama += 1; self.gosterdi = true } self.l.iter_mut().for_each(|x| x.1 = true) }
+            for h in std::mem::take(&mut self.yolda) { if let Some(x) = self.l.iter_mut().find(|x| x.0 == h) { x.1 = self.inat } }
+        }
         /// Görünür: hepsi. Gizli: birincil ekranınki (öbürlerine dokunulmaz).
         fn hepsi(&self, g: bool) -> bool { !self.l.is_empty() && if g { self.l.iter().all(|x| x.1) } else { !self.l[0].1 && self.l[1..].iter().all(|x| x.1) } }
-        fn explorer(&mut self, pid: u32) { self.kabuk = pid; self.yas = 0; self.l = if pid == 0 { vec![] } else { vec![(pid as isize * 10, true), (pid as isize * 10 + 1, true)] }; self.yolda.clear() } }
+        fn explorer(&mut self, pid: u32) { self.kabuk = pid; self.yas = 0; self.l = if pid == 0 { vec![] } else { vec![(pid as isize * 10, true), (pid as isize * 10 + 1, true)] }; self.yolda.clear(); self.kayma = None } }
     impl Dunya for Sahte {
         fn kabuk(&self) -> u32 { self.kabuk } fn kabuk_yasi(&self) -> u64 { self.yas }
         fn cubuklar(&self) -> Vec<isize> { self.l.iter().map(|x| x.0).collect() }
@@ -410,7 +417,7 @@ mod sinama {
         fn goster(&mut self, h: isize) { if let Some(x) = self.l.iter_mut().find(|x| x.0 == h) { x.1 = true } }
         fn gizle(&mut self, h: isize) { assert!(self.kayit.is_some(), "kayıtsız gizleme"); self.gizleme += 1; self.yolda.push(h) }
         fn durum(&self) -> u32 { self.durum }
-        fn durum_kur(&mut self, d: u32) { assert_ne!(d, self.durum, "aynı durum yeniden kurulmaz"); assert!(self.kayit.is_some() || d & 1 == 0, "kayıtsız değişiklik"); self.kurma += 1; self.durum = d }
+        fn durum_kur(&mut self, d: u32) { assert_ne!(d, self.durum, "aynı durum yeniden kurulmaz"); assert!(self.kayit.is_some() || d & 1 == 0, "kayıtsız değişiklik"); self.kurma += 1; self.kayma = (d & 1 == 1 && self.durum & 1 == 0).then_some(self.yas + 200); self.durum = d }
         fn kayit(&self) -> Option<Kayit> { self.kayit.clone() }
         fn kayit_yaz(&mut self, k: &Kayit) -> bool { if !self.yazilmaz { self.kayit = Some(Kayit::coz(&k.yaz())) } !self.yazilmaz }
         fn kayit_sil(&mut self) { self.kayit = None }
@@ -424,7 +431,7 @@ mod sinama {
             n += 1; assert!(n < 100_000, "dönüp duruyor");
             let v = c.adim(d, z);
             let gorunen = d.hepsi(true); d.gec();
-            let olay = c.evre == Evre::Gizli && d.inat && gorunen && z >= c.dinlen; // Explorer "gösterdim" haberi yollar
+            let olay = c.evre == Evre::Gizli && (d.inat && gorunen && z >= c.dinlen || std::mem::take(&mut d.gosterdi)); // Explorer "gösterdim" haberi yollar
             let s = match (v, olay) { (_, true) => z + 20, (Some(v), _) => v.max(z + 1), (None, _) => return n };
             if s > son { return n }
             d.yas += s - z; z = s;
@@ -441,6 +448,11 @@ mod sinama {
             assert!(d.hepsi(true)); assert_eq!((d.durum, d.kayit.clone(), c.evre, c.hatira), (asil, None, Evre::Bosta, None));
             assert!(geri(&mut d, None, true)); assert_eq!(d.durum, asil, "yinelemek zararsız");
         }
+    }
+    #[test] fn bir_kez_gizlenir() {
+        // kendiliğinden gizlenmeyi kurmak Explorer'a çubuğu bir kez daha göstertir: o geçmeden gizlenen çubuk geri gelip parlıyordu
+        let (_, d) = gizlenmis(0); assert_eq!((d.gizleme, d.parlama), (1, 0));
+        let (_, d) = gizlenmis(1); assert_eq!((d.gizleme, d.parlama), (1, 0), "ayar zaten kuruluysa beklenmez");
     }
     #[test] fn bosta_uyur() { let (mut c, mut d) = gizlenmis(0); assert_eq!(c.adim(&mut d, 500_000), None, "işi yokken vakit istemez"); }
     #[test] fn zorla_kapatilinca() {
