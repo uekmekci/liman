@@ -4,7 +4,7 @@
 //! düşünce ya da donunca çubuğu geri getirir; (3) `--geri` ve bir sonraki açılış kayıttan geri yükler. Kayıt ya da bekçi yoksa çubuk hiç gizlenmez.
 //! Explorer'a yalnız bu dosyadaki iş parçacığı dokunur: Explorer donarsa bekleyen odur, arayüz değil.
 use super::{kural::Dikd, ortak::*, tek};
-use crate::cekirdek::{ayar, dongu, kilit, sinamada, sistem_dinle, ui, SistemOlay};
+use crate::cekirdek::{ayar, dongu, is, kilit, sinamada, sistem_dinle, ui, SistemOlay};
 use std::{
     cell::Cell, collections::VecDeque, os::windows::{io::AsRawHandle, process::CommandExt}, process::{Child, Command}, time::{Duration, Instant},
     sync::{Arc, Mutex, OnceLock, atomic::{AtomicBool, AtomicU32, Ordering::SeqCst}, mpsc},
@@ -65,6 +65,8 @@ fn geri(d: &mut impl Dunya, hatira: Option<u32>, sil: bool) -> bool {
     }
     false
 }
+/// `--geri` / `--kaldir` kayıt bulamazsa: gizli çubuk bizden (ya da 2.x'ten) kalmıştır, kendiliğinden gizlenmesi de. Görünür çubuğun ayarı ise kullanıcınındır, dokunulmaz.
+fn zorla_hatira(d: &impl Dunya) -> u32 { if d.cubuklar().first().is_some_and(|h| d.gorunur(*h)) { d.durum() } else { 0 } }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Evre { Bosta, /** Explorer'ın hazır olması bekleniyor */ Bekle, Gizli, /** geri getiriliyor; olana kadar denenir */ Geri }
@@ -255,7 +257,8 @@ fn emret(e: Emir) {
     let z = *ZIL.get_or_init(|| { ilk = true; unsafe { CreateEventW(None, false, false, None) }.map_or(0, |h| h.0 as isize) });
     kilit(&EMIRLER).push(e);
     if ilk {
-        let _ = std::thread::Builder::new().name("cubuk".into()).stack_size(1 << 18).spawn(move || koru_dongu(HANDLE(z as _)));
+        // iş parçacığı açmak yüklü bilgisayarda 100 ms'yi bulabiliyor: arayüzde değil, işçide
+        is(move || { let _ = std::thread::Builder::new().name("cubuk".into()).stack_size(1 << 18).spawn(move || { dongu::arka_oncelik(); koru_dongu(HANDLE(z as _)) }); });
         sistem_dinle(|o| match o { SistemOlay::GorevCubugu => emret(Emir::Haber), SistemOlay::Ekran | SistemOlay::Uyandi | SistemOlay::Gorunurluk => emret(Emir::Bak), _ => {} });
     }
     unsafe { let _ = SetEvent(HANDLE(z as _)); }
@@ -341,6 +344,7 @@ fn koru_dongu(zil: HANDLE) {
 /// Oturum açılışında Explorer'ın hazır olmasını bekler (en çok 60 sn); hazırsa hemen döner. Pencere açmadan önce çağrılır.
 pub fn kabuk_bekle_esz() -> bool {
     let (d, b) = (Win::default(), Instant::now());
+    if d.kabuk() == 0 && !unsafe { GetShellWindow() }.is_invalid() { return false } // masaüstü başka bir kabuğun: beklenecek Explorer yok
     let mut imza = ((0, Vec::new()), Instant::now());
     while b.elapsed() < Duration::from_secs(60) {
         let i = (d.kabuk(), d.cubuklar());
@@ -357,12 +361,14 @@ pub fn geri_yukle_esz() {
     if sinamada() { return }
     BITTI.store(true, SeqCst);
     let zorla = std::env::args().any(|a| a == "--geri" || a == "--kaldir");
-    let hatira = Some(HATIRA.swap(u32::MAX, SeqCst)).filter(|h| *h != u32::MAX).or(zorla.then_some(0));
+    let hatira = Some(HATIRA.swap(u32::MAX, SeqCst)).filter(|h| *h != u32::MAX);
     let (tx, rx) = mpsc::channel();
-    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { geri(&mut Win::default(), hatira, true); let _ = tx.send(()); });
+    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { let mut d = Win::default(); let h = hatira.or_else(|| zorla.then(|| zorla_hatira(&d))); geri(&mut d, h, true); let _ = tx.send(()); });
     let _ = rx.recv_timeout(Duration::from_secs(if zorla { 15 } else { 3 }));
     GIZLI.store(false, SeqCst);
 }
+/// Yanıt gelmeyen yoklamalar arası (ms). Takılı pencerede yoklama beklemeden döner: 4 kayıp ≈ 15 sn (çubuk gösterilir), 20 kayıp ≈ 1 dk (yeniden başlatılır).
+const KAYIP_ARA: u32 = 3000;
 fn kapaniyor() -> bool { unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 } }
 /// `--bekci <pid>`: ana süreci izler; düşerse ya da donarsa görev çubuğunu geri getirir, çöktüyse programı yeniden başlatır.
 pub fn bekci(pid: u32) -> ! {
@@ -372,7 +378,7 @@ pub fn bekci(pid: u32) -> ! {
     let (mut kod, mut dondu) = (0, false);
     if let Some(s) = &s {
         let mut son = Instant::now();
-        while unsafe { WaitForSingleObject(s.0, if nabiz.kayip > 0 { 1000 } else { ARA.as_millis() as u32 }) } != WAIT_OBJECT_0 {
+        while unsafe { WaitForSingleObject(s.0, if nabiz.kayip > 0 { KAYIP_ARA } else { ARA.as_millis() as u32 }) } != WAIT_OBJECT_0 {
             let uyudu = son.elapsed() > ARA * 3;
             son = Instant::now();
             if uyudu { nabiz.kayip = 0; continue }
@@ -520,6 +526,12 @@ mod sinama {
         let mut d = Sahte { l: vec![(1, false)], ..Sahte::yeni(3) }; assert!(geri(&mut d, None, true)); assert!(!d.l[0].1, "biz gizlemediysek başkasının çubuğuna karışma");
         assert!(geri(&mut d, Some(0), true)); assert!(d.l[0].1 && d.durum == 0, "`--geri` kayıtsız da gösterir");
     }
+    #[test] fn zorla_geri_ayari_bozmaz() {
+        // kayıt yok, çubuk görünür: kendiliğinden gizlenme kullanıcının kendi ayarıdır; `--geri` / `--kaldir` onu kapatmaz
+        let mut d = Sahte::yeni(3); let h = zorla_hatira(&d); assert!(geri(&mut d, Some(h), true)); assert_eq!((d.durum, d.kurma), (3, 0));
+        // kayıt yok, çubuk gizli: 2.x'ten ya da silinmiş kayıttan kalmıştır
+        let mut d = Sahte { l: vec![(1, false)], ..Sahte::yeni(3) }; let h = zorla_hatira(&d); assert!(geri(&mut d, Some(h), true)); assert!(d.l[0].1 && d.durum == 0);
+    }
     #[test] fn donma() {
         let mut n = Nabiz::default();
         assert_eq!([n.vur(false), n.vur(false), n.vur(true), n.vur(false), n.vur(false), n.vur(false)], [const { NabizIs::Yok }; 6]);
@@ -533,6 +545,7 @@ mod sinama {
     #[test] fn yeniden_baslatma() {
         let mut n = Nabiz::default(); let l: Vec<_> = (0..25).map(|_| n.vur(false)).collect(); assert_eq!((l.iter().position(|x| *x == NabizIs::Goster), l.iter().filter(|x| **x == NabizIs::Bitir).count(), &l[19]), (Some(3), 1, &NabizIs::Bitir));
         assert!(cokme(101) && cokme(0xC0000005) && cokme(0xC0000409) && cokme(0xCFFFFFFF) && !cokme(0) && !cokme(1) && !cokme(u32::MAX));
+        assert!(KAYIP_ARA as u64 * 20 >= 60_000, "takılan program bir dakika dolmadan öldürülmez");
         let s = Duration::from_secs;
         assert_eq!([yeniden(0, s(3)), yeniden(1, s(3)), yeniden(2, s(3)), yeniden(3, s(3)), yeniden(3, s(90))], [Some((1, 1)), Some((2, 5)), Some((3, 15)), None, Some((1, 1))]);
     }
