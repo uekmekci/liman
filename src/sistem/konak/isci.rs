@@ -86,10 +86,11 @@ pub fn calistir() -> ! {
         /// Çöken iş de yanıt verir: kabuk boşuna beklemesin.
         fn dene<T>(f: impl FnOnce() -> T) -> Option<T> { catch_unwind(AssertUnwindSafe(f)).ok() }
         match i {
-            Istek::Simge(yol, b) => simge.calistir(move || { #[cfg(test)] sinama_tuzagi(&yol); y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, false)).flatten())) }),
-            Istek::Kucuk(yol, b) => kucuk.calistir(move || y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, true)).flatten()))),
-            Istek::Uygulamalar() => genel.calistir(move || y.yaz(no, Yanit::Uygulamalar(dene(kabuk_is::uygulamalar).flatten().unwrap_or_default()))),
-            Istek::Coz(yol) => genel.calistir(move || y.yaz(no, Yanit::Cozum(dene(|| kabuk_is::coz(&yol)).unwrap_or_else(Cozum::default)))),
+            // her iş başlarken haber verir: kabuk süreyi gönderdiği andan değil buradan sayar
+            Istek::Simge(yol, b) => simge.calistir(move || { y.yaz(no, Yanit::Basladi()); #[cfg(test)] sinama_tuzagi(&yol); y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, false)).flatten())) }),
+            Istek::Kucuk(yol, b) => kucuk.calistir(move || { y.yaz(no, Yanit::Basladi()); y.yaz(no, Yanit::Resim(dene(|| cikar(&yol, b as i32, true)).flatten())) }),
+            Istek::Uygulamalar() => genel.calistir(move || { y.yaz(no, Yanit::Basladi()); y.yaz(no, Yanit::Uygulamalar(dene(kabuk_is::uygulamalar).flatten().unwrap_or_default())) }),
+            Istek::Coz(yol) => genel.calistir(move || { y.yaz(no, Yanit::Basladi()); y.yaz(no, Yanit::Cozum(dene(|| kabuk_is::coz(&yol)).unwrap_or_else(Cozum::default))) }),
             Istek::Izle() => if !std::mem::replace(&mut izleniyor, true) { let _ = std::thread::Builder::new().name("izle".into()).spawn(move || izle(&[FOLDERID_AppsFolder, FOLDERID_Programs, FOLDERID_CommonPrograms].map(bilinen), Duration::from_secs(3), move |o| y.yaz(0, o))); },
             Istek::Menu(yollar, zemin, genis) => {
                 // son dört menü çalıştırılabilir kalır; en eskisi bırakılır ve boştaysa dairesi yeniden kullanılır
@@ -98,6 +99,7 @@ pub fn calistir() -> ! {
                 let d = d.unwrap_or_else(Daire::yeni);
                 menuler.push((no, d.clone()));
                 d.calistir(move || {
+                    y.yaz(no, Yanit::Basladi());
                     let sahip = sahip_pencere();
                     #[cfg(test)] sinama_tuzagi(yollar.first().map_or("", |y| y));
                     let m = dene(|| KabukMenu::ac(sahip, &yollar, zemin, genis)).and_then(|m| m.ok()).filter(|m| !m.ogeler.is_empty());
@@ -220,6 +222,8 @@ unsafe extern "system" fn izle_islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
 #[cfg(test)]
 fn sinama_tuzagi(yol: &str) {
     if yol.contains("TAKIL") { std::thread::sleep(Duration::from_secs(600)) }
+    // yalnız ilk denemede yavaş: yüklü bilgisayarda sıra bulamayan sağlam öğe
+    if yol.contains("YAVAS") { let m = format!("{yol}.denendi"); if !std::path::Path::new(&m).exists() { let _ = std::fs::write(&m, b""); std::thread::sleep(Duration::from_secs(9)) } }
     if yol.contains("COK") { dongu::bitir(77) }
 }
 

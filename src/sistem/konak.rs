@@ -25,7 +25,8 @@ pub fn kucuk_resim(yol: &str, piksel: u32, f: impl FnOnce(Option<Resim>) + Send 
 pub fn kucuk_resim_hazir(yol: &str, piksel: u32) -> Option<Resim> { kilit(&BELLEK).al(&anahtar(yol, piksel, true)) }
 /// Dosya değişti: simgesi ve küçük resmi yeniden çıkarılsın.
 pub fn simge_unut(yol: &str) { let y = duz(yol); kilit(&BELLEK).at(|a| a.yol == y); gonder(Ileti::Unut(y)) }
-/// Klasörden çıkıldı: henüz başlamamış istekleri düşür (sonuç işlevleri çağrılmaz).
+/// Klasörden çıkıldı: o klasörün öğeleri için henüz yardımcıya gitmemiş istekler bırakılır; sonuç işlevleri hemen None ile çağrılır.
+/// Yalnız anahtarı başkasıyla paylaşılmayan isteklerde (dosya gezgininin klasör öğeleri): aynı öğeyi bekleyen herkes None alır.
 pub fn vazgec(klasor: &str) { gonder(Ileti::Vazgec(format!("{}\\", duz(klasor).trim_end_matches('\\')))) }
 
 fn uzanti(yol: &str) -> Option<String> { let ad = yol.rsplit(['\\', '/']).next()?; let i = ad.rfind('.')?; (i + 1 < ad.len()).then(|| ad[i + 1..].to_lowercase()) }
@@ -196,6 +197,41 @@ mod sinama {
         for (a, g) in kilit(&l).iter() { assert_eq!(*g, !a.starts_with("iyi"), "{a}") }
         assert!(sayi().0 - ilk >= 2); eprintln!("takılma + çökme: {} ms, {} yeni süreç", b.elapsed().as_millis(), sayi().0 - ilk);
         let (ilk, b) = (sayi(), Instant::now()); assert!(sim(&y("TAKIL.exe"), 48).unwrap() == genel); assert_eq!(sayi().0, ilk.0); assert!(b.elapsed().as_millis() < 500, "zehirli öğe yeniden denendi");
+        yeniden(); oldu();
+    }
+    /// Yavaş ama sağlam öğe (yüklü bilgisayar): ilk süre aşımında suçlanmaz; tek başına bir kez daha denenir ve kendi simgesi gelir.
+    #[test] fn yavas_oge_zehirlenmez() {
+        sinama_baslat(); yeniden();
+        let k = klasor("yavas"); for a in ["YAVAS.exe", "iyi.exe"] { std::fs::copy(EXE, k.join(a)).unwrap(); }
+        let y = |a: &str| k.join(a).to_str().unwrap().to_string();
+        let (genel, iyi) = (sim("*.exe", 48).unwrap(), sim(&y("iyi.exe"), 48).unwrap()); assert!(iyi != genel);
+        let r = al(60000, |f| simge(&y("YAVAS.exe"), 48, f)).expect("yanıt gelmedi").unwrap();
+        assert!(r != genel, "yavaş öğe ilk aşımda zehirlendi"); assert!(r.veri.iter().zip(&*iyi.veri).all(|(a, b)| a.abs_diff(*b) <= 2)); // diskteki önbellekten gelen 1-2 basamak oynar
+        yeniden(); oldu();
+    }
+    /// Bellekteki ortak kopyalar son istekten bir süre sonra bırakılır (isteyen kendi kopyasını tutar); yeniden istenince yine gelir.
+    #[test] fn bellek_bosta_birakilir() {
+        sinama_baslat(); yeniden();
+        gonder(Ileti::BellekSuresi(Duration::from_millis(300)));
+        assert!(sim(EXE, 64).is_some()); assert!(bekle(20000, || simge_hazir(EXE, 64).is_none()), "bellek bırakılmadı");
+        assert!(sim(EXE, 64).is_some());
+        yeniden();
+    }
+    /// Vazgeçilen klasörün başlamamış istekleri yardımcıya gitmez ama yanıtsız da kalmaz; alt klasördekiler ve başka klasörler etkilenmez.
+    #[test] fn vazgecilen_yanitlanir() {
+        sinama_baslat(); yeniden();
+        let k = klasor("vazgec"); std::fs::create_dir(k.join("alt")).unwrap();
+        for i in 0..12 { std::fs::copy(EXE, k.join(format!("p{i}.exe"))).unwrap(); } std::fs::copy(EXE, k.join("alt/q.exe")).unwrap();
+        // okuma sırasını tut: istekler vazgeçilene dek başlamamış kalsın
+        let tut = Arc::new(Mutex::new(false));
+        for _ in 0..4 { let t = tut.clone(); is_yolda(&k, move || { let b = Instant::now(); while !*kilit(&t) && b.elapsed() < Duration::from_secs(30) { std::thread::sleep(Duration::from_millis(10)) } }) }
+        let (l, ilk): (Arc<Mutex<Vec<(usize, bool)>>>, _) = (Default::default(), sayi().1);
+        for i in 0..13 { let l = l.clone(); simge(k.join(if i == 12 { "alt/q.exe".to_string() } else { format!("p{i}.exe") }).to_str().unwrap(), 48, move |r| kilit(&l).push((i, r.is_some()))) }
+        vazgec(k.to_str().unwrap());
+        assert!(bekle(5000, || kilit(&l).len() == 12), "vazgeçilen istek yanıtsız kaldı: {}", kilit(&l).len()); assert!(kilit(&l).iter().all(|x| x.0 < 12 && !x.1)); assert_eq!(sayi().1, ilk);
+        *kilit(&tut) = true;
+        assert!(bekle(20000, || kilit(&l).len() == 13)); assert!(kilit(&l).contains(&(12, true)));
+        assert!(sim(k.join("p3.exe").to_str().unwrap(), 48).is_some(), "vazgeçilen yeniden istenebilir");
         yeniden(); oldu();
     }
     #[test] fn uygulama_listesi() {

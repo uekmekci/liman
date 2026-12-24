@@ -15,11 +15,11 @@ pub(super) struct Anahtar { pub yol: String, pub piksel: u32, pub kucuk: bool }
 /// Önbellek aşamasının sonucu.
 pub(super) enum Okuma { Bulundu(Resim), /** aynı simgeyi paylaşan genel ad */ Baska(String), /** yardımcıya sorulacak; diske yazılacaksa (anahtar, mühür) */ Sor(Option<(u64, u64)>) }
 pub(super) enum Ileti {
-    Resim(Anahtar, Geri<Option<Resim>>), Okundu(Anahtar, Okuma), Vazgec(String), Unut(String),
+    Resim(Anahtar, Geri<Option<Resim>>), /** önbellek işçisi kaynağa bakmaya başladı (true) / bakmayı bitirdi */ Okunuyor(Anahtar, bool), Okundu(Anahtar, Okuma), Vazgec(String), Unut(String),
     Coz(String, Geri<Cozum>), Izle(Dinleyen), Tazele,
     Menu(Vec<String>, bool, bool, Geri<(u64, Vec<MenuOge>)>), Calistir(u64, u32),
     Hazir(u32), Yanit(u32, u32, Yanit), Koptu(u32),
-    #[cfg(test)] Kapat(Sender<()>),
+    #[cfg(test)] Kapat(Sender<()>), #[cfg(test)] BellekSuresi(Duration),
 }
 pub(super) static BELLEK: LazyLock<Mutex<Bellek<Anahtar>>> = LazyLock::new(|| Mutex::new(Bellek::yeni(32 << 20)));
 pub(super) static PAKET: LazyLock<Paket> = LazyLock::new(|| Paket::yeni(klasor().join("simge.pak")));
@@ -27,7 +27,8 @@ static KURULU: Mutex<Option<Arc<Vec<Kurulu>>>> = Mutex::new(None);
 #[cfg(test)] pub(super) static SAYILAR: Mutex<(u32, u32, u32)> = Mutex::new((0, 0, 0)); // açılan süreç, sorulan resim, son süreç kimliği
 
 pub(super) fn gonder(i: Ileti) {
-    static G: LazyLock<Sender<Ileti>> = LazyLock::new(|| { let (g, a) = channel(); let g2 = g.clone(); let _ = std::thread::Builder::new().name("konak".into()).spawn(move || Bekci::yeni(g2).dongu(a)); g });
+    // iş parçacığı arayüzde açılmaz (yüklü bilgisayarda CreateThread yüzlerce ms sürebiliyor): iletiler o açılana dek kuyrukta bekler
+    static G: LazyLock<Sender<Ileti>> = LazyLock::new(|| { let (g, a) = channel(); let g2 = g.clone(); is(move || { let _ = std::thread::Builder::new().name("konak".into()).spawn(move || { dongu::arka_oncelik(); Bekci::yeni(g2).dongu(a) }); }); g });
     let _ = G.send(i);
 }
 /// Önbellek klasörü: taşınabilir klasörde değil, bu bilgisayara özel yerde.
@@ -44,7 +45,7 @@ fn okumaya_al(a: Anahtar) {
     kilit(&OKUNACAK).push((k.clone(), a));
     is_yolda(&PathBuf::from(&k), move || {
         let a = { let mut l = kilit(&OKUNACAK); l.iter().rposition(|x| x.0 == k).map(|i| l.remove(i).1) };
-        if let Some(a) = a { let o = oku(&a); gonder(Ileti::Okundu(a, o)) }
+        if let Some(a) = a { gonder(Ileti::Okunuyor(a.clone(), true)); let o = oku(&a); gonder(Ileti::Okundu(a, o)) }
     })
 }
 fn oku(a: &Anahtar) -> Okuma {
@@ -52,7 +53,12 @@ fn oku(a: &Anahtar) -> Okuma {
     match kaynak(&a.yol) {
         Err(b) => Okuma::Baska(b),
         Ok(None) => Okuma::Sor(None),
-        Ok(Some(muhur)) => { let k = ozet(format!("{}|{}", a.yol.to_lowercase(), a.piksel).as_bytes()); PAKET.al(k, muhur).map_or(Okuma::Sor(Some((k, muhur))), Okuma::Bulundu) }
+        Ok(Some(muhur)) => {
+            // paket kendi diskimizde: ilk açılışta bütünü okunur, yavaş olabilir ama takılmaz; süre yalnız kaynağa bakılırken sayılır
+            gonder(Ileti::Okunuyor(a.clone(), false));
+            let k = ozet(format!("{}|{}", a.yol.to_lowercase(), a.piksel).as_bytes());
+            PAKET.al(k, muhur).map_or(Okuma::Sor(Some((k, muhur))), Okuma::Bulundu)
+        }
     }
 }
 /// Simgenin mührü (None: diske yazılmaz) ya da Err(aynı simgeyi paylaşan genel ad).
@@ -119,10 +125,10 @@ impl Surec {
 
 // ---------- bekçi
 #[derive(PartialEq, Clone, Copy)]
-enum Evre { Okunuyor(Instant), Sirada, Yolda }
-struct Bekleyen { geri: Vec<Geri<Option<Resim>>>, sira: u64, evre: Evre, kayit: Option<(u64, u64)>, /** yardımcı bunu işlerken düştü */ suphe: u32 }
+enum Evre { /** süre, işçi kaynağa bakmaya başlayınca işler: kuyrukta bekleyen okuma kimsenin kabahati değil */ Okunuyor(Option<Instant>), Sirada, Yolda }
+struct Bekleyen { geri: Vec<Geri<Option<Resim>>>, sira: u64, evre: Evre, kayit: Option<(u64, u64)>, /** yardımcı bunu işlerken düştü ya da süresini aştı */ suphe: u32 }
 enum Ne { Resim(Anahtar), Coz(String, Geri<Cozum>), Uygulamalar, Menu(Geri<(u64, Vec<MenuOge>)>, /** yardımcı yanıtlamadan düşerse bir kez daha sorulacak istek */ Option<(Vec<String>, bool, bool)>) }
-struct Yolda { ne: Ne, son: Instant, surec: u32 }
+struct Yolda { ne: Ne, son: Instant, surec: u32, /** yardımcı işe başladığını bildirince tanınan süre */ sure: Duration, basladi: bool }
 struct Bekci {
     g: Sender<Ileti>, no: u32, sira: u64,
     bekleyen: HashMap<Anahtar, Bekleyen>, genel: VecDeque<Ne>, yolda: HashMap<u32, Yolda>,
@@ -134,8 +140,16 @@ struct Bekci {
     /// Kök + uzantıda art arda takılma sayısı (küçük resim; ağdaysa simge de).
     vurus: HashMap<String, (u32, Instant)>,
     dinleyen: Vec<Dinleyen>, tara: Option<Instant>, tarandi: Option<Instant>, tara_hata: u32,
+    /// Son istekten bu vakte dek yenisi gelmezse bellekteki resimler bırakılır.
+    bellek_vakti: Option<Instant>, bellek_bosta: Duration,
 }
 const SN: Duration = Duration::from_secs(1);
+/// Yardımcının bir işe başladığını (ya da açılıp selam verdiğini) bildirmesi için tanınan süre. Aşılırsa yardımcı yenilenir ama iş suçlanmaz:
+/// yüklü bilgisayarda yardımcı sıra bulamamış olabilir.
+const BASLAMA: Duration = Duration::from_secs(30);
+const SELAM_SURESI: Duration = Duration::from_secs(60);
+/// İstenenleri gösteren kendi kopyasını tutar; bellekteki ortak kopya ancak art arda isteklerde işe yarar.
+const BELLEK_BOSTA: Duration = Duration::from_secs(120);
 const ZEHIR: Duration = Duration::from_secs(600);
 /// Ağ sürücüsü ya da paylaşım (sorusu yerel, beklemez).
 fn uzakta(yol: &str) -> bool { yol.starts_with(r"\\") || yol.get(..2).is_some_and(|h| h.ends_with(':') && unsafe { GetDriveTypeW(&HSTRING::from(format!(r"{h}\"))) } == 4) }
@@ -143,7 +157,7 @@ fn tur_kok(a: &Anahtar) -> String { kok(&a.yol) + &tur_simgesi(&a.yol, false) }
 
 impl Bekci {
     fn yeni(g: Sender<Ileti>) -> Bekci {
-        Bekci { g, no: 0, sira: 0, bekleyen: HashMap::new(), genel: VecDeque::new(), yolda: HashMap::new(), simge: None, menuler: Vec::new(), dusme: 0, yeniden: Instant::now(), zehir: HashMap::new(), olumsuz: HashMap::new(), vurus: HashMap::new(), dinleyen: Vec::new(), tara: None, tarandi: None, tara_hata: 0 }
+        Bekci { g, no: 0, sira: 0, bekleyen: HashMap::new(), genel: VecDeque::new(), yolda: HashMap::new(), simge: None, menuler: Vec::new(), dusme: 0, yeniden: Instant::now(), zehir: HashMap::new(), olumsuz: HashMap::new(), vurus: HashMap::new(), dinleyen: Vec::new(), tara: None, tarandi: None, tara_hata: 0, bellek_vakti: None, bellek_bosta: BELLEK_BOSTA }
     }
     fn dongu(mut self, al: Receiver<Ileti>) {
         loop {
@@ -164,32 +178,40 @@ impl Bekci {
     // ----- zaman
     fn bosta_siniri(&self, s: &Surec) -> Instant { s.son_is + if s.dinlendi { 180 * SN } else { 60 * SN } }
     fn sonraki(&self) -> Option<Instant> {
-        let okunan = self.bekleyen.values().filter_map(|b| if let Evre::Okunuyor(t) = b.evre { Some(t) } else { None });
-        let mut l: Vec<Instant> = self.yolda.values().map(|y| y.son).chain(okunan).chain(self.tara).collect();
-        if let Some(s) = &self.simge { if !s.hazir { l.push(s.dogum + 15 * SN) } else if !(s.dinlendi && !self.dinleyen.is_empty()) { l.push(self.bosta_siniri(s)) } }
+        let okunan = self.bekleyen.values().filter_map(|b| if let Evre::Okunuyor(t) = b.evre { t } else { None });
+        let mut l: Vec<Instant> = self.yolda.values().map(|y| y.son).chain(okunan).chain(self.tara).chain(self.bellek_vakti).collect();
+        if let Some(s) = &self.simge { if !s.hazir { l.push(s.dogum + SELAM_SURESI) } else if !(s.dinlendi && !self.dinleyen.is_empty()) { l.push(self.bosta_siniri(s)) } }
         else if self.isi_var() { l.push(self.yeniden) }
         l.extend(self.menuler.iter().map(|s| s.son_is + 120 * SN));
         l.into_iter().min()
     }
     fn kaydir(&mut self, g: Duration) {
         for y in self.yolda.values_mut() { y.son += g }
-        for b in self.bekleyen.values_mut() { if let Evre::Okunuyor(t) = &mut b.evre { *t += g } }
+        for b in self.bekleyen.values_mut() { if let Evre::Okunuyor(Some(t)) = &mut b.evre { *t += g } }
         if let Some(s) = &mut self.simge { s.dogum += g }
     }
     fn vakti_gelenler(&mut self) {
         let t = Instant::now();
         // takılan disk ya da ağ: okuma sürebilir ama bekleyen genel simgeyle yanıtlanır
-        let olu: Vec<Anahtar> = self.bekleyen.iter().filter(|(_, b)| matches!(b.evre, Evre::Okunuyor(s) if s <= t)).map(|(a, _)| a.clone()).collect();
+        let olu: Vec<Anahtar> = self.bekleyen.iter().filter(|(_, b)| matches!(b.evre, Evre::Okunuyor(Some(s)) if s <= t)).map(|(a, _)| a.clone()).collect();
         for a in olu { self.zehir.insert((a.yol.clone(), a.kucuk), t + 30 * SN); if let Some(b) = self.bekleyen.remove(&a) { self.yedek(a, b.geri) } }
-        if self.tara.is_some_and(|v| v <= t) { self.tara = None; if !self.genel.iter().any(|n| matches!(n, Ne::Uygulamalar)) { self.genel.push_back(Ne::Uygulamalar) } }
+        if self.tara.is_some_and(|v| v <= t) { self.tara = None; if !self.genel.iter().chain(self.yolda.values().map(|y| &y.ne)).any(|n| matches!(n, Ne::Uygulamalar)) { self.genel.push_back(Ne::Uygulamalar) } }
+        if self.bellek_vakti.is_some_and(|v| v <= t) { self.bellek_vakti = None; kilit(&BELLEK).at(|_| true) }
         let gecen: Vec<u32> = self.yolda.iter().filter(|(_, y)| y.son <= t).map(|(n, _)| *n).collect();
         for n in gecen {
             let Some(y) = self.yolda.remove(&n) else { continue };
             ayar::kaydet_satir("hata.txt", &format!("konak: süresi doldu ({})", match y.ne { Ne::Resim(ref a) => if a.kucuk { "küçük resim" } else { "simge" }, Ne::Coz(..) => "kısayol", Ne::Uygulamalar => "uygulamalar", Ne::Menu(..) => "menü" }));
-            self.suclu(y.ne);
+            // yardımcı yenilenir: takılan daire başka türlü bırakılamaz; yoldaki öbür işler yenisine aktarılır
             self.surec_bitti(y.surec, false);
+            match y.ne {
+                // işe başladığını bile bildirmediyse (sıra bulamamış ya da bütünüyle donmuş yardımcı) işin kabahati yok. Başlayıp süresini aşan resim de
+                // hemen suçlanmaz (bilgisayar yüklüyken sağlam öğe de aşar): tek başına ve geniş süreyle bir kez daha denenir, ikinci aşım kesinleştirir.
+                Ne::Resim(a) => if let Some(b) = self.bekleyen.get_mut(&a) { b.evre = Evre::Sirada; b.suphe += y.basladi as u32; if b.suphe >= 2 { self.suclu(Ne::Resim(a)) } },
+                ne if !y.basladi => self.geri_al(ne, true),
+                ne => self.suclu(ne),
+            }
         }
-        if self.simge.as_ref().is_some_and(|s| !s.hazir && s.dogum + 15 * SN <= t) { self.surec_bitti(self.simge.as_ref().map_or(0, |s| s.no), true) }
+        if self.simge.as_ref().is_some_and(|s| !s.hazir && s.dogum + SELAM_SURESI <= t) { self.surec_bitti(self.simge.as_ref().map_or(0, |s| s.no), true) }
         // boşta: belleği geri ver, izlenecek bir şey yoksa kapan; çok iş görmüş yardımcı (eklentiler sızdırır) yenilenir
         let bos = self.yolda.values().all(|y| matches!(y.ne, Ne::Menu(..)));
         if bos && let Some(s) = &self.simge && s.hazir && self.bosta_siniri(s) <= t {
@@ -206,12 +228,19 @@ impl Bekci {
     fn isle(&mut self, m: Ileti) {
         match m {
             Ileti::Resim(a, f) => self.iste(a, f),
+            Ileti::Okunuyor(a, basladi) => if let Some(b) = self.bekleyen.get_mut(&a) && matches!(b.evre, Evre::Okunuyor(_)) { b.evre = Evre::Okunuyor(basladi.then(|| Instant::now() + 4 * SN)) },
             Ileti::Okundu(a, o) => match o {
                 Okuma::Bulundu(r) => { if let Some(b) = self.bekleyen.get_mut(&a) { b.kayit = None; self.teslim(&a, Some(r)) } }
                 Okuma::Sor(k) => if let Some(b) = self.bekleyen.get_mut(&a) && b.evre != Evre::Yolda { b.kayit = k; b.evre = Evre::Sirada },
                 Okuma::Baska(g) => if let Some(b) = self.bekleyen.remove(&a) { self.genelden(a, g, b.geri) },
             },
-            Ileti::Vazgec(k) => { kilit(&OKUNACAK).retain(|(_, a)| !a.yol.starts_with(&k)); self.bekleyen.retain(|a, b| b.evre == Evre::Yolda || !a.yol.starts_with(&k)) }
+            Ileti::Vazgec(k) => {
+                // yalnız klasörün kendi öğeleri (alt klasördekiler değil); isteyen yanıtsız kalmaz
+                let icinde = |y: &str| y.strip_prefix(k.as_str()).is_some_and(|ad| !ad.contains('\\'));
+                kilit(&OKUNACAK).retain(|(_, a)| !icinde(&a.yol));
+                let l: Vec<Anahtar> = self.bekleyen.iter().filter(|(a, b)| b.evre != Evre::Yolda && icinde(&a.yol)).map(|(a, _)| a.clone()).collect();
+                for a in l { if let Some(b) = self.bekleyen.remove(&a) { ui(move || for f in b.geri { f(None) }) } }
+            }
             Ileti::Unut(y) => { self.olumsuz.retain(|a, _| a.yol != y); self.zehir.retain(|a, _| a.0 != y) }
             Ileti::Coz(y, f) => self.genel.push_back(Ne::Coz(y, f)),
             Ileti::Izle(f) => {
@@ -230,25 +259,28 @@ impl Bekci {
             } else { ayar::kaydet_satir("hata.txt", "konak: menü artık yok") },
             Ileti::Hazir(n) => {
                 if let Some(s) = self.surec(n) { s.hazir = true; s.dogum = Instant::now(); s.son_is = s.dogum }
-                for y in self.yolda.values_mut().filter(|y| y.surec == n) { y.son = Instant::now() + 10 * SN }
+                for y in self.yolda.values_mut().filter(|y| y.surec == n) { y.son = Instant::now() + BASLAMA }
                 if !self.dinleyen.is_empty() && let Some(s) = self.simge.as_mut().filter(|s| s.no == n) { let _ = s.yaz.send(cerceve(0, &Istek::Izle())); }
             }
+            Ileti::Yanit(s, n, Yanit::Basladi()) => if let Some(y) = self.yolda.get_mut(&n).filter(|y| y.surec == s) { (y.basladi, y.son) = (true, Instant::now() + y.sure) },
             Ileti::Yanit(s, _, Yanit::UygulamaDegisti()) => if self.simge.as_ref().is_some_and(|x| x.no == s) { self.tara = Some(Instant::now()) },
             Ileti::Yanit(_, _, Yanit::IliskiDegisti()) => { kilit(&BELLEK).at(|a| a.yol.starts_with('*') || !kendi_simgeli(&a.yol)); self.olumsuz.clear() }
             Ileti::Yanit(s, n, y) => if self.yolda.get(&n).is_some_and(|x| x.surec == s) && let Some(x) = self.yolda.remove(&n) { self.yanit(s, x.ne, n, y) },
             Ileti::Koptu(n) => self.surec_bitti(n, true),
             #[cfg(test)] Ileti::Kapat(f) => { *self = Bekci::yeni(self.g.clone()); *kilit(&KURULU) = None; let _ = f.send(()); }
+            #[cfg(test)] Ileti::BellekSuresi(s) => self.bellek_bosta = s,
         }
     }
     fn surec(&mut self, n: u32) -> Option<&mut Surec> { self.simge.iter_mut().chain(&mut self.menuler).find(|s| s.no == n) }
     fn iste(&mut self, a: Anahtar, f: Geri<Option<Resim>>) {
         self.sira += 1;
         let sira = self.sira;
+        self.bellek_vakti = Some(Instant::now() + self.bellek_bosta);
         if let Some(b) = self.bekleyen.get_mut(&a) { b.geri.push(f); b.sira = sira; return }
         if let Some(r) = kilit(&BELLEK).al(&a) { return ui(move || f(Some(r))) }
         if self.olumsuz.get(&a).is_some_and(|t| t.elapsed() < 30 * SN) { return ui(move || f(None)) }
         if self.zehir.get(&(a.yol.clone(), a.kucuk)).is_some_and(|t| *t > Instant::now()) { return self.yedek(a, vec![f]) }
-        self.bekleyen.insert(a.clone(), Bekleyen { geri: vec![f], sira, evre: Evre::Okunuyor(Instant::now() + 4 * SN), kayit: None, suphe: 0 });
+        self.bekleyen.insert(a.clone(), Bekleyen { geri: vec![f], sira, evre: Evre::Okunuyor(None), kayit: None, suphe: 0 });
         okumaya_al(a)
     }
     /// Aynı simgeyi paylaşan genel addan ver; kendi adıyla da bellekte dursun.
@@ -264,7 +296,7 @@ impl Bekci {
     fn teslim(&mut self, a: &Anahtar, r: Option<Resim>) {
         let Some(b) = self.bekleyen.remove(a) else { return };
         match &r {
-            Some(r) => { kilit(&BELLEK).koy(a.clone(), r.clone(), false); if let Some((k, m)) = b.kayit { let r = r.clone(); is(move || PAKET.koy(k, m, &r)) } }
+            Some(r) => { kilit(&BELLEK).koy(a.clone(), r.clone(), false); self.bellek_vakti = Some(Instant::now() + self.bellek_bosta); if let Some((k, m)) = b.kayit { let r = r.clone(); is(move || PAKET.koy(k, m, &r)) } }
             None => { if self.olumsuz.len() > 2000 { self.olumsuz.clear() } self.olumsuz.insert(a.clone(), Instant::now()); }
         }
         ui(move || for f in b.geri { f(r.clone()) })
@@ -323,14 +355,15 @@ impl Bekci {
             self.yeniden = Instant::now() + if self.dusme <= 2 { Duration::ZERO } else { SN * (1 << (self.dusme - 3).min(6)) };
         }
         let yarim: Vec<u32> = self.yolda.iter().filter(|(_, y)| y.surec == n).map(|(n, _)| *n).collect();
-        for n in yarim {
-            match self.yolda.remove(&n).map(|y| y.ne) {
-                Some(Ne::Resim(a)) => if let Some(b) = self.bekleyen.get_mut(&a) { b.evre = Evre::Sirada; b.suphe += dustu as u32; if b.suphe >= 2 { self.suclu(Ne::Resim(a)) } },
-                Some(ne @ (Ne::Coz(..) | Ne::Uygulamalar)) if self.dusme <= 3 => self.genel.push_front(ne),
-                Some(Ne::Menu(f, Some((y, zemin, genis)))) if dustu => self.menu(y, zemin, genis, f, false),
-                Some(ne) => self.suclu(ne),
-                None => {}
-            }
+        for n in yarim { if let Some(y) = self.yolda.remove(&n) { self.geri_al(y.ne, dustu) } }
+    }
+    /// Yardımcısı giden yarım iş yeniden sıraya girer. `dustu`: yardımcı kendiliğinden düştü; o sırada işlenen her resim şüphelidir, ikinci düşüşte suçlanır.
+    fn geri_al(&mut self, ne: Ne, dustu: bool) {
+        match ne {
+            Ne::Resim(a) => if let Some(b) = self.bekleyen.get_mut(&a) { b.evre = Evre::Sirada; b.suphe += dustu as u32; if b.suphe >= 2 { self.suclu(Ne::Resim(a)) } },
+            ne @ (Ne::Coz(..) | Ne::Uygulamalar) if self.dusme <= 3 => self.genel.push_front(ne),
+            Ne::Menu(f, Some((y, zemin, genis))) if dustu => self.menu(y, zemin, genis, f, false),
+            ne => self.suclu(ne),
         }
     }
 
@@ -356,7 +389,7 @@ impl Bekci {
         let Some((surec, dogum)) = self.simge.as_ref().filter(|s| s.hazir).map(|s| (s.no, s.dogum)) else { return };
         let pay = if dogum.elapsed() < 10 * SN { 4 * SN } else { Duration::ZERO }; // ilk işler kitaplıkları soğuk diskten yükler
         if !self.genel.is_empty() && !self.yolda.values().any(|y| matches!(y.ne, Ne::Coz(..) | Ne::Uygulamalar)) && let Some(ne) = self.genel.pop_front() {
-            let (i, sure) = match &ne { Ne::Coz(y, _) => (Istek::Coz(y.clone()), 5), _ => (Istek::Uygulamalar(), 20) };
+            let (i, sure) = match &ne { Ne::Coz(y, _) => (Istek::Coz(y.clone()), 5), _ => (Istek::Uygulamalar(), 45) };
             self.yolla(surec, ne, i, sure * SN + pay);
         }
         let supheli = |b: &Bekci| b.bekleyen.iter().find(|(_, b)| b.suphe > 0).map(|(a, b)| (a.clone(), b.evre));
@@ -371,16 +404,17 @@ impl Bekci {
             };
             let Some(a) = a else { return };
             if self.vurus.get(&tur_kok(&a)).is_some_and(|v| v.0 >= 2 && v.1.elapsed() < 60 * SN) { if let Some(b) = self.bekleyen.remove(&a) { self.yedek(a, b.geri) } continue }
-            if let Some(b) = self.bekleyen.get_mut(&a) { b.evre = Evre::Yolda }
+            let mut kat = 1;
+            if let Some(b) = self.bekleyen.get_mut(&a) { b.evre = Evre::Yolda; if b.suphe > 0 { kat = 3 } }
             #[cfg(test)] { kilit(&SAYILAR).1 += 1; }
             let i = if a.kucuk { Istek::Kucuk(a.yol.clone(), a.piksel) } else { Istek::Simge(a.yol.clone(), a.piksel) };
-            let sure = if a.kucuk { 5 } else { 2 };
+            let sure = kat * if a.kucuk { 5 } else { 2 };
             self.yolla(surec, Ne::Resim(a), i, sure * SN + pay);
         }
     }
     fn yolla(&mut self, surec: u32, ne: Ne, i: Istek, sure: Duration) {
         let n = self.no();
-        self.yolda.insert(n, Yolda { ne, son: Instant::now() + sure, surec });
+        self.yolda.insert(n, Yolda { ne, son: Instant::now() + BASLAMA, surec, sure, basladi: false });
         if let Some(s) = self.surec(surec) { s.gonder(n, &i) }
     }
     /// Menüsünü hâlâ bekleten yardımcıya yeni menü sorulmaz: yedeği açılır (en çok üç).
@@ -396,8 +430,7 @@ impl Bekci {
             if let Err(h) = &s { ayar::kaydet_satir("hata.txt", &format!("menü yardımcısı açılamadı: {h}")) }
             s.ok().map(|s| { self.menuler.push(s); n })
         });
-        match n { Some(n) => { let yine = ilk.then(|| (yollar.clone(), zemin, genis)); self.yolla(n, Ne::Menu(f, yine), Istek::Menu(yollar, zemin, genis), 25 * SN) } None => self.suclu(Ne::Menu(f, None)) }
-        if let Some(s) = n.and_then(|n| self.surec(n)).filter(|s| s.hazir).map(|s| s.no) { for y in self.yolda.values_mut().filter(|y| y.surec == s) { y.son = Instant::now() + 10 * SN } }
+        match n { Some(n) => { let yine = ilk.then(|| (yollar.clone(), zemin, genis)); self.yolla(n, Ne::Menu(f, yine), Istek::Menu(yollar, zemin, genis), 10 * SN) } None => self.suclu(Ne::Menu(f, None)) }
     }
 }
 fn duyur(d: &[Dinleyen], l: &[Kurulu]) { let l = Arc::new(l.iter().map(|k| k.u.clone()).collect::<Vec<_>>()); for f in d { let (f, l) = (f.clone(), l.clone()); ui(move || f(l)) } }
