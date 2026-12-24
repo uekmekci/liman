@@ -262,6 +262,7 @@ pub mod sinama {
             let p = pencereler().unwrap();
             let s = Sahne { p: p.kart.clone() };
             s.tikla("Hava: 13°"); assert!(p.tahmin.gorunur(), "karta tıklayınca açılır");
+            s.tikla("Hava: 13°"); assert!(p.tahmin.gorunur(), "çift tıklama açıp kapatmaz"); dongu::zaman_ileri(600.0);
             let t = Sahne { p: p.tahmin.clone() }; t.durul();
             assert!(p.tahmin.yer().0 + p.tahmin.boyut_px().0 < p.kart.yer().0, "kartın solunda");
             if ad == "ogle" { t.tikla("Pazartesi, 28 Aralık"); t.fare(5.0, 5.0) }

@@ -12,10 +12,13 @@ const YAGMUR: Renk = Renk::h(0x8CBEF5);
 #[derive(Default)]
 pub struct Tahmin { sec: usize }
 
+thread_local! { static ACILDI: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NEG_INFINITY) }; }
 /// Karta tıklandı: açıksa kapat, kapalıysa kartın yanında aç.
 pub fn degistir() {
     let Some(p) = pencereler() else { return };
-    if p.tahmin.gorunur() { return kapat(&p.tahmin) }
+    // masaüstünde çift tıklama alışkanlıktır: ikinci tık yeni açılanı kapatmasın
+    if p.tahmin.gorunur() { if dongu::zaman() - ACILDI.get() > 0.5 { kapat(&p.tahmin) } return }
+    ACILDI.set(dongu::zaman());
     let o = p.kart.olcek();
     let ((kx, ky), (kw, kh), (ex, ey, ew, eh)) = (p.kart.yer(), p.kart.boyut_px(), pencere::ekran(p.kart.hwnd()).1);
     let px = |v: f32| (v * o).round() as i32;
