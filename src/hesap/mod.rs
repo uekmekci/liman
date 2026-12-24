@@ -407,10 +407,6 @@ pub fn calistir() -> ! {
     sistem_dinle(|o| match o { SistemOlay::BizimAyar => ayarlar::yenile(), SistemOlay::Saat => ayarlar::uygula(), _ => {} });
     is(|| pano::calistir(|| {})); // pano iş parçacığı ilk kopyalamada arayüzde kurulmasın
     dongu::calistir();
-    // Ctrl+C'den hemen sonra kapatıldı: pano işi süreçle birlikte ölmesin (pano tutuluyorsa ~1 sn dener)
-    let (g, a) = std::sync::mpsc::channel();
-    pano::calistir(move || { let _ = g.send(()); });
-    let _ = a.recv_timeout(std::time::Duration::from_millis(1500));
     ayar_yaz_esz();
     gecmis_yaz_esz();
     dongu::bitir(0)

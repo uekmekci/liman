@@ -148,7 +148,7 @@ public static class U {
       if (l == null || tur++ % 40 == 0) try { l = Pencereler(true).Where(x => x.sinif.StartsWith("WinBarDesktop")).GroupBy(x => x.tid).Select(g => g.First()).ToList(); } catch { l = new List<Pen>(); }
       foreach (var p in l) { IntPtr r; string an = adim; sw.Restart(); bool ok = SendMessageTimeoutW(p.h, 0, IntPtr.Zero, IntPtr.Zero, 0, 15000, out r) != IntPtr.Zero; double ms = sw.Elapsed.TotalMilliseconds;
         if (!ok && ms < 14000) continue; // pencere kapandı
-        lock (gecikme) { string ad = Rol(p.pid); Gec g; if (!gecikme.TryGetValue(ad, out g)) gecikme[ad] = g = new Gec(); g.n++; g.top += ms; if (ms > g.en) { g.en = ms; g.enAdim = an; } if (ms > 40) { g.cok++; if (gecYazi++ < 80) Yaz(string.Format(CultureInfo.InvariantCulture, "  GEÇ YANIT {0}: {1:N0} ms ({2}){3}", ad, ms, an, ok ? "" : " YANIT YOK")); } } }
+        lock (gecikme) { string ad = Rol(p.pid); Gec g; if (!gecikme.TryGetValue(ad, out g)) gecikme[ad] = g = new Gec(); g.n++; g.top += ms; if (ms > g.en) { g.en = ms; g.enAdim = an; } if (ms > 40) { g.cok++; if (gecYazi++ < 80) Yaz(string.Format(CultureInfo.InvariantCulture, "  GEÇ YANIT {0}: {1:N0} ms ({2}, {3}){4}", ad, ms, an, p.sinif, ok ? "" : " YANIT YOK")); } } }
       Thread.Sleep(4);
     }
   }

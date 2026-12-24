@@ -17,15 +17,15 @@ pub enum Komut {
     /// Programdan çık (görev çubuğu geri gelir).
     Cik,
 }
-type Isleyen = Box<dyn FnMut(Komut)>;
+type Isleyen = std::rc::Rc<RefCell<dyn FnMut(Komut)>>;
 thread_local! {
     static ISLEYEN: RefCell<Option<Isleyen>> = const { RefCell::new(None) };
     static SABIT: RefCell<Vec<Uyg>> = const { RefCell::new(Vec::new()) };
 }
 /// Komut verir; şu anki olay bittikten sonra işlenir.
-pub fn komut(k: Komut) { birazdan(move || { let f = ISLEYEN.with(|i| i.borrow_mut().take()); if let Some(mut f) = f { f(k); ISLEYEN.with(|i| { i.borrow_mut().get_or_insert(f); }) } }) }
+pub fn komut(k: Komut) { birazdan(move || { let f = ISLEYEN.with(|i| i.borrow().clone()); if let Some(f) = f && let Ok(mut f) = f.try_borrow_mut() { f(k) } }) }
 /// Komutları işleyecek olan (kabuk; sınamada sınamanın kendisi).
-pub fn isleyen(f: impl FnMut(Komut) + 'static) { ISLEYEN.with(|i| *i.borrow_mut() = Some(Box::new(f))) }
+pub fn isleyen(f: impl FnMut(Komut) + 'static) { ISLEYEN.with(|i| *i.borrow_mut() = Some(std::rc::Rc::new(RefCell::new(f)))) }
 /// Bara sabitlenenler (klasörler içindekilerle).
 pub fn sabitler() -> Vec<Uyg> { SABIT.with(|s| s.borrow().clone()) }
 pub fn sabit_kur(l: Vec<Uyg>) { SABIT.with(|s| *s.borrow_mut() = l) }
@@ -598,6 +598,15 @@ mod sinama {
     use super::*;
     fn p(h: isize, exe: &str, kimlik: &str) -> PencereBilgi { PencereBilgi { h, exe: exe.into(), kimlik: kimlik.into(), baslik: format!("p{h}"), ..Default::default() } }
     fn ad(l: &[Oge]) -> Vec<(String, usize, bool)> { l.iter().map(|o| (o.u.yol.clone(), o.pencereler.len(), o.sabitli)).collect() }
+    /// Bir komut çökse de sonrakiler çalışır: işleyen yerinden alınıyor, çökünce geri konmuyordu; menüdeki "Çık" bile ölüyordu.
+    #[test] fn cokme_komutlari_oldurmez() {
+        sinama_baslat();
+        let n = std::rc::Rc::new(std::cell::Cell::new(0)); let n2 = n.clone();
+        isleyen(move |_| { n2.set(n2.get() + 1); if n2.get() == 1 { panic!("bilerek") } });
+        komut(Komut::Cik); komut(Komut::Cik);
+        assert!(dongu::bekle(5_000, || n.get() == 2), "çökmeden sonra komut işlenmiyor");
+        ISLEYEN.take();
+    }
     #[test] fn ogeler_kararli() {
         let c = HashMap::new();
         let sabit = vec![Uyg { exe: r"C:\a.exe".into(), ..Uyg::yeni("A", r"C:\a.lnk") }, Uyg::yeni("", "wbd:dosya")];
