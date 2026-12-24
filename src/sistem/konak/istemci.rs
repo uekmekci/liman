@@ -3,7 +3,7 @@
 use crate::sistem::simge_cikar::uzakta;
 use super::{*, onbellek::{Bellek, Paket, ozet, ozetli_oku, ozetli_yaz}, protokol::*};
 use std::{
-    collections::{HashMap, VecDeque}, io::Write, os::windows::{io::AsRawHandle, process::CommandExt}, path::Path, process::{Child, Command, Stdio},
+    collections::{HashMap, VecDeque}, io::Write, os::windows::{io::AsRawHandle, process::CommandExt}, panic::{AssertUnwindSafe, catch_unwind}, path::Path, process::{Child, Command, Stdio},
     sync::{LazyLock, Mutex, mpsc::{Receiver, RecvTimeoutError, Sender, channel}}, time::{Duration, Instant},
 };
 use windows::Win32::{Foundation::{CloseHandle, HANDLE}, Storage::FileSystem::*, System::{JobObjects::*, Threading::*}};
@@ -167,9 +167,13 @@ impl Bekci {
             };
             // bilgisayar uyumuş ya da çok meşgul: o süre yardımcının kabahati sayılmaz
             if let Some(g) = vakit.map(|t| t.elapsed()).filter(|g| *g > SN) { self.kaydir(g) }
-            if let Some(m) = m { self.isle(m); for m in al.try_iter().take(256) { self.isle(m) } }
-            self.vakti_gelenler();
-            self.dagit();
+            // bir istekte çökülürse yalnız o istek kaybolur: bütün simgeler ve sağ tık menüsü program yeniden açılana dek ölmesin
+            let tur = catch_unwind(AssertUnwindSafe(|| {
+                if let Some(m) = m { self.isle(m); for m in al.try_iter().take(256) { self.isle(m) } }
+                self.vakti_gelenler();
+                self.dagit();
+            }));
+            if tur.is_err() { std::thread::sleep(SN) }
         }
     }
     fn no(&mut self) -> u32 { self.no = self.no.wrapping_add(1).max(1); self.no }

@@ -1,7 +1,7 @@
 //! Alt klasörlerde arama: ad (joker, Türkçe harf) ve içerik. Klasörler birkaç iş parçacığında enine gezilir, sonuçlar bulundukça gelir.
 //! Yanıt vermeyen bir ağ yolu yalnız kendi iş parçacığını bekletir: iptal ve bildirim ona bağlı değildir.
 use super::{ortak::*, zip_is::sayfadan, *};
-use std::{collections::{HashMap, VecDeque}, io::Read, sync::{Condvar, Mutex, atomic::{AtomicUsize, Ordering::*}}, time::{Duration, Instant}};
+use std::{collections::{HashMap, VecDeque}, io::Read, panic::{AssertUnwindSafe, catch_unwind}, sync::{Condvar, Mutex, atomic::{AtomicUsize, Ordering::*}}, time::{Duration, Instant}};
 
 const EN_COK: usize = 20_000;
 const ICERIK_SINIRI: u64 = 20 << 20;
@@ -60,7 +60,8 @@ impl Ortak {
             let Some(g) = k.0.pop_front() else { if k.1 == 0 { break } k = self.zil.wait(k).unwrap_or_else(|z| z.into_inner()); continue };
             k.1 += 1;
             drop(k);
-            let yeni = match g { Gorev::Klasor(d) => self.klasor(&d, d == kok), Gorev::Dosyalar(l) => { self.icerik(l); vec![] } };
+            // çöken iş de bitmiş sayılır: yoksa öbürleri onu sonsuza dek beklerdi
+            let yeni = catch_unwind(AssertUnwindSafe(|| match g { Gorev::Klasor(d) => self.klasor(&d, d == kok), Gorev::Dosyalar(l) => { self.icerik(l); vec![] } })).unwrap_or_default();
             k = kilit(&self.kuyruk);
             k.1 -= 1;
             // dosyalar öne: bekleyen liste büyümesin

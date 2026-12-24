@@ -130,6 +130,7 @@ const BIR_MB: usize = 1 << 20;
     oturumlari_unut(); giris(vec![None]); assert_eq!(liste(&s.kok()).unwrap_err(), format!("Oturum açılmadı: 127.0.0.1:{}", s.kapi)); assert_eq!(liste(&format!("FTP://ali:gizli%20%C5%9F@127.0.0.1:{}", s.kapi)).unwrap().len(), 3); assert!(!ayar::oku("ftp.txt").unwrap().contains(&s.kok()));
     // UTF-8 bilmeyen sunucu, PASV'siz sunucu
     s.o.eski.store(true, SeqCst); s.o.epsv.store(true, SeqCst); havuzu_bosalt(&s.kok()); assert_eq!(liste(&s.y("a")).unwrap()[0].ad, "çğş #1 %20;.txt"); let (r, _) = bekle(|b| uzak_indir(s.y("a/çğş #1 %20;.txt"), b)); assert!(r.tamam, "{r:?}"); assert_eq!(oku(&r.yeni[0]), b"1");
+    assert!(std::fs::write(&r.yeni[0], b"2").is_err(), "geçici kopyaya kaydedilen emek sessizce silinirdi"); std::fs::remove_dir_all(ust_klasor(&r.yeni[0])).unwrap();
     for (a, h) in [("ftp://127.0.0.1:1", "bağlantı kabul etmiyor"), ("ftp://ali@", "Oturum açılmadı"), ("ftp://a b/", "geçerli değil"), ("ftp://s:99999/", "kapı numarası"), ("ftp://yok-boyle-bir-sunucu.invalid/", "bulunamadı")] { giris(vec![None]); let e = liste(a).unwrap_err(); assert!(e.contains(h), "{a}: {e}") }
     let _ = std::fs::remove_dir_all(pano::gecici_kok());
 }

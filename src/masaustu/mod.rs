@@ -79,7 +79,7 @@ fn yerler(ekran: (f32, f32), cizgi: f32, boy: f32, saat_var: bool, bar: u8) -> Y
     let x = orta.min(kart_x - 32.0 - cizgi);
     if !saat_var || x >= sol { Yer { cizgi: (x.max(sol).min(orta.max(0.0)), y), kart: (kart_x, 110.0) } } else { Yer { cizgi: (orta.max(sol - 16.0), y), kart: (((ekran.0 - kart::EN) / 2.0).max(sol - 16.0), y + 72.0) } }
 }
-/// Saatin boyu: seçilen; dar ve kısa ekranda (1366×768 %150) hava kartını ekranın altına itiyorsa sığan en büyüğü.
+/// `ekran`: görünüyorsa Windows görev çubuğu çıkarılmış; bar onun üstünde durur. Saatin boyu: seçilen; dar ve kısa ekranda (1366×768 %150) hava kartını ekranın altına itiyorsa sığan en büyüğü.
 fn sigan_boyut(ekran: (f32, f32), a: &ayarlar::Ayarlar, kart_boy: f32) -> u8 {
     let alt = ekran.1 - if a.konum == 0 { 76.0 } else { 16.0 };
     if !a.hava || a.saat_stil == 2 { return a.saat_boyut }
@@ -88,10 +88,11 @@ fn sigan_boyut(ekran: (f32, f32), a: &ayarlar::Ayarlar, kart_boy: f32) -> u8 {
 /// Pencereleri ayarlara ve ekrana göre yerleştirir, gösterir, gizler.
 fn yerlestir() {
     let Some(p) = pencereler() else { return };
-    let (a, (ex, ey, ew, eh)) = (ayarlar::al(), pencere::ekran(HWND::default()).0);
+    let (a, ((ex, ey, ew, eh), c)) = (ayarlar::al(), pencere::ekran(HWND::default()));
     let o = p.saat.olcek();
     let kh = kart::boy(a.hava_dar);
-    saat::BOYUT.set(sigan_boyut((ew as f32 / o, eh as f32 / o), &a, kh));
+    let bos = if crate::sistem::cubuk::gizli() { eh } else { c.1 + c.3 - ey };
+    saat::BOYUT.set(sigan_boyut((ew as f32 / o, bos as f32 / o), &a, kh));
     let s = Saat::olcu();
     let saat_var = a.saat_stil != 2;
     let y = yerler((ew as f32 / o, eh as f32 / o), s.cizgi, s.boy, saat_var, a.konum);
@@ -401,10 +402,11 @@ pub mod sinama {
     }
     /// Kart hiçbir ekranda alttan taşmaz: 1366×768 %150'de büyük saat onu ekranın dışına itiyordu.
     #[test] fn kart_ekranda() {
-        for ekran in [(1366.0, 768.0), (1093.0, 614.0), (911.0, 512.0), (960.0, 540.0), (1097.0, 617.0), (1024.0, 640.0), (1080.0, 1920.0)] { for stil in [0, 1, 3, 4, 5, 6] { for boyut in 0..3 { for (konum, kh) in [(0, 88.0), (0, 256.0), (2, 256.0)] {
+        // son ikisi: Windows görev çubuğu da görünür (48 DIP)
+        for ekran in [(1366.0, 768.0), (1093.0, 614.0), (911.0, 512.0), (960.0, 540.0), (1097.0, 617.0), (1024.0, 640.0), (1080.0, 1920.0), (911.0, 464.0), (1093.0, 566.0)] { for stil in [0, 1, 3, 4, 5, 6] { for boyut in 0..3 { for (konum, kh) in [(0, 88.0), (0, 256.0), (2, 256.0)] {
             let a = ayarlar::Ayarlar { saat_stil: stil, saat_boyut: boyut, konum, ..Default::default() };
             let s = saat::olcu(stil, sigan_boyut(ekran, &a, kh)); let y = yerler(ekran, s.cizgi, s.boy, true, konum);
-            assert!(y.kart.1 + kh <= ekran.1 - 16.0, "{ekran:?} stil {stil} boy {boyut} konum {konum} kart {kh}: {y:?}");
+            assert!(y.kart.1 + kh <= ekran.1 - if konum == 0 { 76.0 } else { 16.0 }, "{ekran:?} stil {stil} boy {boyut} konum {konum} kart {kh}: {y:?}");
         } } } }
         assert_eq!(sigan_boyut((1280.0, 720.0), &ayarlar::Ayarlar { saat_boyut: 2, ..Default::default() }, 256.0), 2, "sığan saat küçülmez");
     }

@@ -37,7 +37,7 @@ use crate::{
     bar::{gorunum::{self, BarGorunum, Eylem, Gosterge, Oge, Yon}, klasor::{AdIcerik, KlasorIcerik}, model, onizleme::OnizlemeIcerik, panel::{self, BarYeri}, sekmeler, soru::SoruIcerik},
     sistem::{acilis, calistir as calis, cubuk, duvar, konak, medya, olcum, pencereler::{self, Masa, OnDurum, PencereBilgi}, prtsc, tek},
 };
-use std::{collections::HashMap, time::{Duration, Instant}};
+use std::{collections::HashMap, os::windows::process::CommandExt, time::{Duration, Instant}};
 use windows::Win32::{Foundation::{HWND, POINT}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::GetCursorPos}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -253,15 +253,14 @@ impl Kabuk {
             Eylem::BildirimMerkezi => is(|| unsafe { windows::Win32::UI::Shell::ShellExecuteW(None, None, windows::core::w!("ms-actioncenter:"), None, None, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL); }),
             Eylem::Cik => self.komut(Komut::Cik),
             Eylem::Ac(i) => if let Some(o) = oge(self, i) { self.ac(&o) },
-            Eylem::YeniPencere(i) => if let Some(o) = oge(self, i).filter(|o| !o.u.yol.starts_with("pencere:")) { baslat(&o.u) },
+            Eylem::YeniPencere(u) => if !u.yol.starts_with("pencere:") { baslat(&u) },
             Eylem::BildirimSimgeleri => cubuk::kullan(),
             Eylem::PencereyiKapat(h) => pencereler::kapat(h, self.pid(h)),
             Eylem::Medya(k) => medya::komut(k),
             Eylem::Sabitler(m) => { if let Some(l) = self.bar.ile::<BarGorunum, _>(|v, _| v.sabitler()) { sabit_kur(l) } ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur(); self.klasoru_tazele() }
             Eylem::Onizle(i, u) => {
                 let Some(o) = oge(self, i) else { return };
-                // imleç sağ tıklanan simgede kaldı: önizleme açılan menünün önüne geçmesin
-                if self.acik.is_some_and(|a| a != PanelTur::Onizleme) || bul_tur::<menu::MenuGorunum>().is_some() { return }
+                if self.acik.is_some_and(|a| a != PanelTur::Onizleme) { return }
                 let l: Vec<PencereBilgi> = o.pencereler.iter().filter_map(|h| self.masa.pencereler.iter().find(|p| p.h == *h).cloned()).collect();
                 if l.is_empty() { return }
                 let sekme = l.iter().filter(|p| sekmeler::sekmeli(&p.exe)).map(|p| (p.h, p.baslik.clone())).collect::<Vec<_>>();
@@ -489,8 +488,17 @@ fn yetkiyi_birak() -> bool {
     if std::fs::metadata(&y).and_then(|m| m.modified()).is_ok_and(|m| m.elapsed().is_ok_and(|g| g.as_secs() < 60)) { return false } // az önce denendi: döngüye girme
     let _ = std::fs::write(&y, b"");
     let (Ok(exe), Some(w)) = (std::env::current_exe(), std::env::var_os("SystemRoot")) else { return false };
-    std::process::Command::new(std::path::Path::new(&w).join("explorer.exe")).arg(exe).spawn().is_ok()
+    std::process::Command::new(std::path::Path::new(&w).join("explorer.exe")).raw_arg(format!("\"{}\"", exe.display())).spawn().is_ok() // tırnaksız yolda virgülü Gezgin ayraç sayar
 }
+/// Açılışta başka bir program sabit.txt'yi tutuyordu: bar sabitlenensiz kalmasın. O arada sabitlenen de kaybolmaz.
+fn sabiti_tamamla() {
+    sonra(3000, || is_sonra(|| ayar::oku_hali("sabit.txt"), |m| match m {
+        ayar::Okuma::Metin(m) => { ile(|k| k.sabit_degis(|l| *l = birlesik(model::oku(&m), l))); }
+        ayar::Okuma::Okunamadi => sabiti_tamamla(),
+        ayar::Okuma::Yok => {}
+    }));
+}
+fn birlesik(mut l: Vec<Uyg>, yeni: &[Uyg]) -> Vec<Uyg> { for u in yeni { if !l.iter().any(|x| x.ayni(u)) { l.push(u.clone()) } } l }
 /// "3.0.1" > "3.0.0"
 fn yeni_mi(a: &str, b: &str) -> bool { let c = |s: &str| s.split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(); c(a) > c(b) }
 /// Kabuk sürecinin tamamı.
@@ -500,11 +508,11 @@ pub fn calistir(acilista: &[String]) -> ! {
     // üstünde, arka plan işçileri onların bir basamak altında (dongu::arka_oncelik; ilk iş parçacığından önce ayarlanır).
     // Bardan açılan programlar bunu devralmaz.
     unsafe { use windows::Win32::System::Threading::*; let _ = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS); }
-    let tasinacak = ayar::deneme().is_empty() && ayar::bos();
+    let gecici = ayar::gecici_kopya();
+    let tasinacak = ayar::deneme().is_empty() && (gecici || ayar::bos());
     let mut onceki = None;
     if !tek::ilk_mi("kabuk") {
-        if tasinacak { onceki = tek::calisan_exe() }
-        let bosaldi = |sn: u64| { let b = Instant::now(); loop { if tek::ilk_mi("kabuk") { return true } if b.elapsed().as_secs() >= sn { return false } std::thread::sleep(Duration::from_millis(150)) } };
+        if tasinacak { onceki = tek::calisan_exe().filter(|e| !ayar::gecici(e.as_ref())) } // zip'ten denenen kopyanın ayarları yerel klasördedir
         // çalışan daha eskiyse yerini bize bırakır (güncelleme); değilse başlatıcısını açar
         if !tek::gonder_esz("kabuk", &["goster".into(), env!("CARGO_PKG_VERSION").into()]) && let Some((p, exe)) = tek::eski_kopya() {
             // 2.x: aynı kilidi tutar ama bizi duymaz
@@ -513,7 +521,13 @@ pub fn calistir(acilista: &[String]) -> ! {
             if !tek::bitir_esz(p) { soyle("Eski sürüm kapatılamadı. Görev Yöneticisi'nden kapatıp yeniden dene."); dongu::bitir(0) }
             cubuk::eskiden_kalani_goster_esz();
         }
-        if !bosaldi(6) { dongu::bitir(0) }
+        // Yerini bırakan kopya görev çubuğunu geri getirmeden kapanmaz, Gezgin takılıyken bu saniyeler sürer: erken vazgeçilirse ikisi de
+        // gider, kabuksuz kalınır. İleti döngüsü bittiği için yanıt veremez; yanıt veren kalıyor demektir, beklenmez.
+        let b = Instant::now();
+        while !tek::ilk_mi("kabuk") {
+            std::thread::sleep(Duration::from_millis(300));
+            if b.elapsed().as_secs() >= 30 || tek::gonder_esz("kabuk", &["var".into()]) { dongu::bitir(0) }
+        }
     }
     if tasinacak { ayar::tasin_esz(&onceki.or_else(acilis::kayitli_exe_esz).filter(|e| !crate::dosya::yerler::ag_surucusu(e)).unwrap_or_default()) } // ölü ağ yeri açılışı bekletmesin
     cubuk::kabuk_bekle_esz(); // oturum açılışında Gezgin hazır olmadan pencere açmak onu çökertebiliyor
@@ -525,8 +539,8 @@ pub fn calistir(acilista: &[String]) -> ! {
     unsafe { let _ = windows::Win32::System::Recovery::RegisterApplicationRestart(windows::core::w!("--yeniden"), windows::Win32::System::Recovery::RESTART_NO_CRASH | windows::Win32::System::Recovery::RESTART_NO_HANG | windows::Win32::System::Recovery::RESTART_NO_REBOOT); }
     ayarlar::yukle();
     let a = ayarlar::al();
-    let sabit = ayar::oku_dosya(&ayar::yol("sabit.txt"));
-    sabit_kur(if let ayar::Okuma::Metin(m) = &sabit { model::oku(m) } else { Vec::new() });
+    let sabit = ayar::oku_hali("sabit.txt");
+    match &sabit { ayar::Okuma::Metin(m) => sabit_kur(model::oku(m)), ayar::Okuma::Okunamadi => sabiti_tamamla(), ayar::Okuma::Yok => {} }
     let mut v = BarGorunum::yeni(|e, _| birazdan(move || { ile(|k| k.eylem(e)); }));
     (v.kip, v.saydam, v.gosterge) = (a.bar, a.saydam, gosterge(a.gosterge));
     let Ok(bar) = Pencere::ac(Ayar::yeni(Tur::Katman, "Win Bar Desktop", 400.0, 100.0), v) else { soyle("Win Bar Desktop bar penceresini açamadı. Windows görev çubuğuna dokunulmadı."); dongu::bitir(0) };
@@ -593,9 +607,10 @@ pub fn calistir(acilista: &[String]) -> ! {
 pub fn kaldir() {
     let mut l = Vec::new();
     tek::gonder_esz("kabuk", &["cik".into()]); // kabuk kendi yoluyla çıkar
-    if tek::kapat_hepsini_esz(Duration::from_secs(10)) { return soyle("Win Bar Desktop'ın bir penceresi hâlâ açık (ör. süren bir kopyalama).\n\nO iş bitince pencereyi kapatıp yeniden dene. Henüz bir şey değiştirilmedi.") }
+    let kalan = tek::kapat_hepsini_esz(Duration::from_secs(10)); // Gezgin takılıysa kalan, çubuğu geri getirmeye çalışan bekçidir: asıl nedeni sıradaki satır söyler
     // kaydı silersek kullanıcının asıl ayarı da gider
     if !cubuk::geri_yukle_esz() { return soyle("Windows Gezgini yanıt vermediği için Windows görev çubuğu geri getirilemedi.\n\nGörev Yöneticisi'nden Windows Gezgini'ni yeniden başlatıp yeniden dene. Başka bir şey değiştirilmedi.") }
+    if kalan && tek::kapat_hepsini_esz(Duration::from_secs(5)) { return soyle("Win Bar Desktop'ın bir penceresi hâlâ açık (ör. süren bir kopyalama).\n\nO iş bitince pencereyi kapatıp yeniden dene. Henüz bir şey değiştirilmedi.") }
     l.push("Windows görev çubuğu yerinde.");
     let (acilis, gezgin) = acilis::kaldir_esz();
     if acilis { l.push("Windows ile birlikte açılmıyor.") }
@@ -619,6 +634,10 @@ mod sinama {
         komut(Komut::Cik); komut(Komut::Cik);
         assert!(dongu::bekle(5_000, || n.get() == 2), "çökmeden sonra komut işlenmiyor");
         ISLEYEN.take();
+    }
+    #[test] fn sonradan_okunan_sabitler() {
+        let u = |a: &str| Uyg::yeni(a, &format!(r"C:\{a}.lnk"));
+        assert_eq!(birlesik(vec![u("a"), u("b")], &[u("b"), u("c")]).iter().map(|x| x.ad.as_str()).collect::<Vec<_>>(), ["a", "b", "c"], "dosyadakiler yerinde, o arada sabitlenen sonda");
     }
     #[test] fn ogeler_kararli() {
         let c = HashMap::new();

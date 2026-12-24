@@ -36,7 +36,7 @@ impl Gezgin {
         }
     }
     fn calistir(&mut self, y: String, p: &Pencere) { let posta = p.posta::<Gezgin>(); let ad = yol::ad(&y).to_string(); calistir::ac(&y, move |t| if !t { posta.gonder(move |g, p| g.bildir(format!("“{ad}” açılamadı: bu türü açan bir program yok ya da dosya artık yerinde değil"), true, p)) }) }
-    fn uzak_ac(&mut self, y: String, p: &Pencere) { self.is_yap(p, false, move |b| isler::uzak_indir(y, b), |g, p, s| if let Some(y) = s.yeni.first().filter(|_| s.tamam) { g.calistir(y.clone(), p); g.bildir("Geçici kopya açıldı; orada yapılan değişiklik sunucuya yazılmaz".into(), false, p) }) }
+    fn uzak_ac(&mut self, y: String, p: &Pencere) { self.is_yap(p, false, move |b| isler::uzak_indir(y, b), |g, p, s| if let Some(y) = s.yeni.first().filter(|_| s.tamam) { g.calistir(y.clone(), p); g.bildir("Salt okunur bir kopya açıldı. Değiştireceksen dosyayı önce bir klasöre kopyala, sonra geri yükle".into(), false, p) }) }
     /// FTP bağlantısı klasöre de dosyaya da gidebilir: önce klasör olarak dene.
     fn uzak_baglanti(&mut self, y: String, p: &Pencere) {
         let (posta, iptal) = (p.posta::<Gezgin>(), super::depo::Iptal::default());

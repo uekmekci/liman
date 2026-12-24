@@ -117,12 +117,12 @@ fn exe() -> String { std::env::current_exe().map(|e| e.to_string_lossy().into_ow
 /// Açılışta başlıyor mu: arka planda okunur.
 pub fn oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(false)) } is_sonra(|| acik(&Win::yeni()), f) }
 /// Aç / kapat; sonuçta geçerli durum döner.
-pub fn kur(ac: bool, f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(ac)) } is_sonra(move || ayarla(&mut Win::yeni(), ac, &exe(), &sid()), f) }
-/// İlk açılışta "Böyle kalsın" denince: Windows ile birlikte açılmayı kurar. Zip'in içinden (geçici klasörden) çalışan kopya yazılmaz, sonraki oturumda yerinde olmaz.
-pub fn ilk_kur(f: impl FnOnce(bool) + Send + 'static) {
-    if sinamada() || !ayar::deneme().is_empty() { return ui(move || f(false)) }
-    is_sonra(|| { let (e, mut s) = (exe(), Win::yeni()); if gecici(&e) { acik(&s) } else { ayarla(&mut s, true, &e, &sid()) } }, f)
-}
+pub fn kur(ac: bool, f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(ac)) } is_sonra(move || kur_ic(&mut Win::yeni(), ac, &exe(), &sid()), f) }
+/// Zip'in içinden (geçici klasörden) çalışan kopya yazılmaz: sonraki oturumda yerinde olmaz, kurulu kopyanın kaydı da ezilirdi.
+fn kur_ic(s: &mut impl Sistem, ac: bool, exe: &str, kim: &str) -> bool { if ac && gecici(exe) { acik(s) } else { ayarla(s, ac, exe, kim) } }
+fn gezgin_kur_ic(s: &mut impl Sistem, ac: bool, exe: &str) -> bool { if ac && gecici(exe) { gezgin_acik(s) } else { gezgin_ayarla(s, ac, exe) } }
+/// İlk açılışta "Böyle kalsın" denince: Windows ile birlikte açılmayı kurar.
+pub fn ilk_kur(f: impl FnOnce(bool) + Send + 'static) { if !ayar::deneme().is_empty() { return ui(move || f(false)) } kur(true, f) }
 /// Windows ile birlikte açılan kopyamızın (2.x de olabilir) exe'si.
 pub fn kayitli_exe_esz() -> Option<String> {
     let s = Win::yeni();
@@ -140,7 +140,7 @@ pub fn gezgin_kur(ac: bool, f: impl FnOnce(bool) + Send + 'static) { if sinamada
 /// Açılış girişini ve klasör kaydını siler. Dönen: hangileri vardı.
 pub fn kaldir_esz() -> (bool, bool) { let mut s = Win::yeni(); let v = (acik(&s), gezgin_acik(&s)); ayarla(&mut s, false, &exe(), &sid()); gezgin_ayarla(&mut s, false, &exe()); v }
 /// `--gezgin 1` / `--gezgin 0`.
-pub fn gezgin_kur_esz(ac: bool) -> bool { gezgin_ayarla(&mut Win { gorevler: None }, ac, &exe()) }
+pub fn gezgin_kur_esz(ac: bool) -> bool { gezgin_kur_ic(&mut Win { gorevler: None }, ac, &exe()) }
 
 #[cfg(test)]
 mod sinama {
@@ -174,7 +174,8 @@ mod sinama {
         let g = std::env::temp_dir().join(format!("wbd-gecici-{}.exe", std::process::id())); std::fs::write(&g, b"").unwrap(); assert!(gecici(&g.to_string_lossy()) && !gecici(&exe()));
         // zip'in içinden açılan kopya, kurulu kopyanın görevini ve klasör kaydını kendine çevirmez: geçici klasör silinince ikisi de boşa düşerdi
         let mut s = Sahte::default().gorevli(EXE, true); gezgin_ayarla(&mut s, true, EXE); let k = s.k.clone();
-        let d = onar_ic(&mut s, &g.to_string_lossy(), ""); let _ = std::fs::remove_file(g); assert_eq!(d, "geçici"); assert_eq!((s.gorev(AD).unwrap().0, s.k), (EXE.into(), k));
+        let e = g.to_string_lossy(); assert_eq!(onar_ic(&mut s, &e, ""), "geçici"); assert!(kur_ic(&mut s, true, &e, "") && gezgin_kur_ic(&mut s, true, &e), "kullanıcı elle açsa da"); assert_eq!((s.gorev(AD).unwrap().0, s.k.clone()), (EXE.into(), k));
+        assert!(!kur_ic(&mut s, false, &e, "") && !gezgin_kur_ic(&mut s, false, &e), "kapatmak her zaman olur"); let _ = std::fs::remove_file(&g);
         assert_eq!(onar_ic(&mut Sahte::default(), EXE, ""), "kapalı");
         let mut s = Sahte::default().gorevli(r"C:\eski\WinBarDesktop.exe", true); assert_eq!(onar_ic(&mut s, EXE, ""), "görev"); assert_eq!(s.gorev(AD).unwrap().0, EXE); assert_eq!(onar_ic(&mut s, EXE, ""), "yerinde");
         let mut s = Sahte::default().koy(RUN, "Kabuk", r#""C:\x\Kabuk.exe" -a"#); assert_eq!(onar_ic(&mut s, EXE, ""), "görev"); assert!(s.oku(RUN, "Kabuk").is_none());

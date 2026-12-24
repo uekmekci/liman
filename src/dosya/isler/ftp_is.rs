@@ -345,6 +345,8 @@ pub fn gecici_indir(i: &Is, adres: &str) -> Sonuc {
         let b = birlestir(&gecici_klasor().map_err(Hata::Ileti)?, &ad_temizle(&ad));
         yer_denetle(&b, boy.unwrap_or(0))?;
         indir_dosya(&mut o, i, &Kalem { a: yol.into(), b: b.clone(), klasor: false, boyut: boy.unwrap_or(0), tarih }, false, &Sayac::yeni("İndiriliyor", boy.unwrap_or(0), 1))?;
+        // salt okunur: açan program "farklı kaydet" der. Yoksa buraya kaydedilen emek, sunucuya gitmeden geçici klasörle birlikte silinirdi
+        if let Ok(mut z) = std::fs::metadata(uzun(&b)).map(|m| m.permissions()) { z.set_readonly(true); let _ = std::fs::set_permissions(uzun(&b), z); }
         kilit(&INEN).get_or_insert_default().insert(a, b.clone());
         Ok(b)
     })();

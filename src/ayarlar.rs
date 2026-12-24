@@ -103,7 +103,13 @@ pub fn yukle() {
 fn eksigi_tamamla() { sonra(3000, || if EKSIK.get() { yenile(); eksigi_tamamla() }); }
 /// Başka bir sürecimiz ayarı değiştirdi: yeniden oku. Bu arada burada da değişen varsa (daha yazılmadı) dosyadaki eskidir.
 pub fn yenile() {
-    is_sonra(|| ayar::oku(DOSYA), |m| if let Some(m) = m && (EKSIK.replace(false) || KAYIT.get() == 0) { let y = Ayarlar::coz(&m); if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) } })
+    is_sonra(|| ayar::oku(DOSYA), |m| if let Some(m) = m {
+        let eksik = EKSIK.replace(false);
+        if !eksik && KAYIT.get() != 0 { return }
+        let y = Ayarlar::coz(&m);
+        if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) }
+        if eksik { sirali_yaz(DOSYA, m) } // okunması ile bu an arasında varsayılanlar üstüne yazılmış olabilir
+    })
 }
 fn duyur(a: &Ayarlar) { for f in DINLE.with(|d| d.borrow().clone()) { f(a) } }
 /// Ayarı değiştirir: hemen uygulanır, yarım saniye durulunca arka planda yazılır, öbür süreçlerimize duyurulur.
@@ -158,6 +164,7 @@ mod sinama {
         sinama_baslat(); let ilk = Ayarlar { sehir: "Artvin".into(), konum: 2, ..Default::default() }.yaz(); std::fs::write(&y, &ilk).unwrap();
         let tutan = std::fs::OpenOptions::new().read(true).share_mode(0).open(&y).unwrap(); yukle(); assert_eq!(al().sehir, ""); drop(tutan);
         yenile(); degistir(|a| a.saat_stil = 3); // öbür sürecimiz haber verdi, o yarım saniyede burada da ayar değişti
+        std::thread::sleep(std::time::Duration::from_millis(700)); sirali_yaz(DOSYA, al().yaz()); // dosya okundu, yanıtı daha işlenmedi: bekleyiş o arada doldu
         assert!(dongu::bekle(8000, || al().sehir == "Artvin"), "gerçek ayarlar hiç gelmedi"); dongu::bekle(900, || false); bosalt_esz();
         let d = Ayarlar::coz(&std::fs::read_to_string(&y).unwrap()); assert_eq!((d.sehir.as_str(), d.konum), ("Artvin", 2)); let _ = std::fs::remove_file(&y);
     }

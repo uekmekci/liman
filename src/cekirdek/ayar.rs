@@ -14,6 +14,8 @@ pub fn klasor() -> &'static PathBuf {
 }
 /// Geçici klasördeki exe (zip'in içinden, tarayıcının "Aç"ından): klasörü birkaç gün içinde silinir.
 pub fn gecici(exe: &Path) -> bool { let k = |y: &Path| fs::canonicalize(y).unwrap_or_else(|_| y.into()); k(exe).starts_with(k(&std::env::temp_dir())) }
+/// Bu çalışan kopya geçici mi (ilk çağrı diske bakar, kabuk açılırken yapılır).
+pub fn gecici_kopya() -> bool { static G: OnceLock<bool> = OnceLock::new(); *G.get_or_init(|| gecici(&exe_klasoru())) }
 fn yazilir(k: &Path) -> bool { if gecici(k) { return false } let dene = k.join(format!(".yaz{}", std::process::id())); let v = fs::write(&dene, b"").is_ok(); if v { let _ = fs::remove_file(&dene); } v }
 fn exe_klasoru() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 /// Makineye ve kullanıcıya özel klasör: %LOCALAPPDATA%\\Win Bar Desktop.
@@ -26,20 +28,31 @@ pub fn deneme() -> &'static str { static E: OnceLock<String> = OnceLock::new(); 
 pub fn yol(ad: &str) -> PathBuf { klasor().join(ad) }
 /// Tercih klasöründe durabilen her dosya (tema ve sehir 2.x'indir).
 const TERCIHLER: [&str; 14] = ["ayarlar.txt", "tema.txt", "sehir.txt", "sabit.txt", "gruplar.txt", "kullanim.txt", "son.txt", "dosya.txt", "sik.txt", "ag.txt", "ftp.txt", "hesap.txt", "hesap-gecmis.txt", "yakala.txt"];
-/// Bu klasörden ilk kez mi çalışıyoruz?
-pub fn bos() -> bool { !TERCIHLER.iter().any(|a| yol(a).exists()) }
+/// Süren taşımanın kaynağı burada yazılıdır: yarıda kalırsa (elektrik, tutulan dosya) sonraki açılış tamamlar.
+const TASINAN: &str = "tasinan.txt";
+/// Bu klasörden ilk kez mi çalışıyoruz (ya da ilk açılışın taşıması yarıda mı kaldı)?
+pub fn bos() -> bool { bos_mu(klasor()) }
+fn bos_mu(k: &Path) -> bool { k.join(TASINAN).exists() || !TERCIHLER.iter().any(|a| k.join(a).exists()) }
 /// Yeni sürüm başka klasöre indirilmiş: önceki kopyanın yanındaki ayarlar, sabitlenenler ve geçmiş buraya da alınır (oradakilere dokunulmaz).
-pub fn tasin_esz(eski_exe: &str) { tasin_ic(eski_exe, yerel(), klasor()) }
-fn tasin_ic(eski_exe: &str, yerel: &Path, yeni: &Path) {
-    let k = Path::new(eski_exe).parent().filter(|k| *k != yeni);
-    if !k.is_some_and(yazilir) { tasin(yerel, yeni) } // önceki kopya yanına yazamıyordu (Program Files, zip'in içi) ya da silinmiş: ayarları yerel klasördedir
-    if let Some(k) = k { tasin(k, yeni) }
+pub fn tasin_esz(eski_exe: &str) { tasin_notla(eski_exe, yerel(), klasor(), gecici_kopya()) }
+/// `ez`: geçici kopya. Yerel klasördeki ayarlar aylar önceki bir denemeden kalmış olabilir, kurulu kopyanınki her açılışta üstüne yazılır.
+fn tasin_notla(eski_exe: &str, yerel: &Path, yeni: &Path, ez: bool) {
+    let (not, once) = (yeni.join(TASINAN), fs::read_to_string(yeni.join(TASINAN)).ok());
+    if once.is_none() { let _ = fs::write(&not, eski_exe); }
+    // ikinci seferde de okunamayan dosya beklenmez: her açılış onun için gecikmesin
+    if tasin_ic(once.as_deref().filter(|e| !e.is_empty()).unwrap_or(eski_exe), yerel, yeni, ez) || once.is_some() { let _ = fs::remove_file(not); }
 }
-fn tasin(eski: &Path, yeni: &Path) {
-    for a in TERCIHLER.iter().filter(|a| !yeni.join(a).exists()) {
-        // yalnız içeriği: salt okunurluk da gelse burada bir daha kaydedilemezdi. O an tutulan dosya beklenir: ikinci şansı yok
-        for d in 0..6 { match fs::read(eski.join(a)) { Ok(b) => { yaz_dosya(&yeni.join(a), &b); break } Err(h) if h.kind() == io::ErrorKind::NotFound => break, Err(_) => std::thread::sleep(Duration::from_millis(20 << d)) } }
-    }
+/// Dönen: kaynakta ne varsa geldi.
+fn tasin_ic(eski_exe: &str, yerel: &Path, yeni: &Path, ez: bool) -> bool {
+    let k = Path::new(eski_exe).parent().filter(|k| *k != yeni);
+    let kendinde = k.is_some_and(yazilir);
+    let y = kendinde || tasin(yerel, yeni, false); // önceki kopya yanına yazamıyordu (Program Files, zip'in içi) ya da silinmiş: ayarları yerel klasördedir
+    k.is_none_or(|k| tasin(k, yeni, ez && kendinde)) && y
+}
+fn tasin(eski: &Path, yeni: &Path, ez: bool) -> bool {
+    // yalnız içeriği: salt okunurluk da gelse burada bir daha kaydedilemezdi. O an tutulan dosya beklenir
+    let al = |a: &str| { for d in 0..6 { match fs::read(eski.join(a)) { Ok(b) => return yaz_dosya(&yeni.join(a), &b), Err(h) if h.kind() == io::ErrorKind::NotFound => return true, Err(_) => std::thread::sleep(Duration::from_millis(20 << d)) } } false };
+    TERCIHLER.iter().filter(|a| ez || !yeni.join(a).exists()).fold(true, |h, a| al(a) && h)
 }
 pub fn yerel_yol(ad: &str) -> PathBuf { yerel().join(ad) }
 
@@ -81,12 +94,12 @@ fn eski_kodlama(b: &[u8]) -> String {
     }
 }
 /// Tercih dosyasını okur; yoksa ya da okunamıyorsa None (okunamayan dosyanın üzerine bu çalışmada yazılmaz).
-pub fn oku(ad: &str) -> Option<String> {
+pub fn oku(ad: &str) -> Option<String> { match oku_hali(ad) { Okuma::Metin(m) => Some(m), _ => None } }
+pub fn oku_hali(ad: &str) -> Okuma {
     match oku_dosya(&yol(ad)) {
-        Okuma::Metin(m) => Some(m),
         // exe'nin klasörüne yazılamıyor ama ayarlar orada duruyor (salt okunur paylaşım, sonradan kısıtlanan klasör): oradakiyle başla
-        Okuma::Yok if klasor() == yerel() => match oku_dosya(&exe_klasoru().join(ad)) { Okuma::Metin(m) => Some(m), _ => None },
-        _ => None,
+        Okuma::Yok if klasor() == yerel() => oku_dosya(&exe_klasoru().join(ad)),
+        o => o,
     }
 }
 /// Yarım kalmış dosya bırakmadan yazar: önce geçici dosya, sonra yerine taşı. Arka planda çağır.
@@ -175,7 +188,7 @@ mod sinama {
     #[test] fn baska_klasorden() {
         let k = Path::new("target/sinama/tasin"); let _ = fs::remove_dir_all(k); let (e, y) = (k.join("eski"), k.join("yeni")); for d in [&e, &y] { fs::create_dir_all(d).unwrap() }
         for (a, m) in [("tema.txt", "1;2"), ("sabit.txt", "eski"), ("ftp.txt", "x"), ("tani.txt", "t"), ("mektup.txt", "özel")] { fs::write(e.join(a), m).unwrap() } fs::write(y.join("sabit.txt"), "yeni").unwrap();
-        tasin(&e, &y); tasin(&k.join("yok"), &y);
+        tasin(&e, &y, false); tasin(&k.join("yok"), &y, false);
         let mut l: Vec<_> = fs::read_dir(&y).unwrap().flatten().map(|d| (d.file_name().into_string().unwrap(), fs::read_to_string(d.path()).unwrap())).collect(); l.sort();
         assert_eq!(l, [("ftp.txt", "x"), ("sabit.txt", "yeni"), ("tema.txt", "1;2")].map(|(a, m)| (a.to_string(), m.to_string())), "yalnız bizim dosyalarımız gelir, var olanın üstüne yazılmaz"); assert!(e.join("tema.txt").exists());
     }
@@ -183,9 +196,12 @@ mod sinama {
     #[test] fn yerelden() {
         let k = Path::new("target/sinama/yerelden"); let _ = fs::remove_dir_all(k); let (e, l, y) = (k.join("eski"), k.join("yerel"), k.join("yeni")); for d in [&e, &l, &y] { fs::create_dir_all(d).unwrap() }
         fs::write(e.join("sabit.txt"), "ilk").unwrap(); for a in ["sabit.txt", "ayarlar.txt"] { fs::write(l.join(a), "son").unwrap() }
-        let dene = |eski: &Path| { for a in ["sabit.txt", "ayarlar.txt"] { let _ = fs::remove_file(y.join(a)); } tasin_ic(&eski.to_string_lossy(), &l, &y); ["sabit.txt", "ayarlar.txt"].map(|a| fs::read_to_string(y.join(a)).unwrap_or_default()) };
+        let dene = |eski: &Path| { for a in ["sabit.txt", "ayarlar.txt"] { let _ = fs::remove_file(y.join(a)); } tasin_ic(&eski.to_string_lossy(), &l, &y, false); ["sabit.txt", "ayarlar.txt"].map(|a| fs::read_to_string(y.join(a)).unwrap_or_default()) };
         for eski in [k.join("silinmis/a.exe"), "".into(), y.join("a.exe")] { assert_eq!(dene(&eski), ["son", "son"], "{eski:?}") }
         assert_eq!(dene(&e.join("a.exe")), ["ilk", ""], "yanına yazabilen kopyanın ayarları kendi klasöründedir");
+        // zip'in içinden açılan yeni sürüm (ayarları yerel klasörde): kurulu kopyanın bugünkü sabitlediklerini gösterir, aylar önceki denemeninkini değil
+        fs::write(l.join("sabit.txt"), "aylar önce").unwrap(); tasin_ic(&e.join("a.exe").to_string_lossy(), &l, &l, true); assert_eq!(["sabit.txt", "ayarlar.txt"].map(|a| fs::read_to_string(l.join(a)).unwrap()), ["ilk", "son"]);
+        tasin_ic("", &l, &l, true); assert_eq!(fs::read_to_string(l.join("sabit.txt")).unwrap(), "ilk", "kurulu kopya yoksa kendi ayarı durur");
         let g = std::env::temp_dir().join(format!("wbd-yazilir-{}", std::process::id())); fs::create_dir_all(&g).unwrap(); let v = yazilir(&g); let _ = fs::remove_dir_all(&g); assert!(!v && yazilir(&y), "zip'in içinden açılan kopyanın ayarları geçici klasörle silinirdi");
     }
     /// Önceki kopyanın ayarı salt okunursa ya da o an tutuluyorsa da gelir ve burada değiştirilebilir.
@@ -194,9 +210,18 @@ mod sinama {
         for a in ["ayarlar.txt", "sabit.txt"] { fs::write(e.join(a), a).unwrap() }
         let koru = |s| { let mut p = fs::metadata(e.join("ayarlar.txt")).unwrap().permissions(); p.set_readonly(s); fs::set_permissions(e.join("ayarlar.txt"), p).unwrap() }; koru(true);
         let tutan = fs::OpenOptions::new().read(true).share_mode(0).open(e.join("sabit.txt")).unwrap();
-        std::thread::scope(|s| { s.spawn(move || { std::thread::sleep(Duration::from_millis(150)); drop(tutan) }); tasin(&e, &y) });
+        std::thread::scope(|s| { s.spawn(move || { std::thread::sleep(Duration::from_millis(150)); drop(tutan) }); tasin(&e, &y, false) });
         assert_eq!(fs::read(y.join("sabit.txt")).ok().as_deref(), Some(&b"sabit.txt"[..]), "o an tutulan dosya bir daha hiç gelmezdi"); assert_eq!(fs::read(y.join("ayarlar.txt")).unwrap(), b"ayarlar.txt");
         assert!(yaz_dosya(&y.join("ayarlar.txt"), b"a=1"), "taşınan ayar bir daha kaydedilemezdi"); assert_eq!(fs::read_dir(&y).unwrap().count(), 2); koru(false); let _ = fs::remove_dir_all(k);
+    }
+    /// Taşıma yarıda kesildi (elektrik gitti) ya da bir dosya hiç okunamadı: sonraki açılış gerisini getirir, ama sonsuza dek denemez.
+    #[test] fn yarim_kalan_tasima() {
+        let k = Path::new("target/sinama/tasin-yarim"); let _ = fs::remove_dir_all(k); let (e, l, y) = (k.join("eski"), k.join("yerel"), k.join("yeni")); for d in [&e, &l, &y] { fs::create_dir_all(d).unwrap() }
+        for a in ["ayarlar.txt", "sabit.txt"] { fs::write(e.join(a), a).unwrap() } let exe = e.join("a.exe").to_string_lossy().into_owned();
+        assert!(bos_mu(&y)); fs::write(y.join(TASINAN), &exe).unwrap(); fs::write(y.join("ayarlar.txt"), "gelmişti").unwrap(); assert!(bos_mu(&y), "yarım taşıma bitmiş sayılırdı");
+        tasin_notla("", &l, &y, false); assert_eq!(["ayarlar.txt", "sabit.txt"].map(|a| fs::read_to_string(y.join(a)).unwrap()), ["gelmişti", "sabit.txt"]); assert!(!bos_mu(&y) && !y.join(TASINAN).exists());
+        fs::remove_file(y.join("sabit.txt")).unwrap(); let tutan = fs::OpenOptions::new().read(true).share_mode(0).open(e.join("sabit.txt")).unwrap();
+        tasin_notla(&exe, &l, &y, false); assert!(bos_mu(&y) && !y.join("sabit.txt").exists(), "okunamayan dosya unutulurdu"); tasin_notla("", &l, &y, false); assert!(!bos_mu(&y), "her açılış beklerdi"); drop(tutan); let _ = fs::remove_dir_all(k);
     }
     #[test] fn kodlamalar() {
         crate::cekirdek::sinama_baslat();

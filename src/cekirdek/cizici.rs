@@ -369,7 +369,7 @@ impl Aygit {
                 D3D11CreateDevice(None::<&IDXGIAdapter>, tur, HMODULE::default(), bayrak, None, D3D11_SDK_VERSION, Some(&mut d), None, Some(&mut c)).ok()?;
                 d.zip(c)
             };
-            let gpu = std::env::args().any(|a| a == "--gpu") || aygit::warp_cokuyor();
+            let gpu = std::env::args_os().any(|a| a == "--gpu") || aygit::warp_cokuyor();
             let (d3d, d3c) = if gpu { dene(D3D_DRIVER_TYPE_HARDWARE).or_else(|| dene(D3D_DRIVER_TYPE_WARP)) } else { dene(D3D_DRIVER_TYPE_WARP).or_else(|| dene(D3D_DRIVER_TYPE_HARDWARE)) }.ok_or_else(Error::from_thread)?;
             let dxgi: IDXGIDevice1 = d3d.cast()?;
             // sınır aygıtın tamamı içindir: 1 olursa aynı anda oynayan iki pencereden (bar + panel) biri hep bekler

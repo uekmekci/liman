@@ -62,17 +62,20 @@ const KAYMA: u64 = 500;
 const SINDIR: u64 = 100;
 /// Çubukları gösterir, asıl ayarı geri koyar. Kaç kez, hangi süreçten çağrılırsa çağrılsın zararsız. false: Explorer yok ya da direniyor (kayıt durur).
 fn geri(d: &mut impl Dunya, hatira: Option<u32>, sil: bool) -> bool {
-    let k = d.kayit();
+    let mut k = d.kayit();
     if k == Some(OKUNAMADI) && hatira.is_none() { for h in d.cubuklar() { d.goster(h) } return false } // asıl ayar bilinmiyor: yalnız göster, sonra yeniden dene
-    let kimin = k.as_ref().map(|k| (k.pid, k.bas));
-    let Some(asil) = k.as_ref().filter(|k| k.pid != 0).map(|k| k.durum).or(hatira).or(k.as_ref().map(|k| k.durum)) else { return true };
-    if let Some(k) = k.filter(|k| !k.takildi) { d.kayit_yaz(&Kayit { takildi: true, ..k }); } // çalışan koruyucu gösterileni geri gizlemesin
+    let Some(mut asil) = k.as_ref().filter(|k| k.pid != 0).map(|k| k.durum).or(hatira).or(k.as_ref().map(|k| k.durum)) else { return true };
     for ms in [200, 400, 800] {
+        if let Some(k) = k.as_ref().filter(|k| !k.takildi) { d.kayit_yaz(&Kayit { takildi: true, ..k.clone() }); } // çalışan koruyucu gösterileni geri gizlemesin
         let l = d.cubuklar();
         for h in &l { d.goster(*h) }
         if !l.is_empty() && d.durum() != asil { d.durum_kur(asil) }
         d.uyu(ms); // yolda kalmış bir gizleme isteği sonradan yetişebilir
-        if d.kayit().is_some_and(|y| y.pid != 0 && Some((y.pid, y.bas)) != kimin) { return true } // o arada açılan yeni kopya kaydı üstlendi: çubuk da ayar da artık onun
+        if let Some(y) = d.kayit().filter(|y| y.pid != 0) {
+            // virüs koruması kaydı ancak şimdi bıraktı: sahibi de asıl ayar da yeni öğrenildi, başa dönülür
+            if k == Some(OKUNAMADI) { asil = y.durum; k = Some(y); continue }
+            if k.as_ref().is_none_or(|k| (k.pid, k.bas) != (y.pid, y.bas)) { return true } // o arada açılan yeni kopya kaydı üstlendi: çubuk da ayar da artık onun
+        }
         let l = d.cubuklar();
         if !l.is_empty() && l.iter().all(|h| d.gorunur(*h)) { if sil { d.kayit_sil() } return true }
     }
@@ -318,7 +321,7 @@ pub fn bekciyi_baslat() { emret(Emir::Bekci) }
 pub fn artigi_temizle_esz() { if !sinamada() && !gizli() && !SIRADA.load(SeqCst) && HATIRA.load(SeqCst) == u32::MAX { let mut d = Win::default(); if d.kayit().is_some_and(|k| k.pid == 0 || baslangic(k.pid) != k.bas) { geri(&mut d, None, true); } } }
 
 fn bildir(g: bool, reddedildi: bool) { if GIZLI.swap(g, SeqCst) != g || reddedildi { if let Some(f) = kilit(&DINLEYEN).clone() { ui(move || f(g)) } } }
-fn deneme_no() -> u32 { let a: Vec<String> = std::env::args().collect(); a.iter().position(|x| x == "--yeniden").and_then(|i| a.get(i + 1)?.parse().ok()).unwrap_or(0) }
+fn deneme_no() -> u32 { let a: Vec<_> = std::env::args_os().collect(); a.iter().position(|x| x == "--yeniden").and_then(|i| a.get(i + 1)?.to_str()?.parse().ok()).unwrap_or(0) }
 unsafe extern "system" fn olay(_: HWINEVENTHOOK, ne: u32, h: HWND, nesne: i32, cocuk: i32, _: u32, _: u32) { if nesne == OBJID_WINDOW.0 && cocuk == 0 && (ne == EVENT_SYSTEM_FOREGROUND || matches!(sinif(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")) { OLAY.set(true) } }
 fn surec_baslat(k: &[String]) -> std::io::Result<Child> {
     let exe = std::env::current_exe()?;
@@ -400,11 +403,21 @@ pub fn eskiden_kalani_goster_esz() { if !sinamada() { geri(&mut Win::default(), 
 pub fn geri_yukle_esz() -> bool {
     if sinamada() { return true }
     BITTI.store(true, SeqCst);
-    let zorla = std::env::args().any(|a| a == "--geri" || a == "--kaldir");
+    let zorla = std::env::args_os().any(|a| a == "--geri" || a == "--kaldir");
     let hatira = Some(HATIRA.swap(u32::MAX, SeqCst)).filter(|h| *h != u32::MAX);
     let (tx, rx) = mpsc::channel();
-    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { let mut d = Win::default(); let h = hatira.or_else(|| zorla.then(|| zorla_hatira(&d))); let _ = tx.send(geri(&mut d, h, true)); });
-    let oldu = rx.recv_timeout(Duration::from_secs(if zorla { 15 } else { 3 })) == Ok(true);
+    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || {
+        let (mut d, b) = (Win::default(), Instant::now());
+        // kayıt varsa ama okunamıyorsa asıl ayar tahmin edilmez: yalnız gösterilir, kayıt açılınca yeniden denenir
+        loop {
+            let h = hatira.or_else(|| (zorla && d.kayit().is_none()).then(|| zorla_hatira(&d)));
+            if geri(&mut d, h, true) { break }
+            if b.elapsed() > Duration::from_secs(12) { return }
+            d.uyu(500);
+        }
+        let _ = tx.send(());
+    });
+    let oldu = rx.recv_timeout(Duration::from_secs(if zorla { 15 } else { 3 })).is_ok();
     GIZLI.store(false, SeqCst);
     oldu || Win::default().kayit().is_none()
 }
@@ -441,7 +454,7 @@ pub fn bekci(pid: u32) -> ! {
         } else if !tek::var_mi("kabuk") {
             ayar::kaydet_satir("hata.txt", "program art arda dört kez düştü ya da takıldı; yeniden başlatılmadı, görev çubuğu görünür bırakıldı");
             ayar::kayit_bosalt();
-            crate::kabuk::soyle(&format!("Win Bar Desktop art arda dört kez beklenmedik biçimde kapandı ve yeniden başlatılmadı. Windows görev çubuğu yerinde.\n\nYeniden denemek için programı aç. Yine olursa nedeni şu dosyada yazar:\n{}", ayar::yol("hata.txt").display()));
+            crate::kabuk::soyle(&format!("Win Bar Desktop art arda dört kez beklenmedik biçimde kapandı ve yeniden başlatılmadı. Windows görev çubuğu yerinde.\n\nYeniden denemek için programı aç. Yine olursa nedeni şu dosyada yazar:\n{}", ayar::yerel_yol("hata.txt").display()));
         }
     }
     dongu::bitir(0)
@@ -451,8 +464,8 @@ pub fn bekci(pid: u32) -> ! {
 mod sinama {
     use super::*;
     /// Sahte Explorer. `inat`: gizlenen çubuğu hemen yeniden gösterir. Gizleme eşzamansızdır: bir sonraki `uyu` / `gec` ile işler.
-    struct Sahte { kabuk: u32, yas: u64, l: Vec<(isize, bool)>, durum: u32, kayit: Option<Kayit>, yazilmaz: bool, yanitsiz: bool, odak: isize, inat: bool, yolda: Vec<isize>, koruyucu: Option<Box<Cubuk>>, gizleme: usize, kurma: usize, gerdi: usize, /** kendiliğinden gizlenme kurulunca Explorer'ın çubuğu yeniden göstereceği an */ kayma: Option<u64>, /** çubuk kenara kaydı mı; `kaymaz`: fare üstünde, yerinde kalıyor */ kaydi: bool, kaymaz: bool, /** birincil çubuğun ilk gizlendiği an */ ilk_gizleme: u64, parlama: usize, gosterdi: bool }
-    impl Sahte { fn yeni(durum: u32) -> Sahte { Sahte { kabuk: 50, yas: 1_000_000, l: vec![(1, true), (2, true)], durum, kayit: None, yazilmaz: false, yanitsiz: false, odak: 0, inat: false, yolda: vec![], koruyucu: None, gizleme: 0, kurma: 0, gerdi: 0, kayma: None, kaydi: false, kaymaz: false, ilk_gizleme: 0, parlama: 0, gosterdi: false } }
+    struct Sahte { kabuk: u32, yas: u64, l: Vec<(isize, bool)>, durum: u32, kayit: Option<Kayit>, yazilmaz: bool, yanitsiz: bool, odak: isize, inat: bool, yolda: Vec<isize>, koruyucu: Option<Box<Cubuk>>, gizleme: usize, kurma: usize, gerdi: usize, /** kendiliğinden gizlenme kurulunca Explorer'ın çubuğu yeniden göstereceği an */ kayma: Option<u64>, /** virüs koruması kaydı ilk `uyu`da bırakır */ tutulan: Option<Kayit>, /** çubuk kenara kaydı mı; `kaymaz`: fare üstünde, yerinde kalıyor */ kaydi: bool, kaymaz: bool, /** birincil çubuğun ilk gizlendiği an */ ilk_gizleme: u64, parlama: usize, gosterdi: bool }
+    impl Sahte { fn yeni(durum: u32) -> Sahte { Sahte { kabuk: 50, yas: 1_000_000, l: vec![(1, true), (2, true)], durum, kayit: None, yazilmaz: false, yanitsiz: false, odak: 0, inat: false, yolda: vec![], koruyucu: None, gizleme: 0, kurma: 0, gerdi: 0, kayma: None, tutulan: None, kaydi: false, kaymaz: false, ilk_gizleme: 0, parlama: 0, gosterdi: false } }
         fn gec(&mut self) {
             if self.kayma.is_some_and(|k| self.yas >= k) { self.kayma = None; self.kaydi = !self.kaymaz; if self.l.first().is_some_and(|x| !x.1) { self.parlama += 1; self.gosterdi = true } self.l.iter_mut().for_each(|x| x.1 = true) }
             for h in std::mem::take(&mut self.yolda) { if let Some(x) = self.l.iter_mut().find(|x| x.0 == h) { x.1 = self.inat } }
@@ -475,7 +488,7 @@ mod sinama {
         fn kayit_yaz(&mut self, k: &Kayit) -> bool { if !self.yazilmaz { self.kayit = Some(Kayit::coz(&k.yaz())) } !self.yazilmaz }
         fn kayit_sil(&mut self) { self.kayit = None }
         fn ger(&mut self) { self.gerdi += 1 }
-        fn uyu(&mut self, ms: u32) { if let Some(mut c) = self.koruyucu.take() { c.adim(self, 500_000); self.koruyucu = Some(c) } self.gec(); self.yas += ms as u64 }
+        fn uyu(&mut self, ms: u32) { if self.tutulan.is_some() { self.kayit = self.tutulan.take() } if let Some(mut c) = self.koruyucu.take() { c.adim(self, 500_000); self.koruyucu = Some(c) } self.gec(); self.yas += ms as u64 }
     }
     /// Makineyi `bas`tan `son`a kadar yalnız istediği vakitlerde (ve çubuk görünürse olayla) yürütür; adım sayısı döner.
     fn kos(c: &mut Cubuk, d: &mut Sahte, bas: u64, son: u64) -> usize {
@@ -557,6 +570,14 @@ mod sinama {
         let (_, mut d) = gizlenmis(1); let k = d.kayit.replace(OKUNAMADI);
         assert!(!geri(&mut d, None, true)); assert!(d.hepsi(true), "çubuk yine de hemen görünür"); assert_eq!((d.durum, d.kayit.clone()), (1, Some(OKUNAMADI)));
         d.kayit = k; assert!(geri(&mut d, None, true)); assert_eq!((d.durum, d.kayit), (1, None));
+    }
+    #[test] fn gec_okunan_kayit() {
+        // ilk bakışta tutulan kayıt az sonra okunur: bizimkidir, "yeni kopya üstlendi" sanılıp diskte bırakılmaz. Kalsaydı kullanıcı sonra ayarı değiştirince eskisi geri yazılırdı
+        let (mut c, mut d) = gizlenmis(2); d.tutulan = d.kayit.replace(OKUNAMADI); c.goster(); kos(&mut c, &mut d, 300_000, 400_000);
+        assert!(d.hepsi(true)); assert_eq!((c.evre, d.durum, d.kayit.clone()), (Evre::Bosta, 2, None));
+        // `--geri`nin tahmini tutmadı: asıl ayar kayıttan öğrenilir, çalışan koruyucu da bırakır
+        let (c, mut d) = gizlenmis(1); d.tutulan = d.kayit.replace(OKUNAMADI); d.koruyucu = Some(Box::new(c));
+        assert!(geri(&mut d, Some(0), true)); assert!(d.hepsi(true)); assert_eq!((d.durum, d.kayit.clone()), (1, None));
     }
     #[test] fn eski_surumden_kalan() {
         // 2.x zorla kapatılmış: kayıt yok, çubuk gizli, otomatik gizlenme açık. Bu, kullanıcının ayarı sayılmaz

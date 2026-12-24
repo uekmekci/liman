@@ -9,10 +9,10 @@ use cikti::{Kirpik, OkuHata};
 use ekran::Px;
 use gorunum::Yuzey;
 use oturum::{Cikis, Islem, Oturum, Tercih};
-use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, sync::{Arc, atomic::{AtomicU32, Ordering::SeqCst}}};
+use std::{cell::{Cell, RefCell}, panic::{AssertUnwindSafe, catch_unwind}, path::PathBuf, rc::Rc, sync::{Arc, atomic::{AtomicU32, Ordering::SeqCst}}};
 use windows::{
     Win32::{
-        Foundation::POINT,
+        Foundation::{E_FAIL, POINT},
         Graphics::Dwm::*,
         UI::{Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*},
     },
@@ -145,7 +145,8 @@ fn cikis(c: Cikis) {
     D.with(|d| if let Some(a) = &d.borrow().acik { a.mesgul.set(true) });
     // metin, üstüne çizilenler harfleri örtmesin diye temiz resimden okunur
     let h = cikti::hazirla(&o.borrow(), c != Cikis::Oku);
-    arkada(move || h.and_then(cikti::birlestir), move |r| {
+    // çökse de katman geri gelir: "meşgul" kalsaydı sonraki PrtSc'ler hiçbir şey yapmazdı
+    arkada(move || catch_unwind(AssertUnwindSafe(|| h.and_then(cikti::birlestir))).unwrap_or_else(|_| Err(E_FAIL.into())), move |r| {
         let Ok(k) = r else { goster(); return hata("Görüntü hazırlanamadı", "Çizimler resme eklenemedi. Yeniden dene.", vec![]) };
         let k = Arc::new(k);
         if c != Cikis::Farkli { kapat() }
@@ -203,11 +204,11 @@ fn farkli(k: Arc<Kirpik>) {
     let (c, ad) = (Canli::yeni(), cikti::dosya_adi());
     // Windows'un kaydetme penceresi kabuk eklentileri yükler: kendi iş parçacığında
     tek_is("farkli", move || {
-        let s = cikti::yer_sor_esz(&ad).map(|y| {
+        let s = catch_unwind(AssertUnwindSafe(|| cikti::yer_sor_esz(&ad).map(|y| {
             let jpeg = y.extension().is_some_and(|u| ["jpg", "jpeg"].iter().any(|j| u.eq_ignore_ascii_case(j)));
             let r = kodla(&k, jpeg).and_then(|v| cikti::yerine_yaz(&y, &v).map_err(|h| cikti::hata_yazisi(&h)));
             (r.map(|_| y), kucuk(&k.r))
-        });
+        }))).unwrap_or(None);
         ui(move || {
             match s {
                 None => goster(),

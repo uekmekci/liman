@@ -234,7 +234,7 @@ impl AyarGorunum {
             let son = move |g: bool| posta.gonder(move |v, _| { if s == Acilis { v.acilis = Some(g) } else { v.gezgin = Some(g) } if g != y { v.hata = Some(s) } });
             if sinamada() { son(y && s == Acilis) } else if s == Acilis { acilis::kur(y, son) } else { acilis::gezgin_kur(y, son) }
         }
-        if self.hata == Some(s) { Self::not(c, a, "Windows bu değişikliği kabul etmedi. Yönetilen bir bilgisayarda izin kapalı olabilir.", { let t = t(); t.uyari.karis(t.yazi, 0.45) }) }
+        if self.hata == Some(s) { Self::not(c, a, if ayar::gecici_kopya() { "Program geçici bir klasörden (zip'in içinden) çalışıyor. Önce kalıcı bir klasöre çıkarıp oradan aç." } else { "Windows bu değişikliği kabul etmedi. Yönetilen bir bilgisayarda izin kapalı olabilir." }, { let t = t(); t.uyari.karis(t.yazi, 0.45) }) }
     }
     /// Geri dönüşü olmayan iş: ilk tıklama sorar, "evet" yapar.
     fn emin_satiri(&mut self, c: &mut Ciz, a: &mut Kutu, s: S, ilk: &str, evet: &str) -> bool {

@@ -30,7 +30,7 @@ pub enum Eylem {
     Baslatici(f32), Denetim(f32), Klasor(usize, f32),
     Ayarlar, Cik,
     /// Uygulamayı aç (kapalıysa) ya da penceresini getir / küçült.
-    Ac(usize), YeniPencere(usize),
+    Ac(usize), YeniPencere(Uyg),
     PencereyiKapat(isize), Medya(i8),
     /// Sabitlenenler değişti: kaydet ve öğeleri yeniden kur.
     Sabitler(String),
@@ -105,7 +105,7 @@ pub struct BarGorunum {
     pub eylem: Box<dyn FnMut(Eylem, &Pencere)>,
     halkalar: Vec<(f32, f64)>,
     surukle: Option<Surukle>,
-    bekleyen: Option<(usize, f64)>, onizlenen: Option<usize>,
+    bekleyen: Option<(usize, f64)>, onizlenen: Option<usize>, /** tıklandı, imleç hâlâ üstünde */ tiklanan: Option<usize>,
     /// Güneş çekiliyor: başladığı andaki masa saati farkı.
     cekiliyor: bool, /** bırakıldı, yaylanıp dönüyor (başkasının çekişine karışmasın) */ donuyor: bool, icerde: bool, dalga: f32, soruldu: f64, /** göstergenin son hedefi */ seviye: f32,
 }
@@ -115,7 +115,7 @@ struct Yerlesim { o: f32, uzun: f32, /** içeriğin kendi uzunluğu */ ic: f32, 
 
 impl BarGorunum {
     pub fn yeni(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
-        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, zemin: 0.0, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, dalga: 0.0, soruldu: -9.0, seviye: 0.0 }
+        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, zemin: 0.0, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, tiklanan: None, cekiliyor: false, donuyor: false, icerde: false, dalga: 0.0, soruldu: -9.0, seviye: 0.0 }
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
@@ -217,7 +217,7 @@ impl BarGorunum {
         }
         let mut m = Menu::<BarGorunum>::yeni().baslik(&u.ad);
         if u.yol.starts_with("pencere:") { let l = o.pencereler.clone(); return m.oge("Pencereyi kapat", simge::KAPAT, "", move |v, p| for h in l { v.yap(Eylem::PencereyiKapat(h), p) }).tehlikeli() }
-        if !o.pencereler.is_empty() && !u.yol.starts_with("wbd:") { let x = u.clone(); m = m.oge("Yeni pencere", simge::YENI_PENCERE, "Orta tık", move |v, p| if let Some(i) = v.ogeler.iter().position(|o| o.u.yol == x.yol) { v.yap(Eylem::YeniPencere(i), p) }).ayrac() }
+        if !o.pencereler.is_empty() && !u.yol.starts_with("wbd:") { let x = u.clone(); m = m.oge("Yeni pencere", simge::YENI_PENCERE, "Orta tık", move |v, p| v.yap(Eylem::YeniPencere(x), p)).ayrac() }
         let x = u.clone();
         m = m.oge(if o.sabitli { "Sabitlemeyi kaldır" } else { "Bara sabitle" }, if o.sabitli { simge::IGNE_KALDIR } else { simge::IGNE }, "", move |v, p| v.sabit_degis(p, |l| degistir(l, &x)));
         let mut alt = Menu::<BarGorunum>::yeni();
@@ -235,7 +235,7 @@ impl BarGorunum {
             .oge_ise(self.cubuk_gizli, "Bildirim simgeleri", simge::UST, "", |v, p| v.yap(Eylem::BildirimSimgeleri, p)).ayrac()
             .oge("Ayarlar…", simge::AYAR, "", |v, p| v.yap(Eylem::Ayarlar, p))
             .oge(if self.cubuk_gizli { "Windows görev çubuğunu göster" } else { "Windows görev çubuğunu gizle" }, simge::PENCERE, "", |v, p| v.yap(Eylem::GorevCubugu, p))
-            .oge("Windows ile başlat", self.acilis, "", |v, p| v.yap(Eylem::Acilis, p)).ayrac()
+            .oge_ise(self.acilis || !ayar::gecici_kopya(), "Windows ile başlat", self.acilis, "", |v, p| v.yap(Eylem::Acilis, p)).ayrac()
             .oge("Çıkış", simge::CIKIS, "", |v, p| v.yap(Eylem::Cik, p))
     }
 }
@@ -496,10 +496,10 @@ impl Gorunum for BarGorunum {
             if e.uzerinde { if og.pencereler.is_empty() { let ad = og.u.ad.clone(); c.ipucu(&e, &ad) } uzerinde = Some((i, u)) }
             if e.basti { self.halkala(u, z); c.surdur() }
             if e.sag { sag = Some(i) }
-            if e.orta && !self.ogeler[i].u.klasor() { self.yap(Eylem::YeniPencere(i), &p) }
+            if e.orta && !self.ogeler[i].u.klasor() { self.yap(Eylem::YeniPencere(self.ogeler[i].u.clone()), &p) }
             // 5-10 DIP kıpırdayan basış sürükleme başlatmadı: tıktır, titreyen elde ve dokunmatikte kaybolmasın
             if e.tik || e.birakti && self.surukle.is_none() {
-                self.onizlenen = None; self.bekleyen = None;
+                self.onizlenen = None; self.bekleyen = None; self.tiklanan = Some(i);
                 self.yap(Eylem::OnizleBirak, &p);
                 if self.ogeler[i].u.klasor() { self.yap(Eylem::Klasor(i, u), &p) }
                 else if self.ogeler[i].pencereler.is_empty() && self.ogeler[i].aciliyor.is_some_and(|t| z - t < 10.0) {} // hâlâ açılıyor: sabırsız ikinci tık ikinci kez açmasın
@@ -578,9 +578,11 @@ impl Gorunum for BarGorunum {
         // ---------- menüler
         if let Some(i) = sag { self.onizlenen = None; self.bekleyen = None; self.yap(Eylem::OnizleBirak, &p); self.oge_menusu(i).ac_farede(&p) } else if bar_sag || e.sag { self.bar_menusu().ac_farede(&p) }
 
-        // ---------- önizleme: açık uygulamada 350 ms durunca
+        // ---------- önizleme: açık uygulamada 350 ms durunca. Tıklanan simgede imleç ayrılıp dönene kadar çıkmaz: az önce öne gelen pencereyi örterdi
         if self.surukle.is_none() {
-            match uzerinde.filter(|(i, _)| self.ogeler.get(*i).is_some_and(|o| !o.pencereler.is_empty())) {
+            if uzerinde.map(|x| x.0) != self.tiklanan { self.tiklanan = None }
+            let menu = bul_tur::<menu::MenuGorunum>().is_some(); // açık menünün önüne geçmesin; kapanınca yeniden sayılır
+            match uzerinde.filter(|(i, _)| !menu && self.tiklanan.is_none() && self.ogeler.get(*i).is_some_and(|o| !o.pencereler.is_empty())) {
                 Some((i, u)) => if self.onizlenen != Some(i) { match self.bekleyen { Some((j, t0)) if j == i => if z - t0 >= 0.35 { self.bekleyen = None; self.onizlenen = Some(i); self.yap(Eylem::Onizle(i, u), &p) } else { c.sonra(((0.36 - (z - t0)) * 1000.0) as u32) }, _ => { self.bekleyen = Some((i, z)); c.sonra(360) } } },
                 None => { self.bekleyen = None; if self.onizlenen.take().is_some() { self.yap(Eylem::OnizleBirak, &p) } }
             }
@@ -709,15 +711,16 @@ pub mod sinama {
         }
         gok::ani_sabitle(None);
     }
-    /// Menü açıkken bardan bir program kapanırsa sıra kayar: "Yeni pencere" yine menüsü açılan programı açar.
+    /// Menü açıkken bardan bir program kapanırsa sıra kayar: "Yeni pencere" yine menüsü açılan programı açar, o programın kendisi kapansa da.
     #[test] fn menu_acikken_kayan_sira() {
         sinama_baslat(); saatte(13.0, 0x2C5F7C);
         let l = Rc::new(RefCell::new(Vec::new())); let l2 = l.clone();
         let s = ac(ornek(move |e, _| l2.borrow_mut().push(e)));
-        s.sag_tikla("Edge"); s.p.ile::<BarGorunum, _>(|v, _| { v.ogeler.remove(0); }); s.durul();
-        l.borrow_mut().clear(); sahne_bul::<MenuGorunum>().unwrap().tikla("Yeni pencere"); s.durul();
-        let i = s.p.ile::<BarGorunum, _>(|v, _| v.ogeler.iter().position(|o| o.u.ad == "Edge")).flatten().unwrap();
-        assert!(matches!(l.borrow()[..], [Eylem::YeniPencere(x)] if x == i));
+        for giden in ["Dosyalar", "Edge"] {
+            s.sag_tikla("Edge"); s.p.ile::<BarGorunum, _>(|v, _| { let i = v.ogeler.iter().position(|o| o.u.ad == giden).unwrap(); v.ogeler.remove(i); }); s.durul();
+            l.borrow_mut().clear(); sahne_bul::<MenuGorunum>().unwrap().tikla("Yeni pencere"); s.durul();
+            assert!(matches!(&l.borrow()[..], [Eylem::YeniPencere(u)] if u.ad == "Edge"));
+        }
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
     #[test] fn az_kare() {
@@ -869,6 +872,9 @@ pub mod sinama {
         let k = s.bul("Edge").unwrap();
         s.fare(k.mx(), k.my()); s.zaman_ileri(400.0);
         assert!(matches!(al()[..], [Eylem::Onizle(_, _)]));
+        // tıklanınca kapanır, imleç ayrılıp dönmeden bir daha çıkmaz
+        s.tikla("Edge"); s.zaman_ileri(400.0); s.zaman_ileri(400.0); assert!(matches!(al()[..], [Eylem::Ac(_)]));
+        let u = s.bul("Uygulamalar").unwrap(); s.fare(u.mx(), u.my()); s.fare(k.mx(), k.my()); s.zaman_ileri(400.0); assert!(matches!(al()[..], [Eylem::Onizle(_, _)]));
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
     #[test] fn gunesi_cek() {
