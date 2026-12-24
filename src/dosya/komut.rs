@@ -78,7 +78,7 @@ impl Gezgin {
     pub fn tekrarsiz(&self, t: u16, p: &Pencere) -> bool { !matches!(VIRTUAL_KEY(t), VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_TAB | VK_BACK) && !p.girdi(|g| g.yaziliyor()).unwrap_or(false) }
     pub fn geri_al(&mut self, yinele: bool, p: &Pencere) {
         if if yinele { isler::yinele_adi() } else { isler::geri_adi() }.is_none() { return self.bildir(if yinele { "Yinelenecek işlem yok" } else { "Geri alınacak işlem yok" }.into(), false, p) }
-        self.oniz.birak("");
+        self.oniz.hepsini_birak();
         self.is_yap(p, true, move |b| if yinele { isler::yinele(b) } else { isler::geri_al(b) }, |_, _, _| {})
     }
 
@@ -98,7 +98,7 @@ impl Gezgin {
                 self.odakla(p, move |g| g.metin_araligi(kutu_id(AD), 0, uz));
                 p.yenile();
             }
-            _ => { let yer = self.yer(); let var = if yer.arama.is_some() { vec![] } else { yer.gor.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var }; self.sor(Soru::Toplu(t), p) }
+            _ => { let yer = self.yer(); let var = if yer.arama.is_some() { Default::default() } else { yer.gor.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var, hazir: Default::default() }; self.sor(Soru::Toplu(t), p) }
         }
     }
     /// Satırdaki ad kutusu: kabul et ya da vazgeç. Geçersiz ad kutuda, odak kutuda kalır.
@@ -155,12 +155,16 @@ impl Gezgin {
             let i = super::depo::Iptal::default();
             let i2 = i.clone();
             is_yolda(std::path::Path::new(&ilk), move || {
+                // binlerce klasörde her sonuç ayrı postalanırsa arayüz özeti binlerce kez toplar
+                let (mut hazir, mut son) = (vec![], None::<std::time::Instant>);
                 for (k, (sno, y)) in l.into_iter().enumerate() {
                     let ad = yol::ad(&y).to_string();
-                    let b2 = b.clone(); ui(move || b2(IsDurum::Suruyor(super::depo::Ilerleme { ne: "Boyut hesaplanıyor".into(), oran: if n > 1 { k as f32 / n as f32 } else { -1.0 }, ayrinti: ad })));
+                    let vakti = son.is_none_or(|s| s.elapsed().as_millis() > 100);
+                    if vakti { son = Some(std::time::Instant::now()); let b2 = b.clone(); ui(move || b2(IsDurum::Suruyor(super::depo::Ilerleme { ne: "Boyut hesaplanıyor".into(), oran: if n > 1 { k as f32 / n as f32 } else { -1.0 }, ayrinti: ad }))) }
                     let (t, _, _) = icerik_topla_esz(&y, &i2);
                     if i2.edildi() { break }
-                    posta.gonder(move |g, _| if let Some(y) = g.bul(no) { y.boyutlar.insert(sno, t); y.ozetle() });
+                    hazir.push((sno, t));
+                    if vakti || k + 1 == n { let h = std::mem::take(&mut hazir); posta.gonder(move |g, _| if let Some(y) = g.bul(no) { y.boyutlar.extend(h); y.ozetle() }) }
                 }
                 ui(move || b(IsDurum::Bitti(super::depo::Sonuc { tamam: true, ..Default::default() })));
             });

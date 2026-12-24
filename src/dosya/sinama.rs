@@ -264,6 +264,39 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     // silinecek dosyayı bırakır
     s.g(|g| g.oniz.birak_yollar(&[yazi(&k.join("s.wav"))])); assert!(s.0.bekle(2000, || s.g(|g| g.oniz.serbest()))); std::fs::remove_file(k.join("s.wav")).unwrap();
 }
+/// Süren iş çalan dosyayı bekliyorken önizleme onu yeniden açmaz (açarsa kendi tuttuğumuz dosya taşınamaz); iş bitince geri gelir.
+#[test] fn medya_iste_yeniden_acilmaz() {
+    let (k, y) = uc_satir("medyais");
+    std::fs::write(k.join("s.wav"), oynatici::sinama::wav(2)).unwrap();
+    let s = ac(&[y], 1200.0, 700.0);
+    let medya = || s.g(|g| matches!(&g.oniz.icerik, Icerik::Medya(m) if kilit(&m.durum).hazir || kilit(&m.durum).hata));
+    s.tikla("s.wav"); assert!(s.0.bekle(5000, medya));
+    let b = Arc::new(std::sync::Mutex::new(None::<isler::Bildir>)); let b2 = b.clone(); let d = yazi(&k.join("s.wav"));
+    s.p.ile::<Gezgin, _>(|g, p| { g.oniz.birak_yollar(&[d]); g.is_yap(p, false, move |h| { *kilit(&b2) = Some(h); depo::Iptal::default() }, |_, _, _| {}) });
+    assert!(s.0.bekle(3000, || kilit(&b).is_some())); s.dur(300); assert!(!s.g(|g| matches!(g.oniz.icerik, Icerik::Medya(_))), "iş sürerken yeniden açıldı");
+    let h = kilit(&b).take().unwrap(); h(isler::IsDurum::Bitti(depo::Sonuc { tamam: true, ..Default::default() })); assert!(s.0.bekle(5000, medya), "iş bitince önizleme döner");
+    // önizlenen dosyayı başka program silebilir, adını değiştirebilir
+    std::fs::rename(k.join("s.wav"), k.join("t.wav")).unwrap(); std::fs::remove_file(k.join("t.wav")).unwrap();
+}
+/// Binlerce öğenin toplu adı her karede baştan hesaplanmaz.
+#[test] fn toplu_ad_hizli() {
+    let (_k, y) = uc_satir("topluhiz");
+    let s = ac(&[y], 1200.0, 700.0);
+    let l: Vec<Arc<tara::Satir>> = (0..30_000).map(|i| Arc::new(tara::Satir::yeni(format!("a{i}.txt"), false, 0, 0, 0))).collect();
+    let t = soru::Toplu { metin: "yeni #".into(), yollar: vec![], l, var: (0..30_000).map(|i| format!("b{i}.txt")).collect(), hazir: Default::default() };
+    let b = std::time::Instant::now();
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::Toplu(t), p)); s.durul(); s.durul(); assert!(b.elapsed().as_secs() < 4, "{:?}", b.elapsed());
+    s.yaz("b#"); assert!(s.bul("Yeniden adlandır").is_none(), "b12345.txt var"); s.t(VK_ESCAPE);
+}
+/// Klasör boyutları birikerek gelir, hepsi yerini bulur.
+#[test] fn klasor_boyutlari() {
+    let (k, y) = uc_satir("boyutlar");
+    for i in 0..300 { let d = k.join(format!("k{i}")); std::fs::create_dir(&d).unwrap(); std::fs::write(d.join("x"), "x".repeat(i + 1)).unwrap() }
+    let s = ac(&[y], 1200.0, 700.0);
+    s.ctrl(VK_A); s.p.ile::<Gezgin, _>(|g, p| g.boyut_hesapla(p)); assert!(s.0.bekle(20_000, || s.g(|g| g.isler.is_empty())));
+    assert_eq!(s.y(|y| (y.boyutlar.len(), y.ozet)), (302, (306, 160 + 16 + 300 * 301 / 2)));
+    s.p.ile::<Gezgin, _>(|g, p| g.ozellikler(p)); assert!(s.0.bekle(20_000, || s.g(|g| matches!(g.sorular.front(), Some(Soru::Ozellik(o)) if o.bitti() == Some((160 + 16 + 300 * 301 / 2, 305, 302)))))); s.t(VK_ESCAPE);
+}
 /// Elle (Windows'un kendi videolarından biriyle): `cargo test --profile hizli video_karesi -- --ignored`
 #[test] #[ignore] fn video_karesi() {
     fn ara(k: &Path, d: u8) -> Option<PathBuf> { std::fs::read_dir(k).ok()?.flatten().find_map(|e| { let y = e.path(); if y.is_dir() { (d > 0).then(|| ara(&y, d - 1)).flatten() } else { simgeler::uzantisi(&e.file_name().to_string_lossy(), &[".mp4", ".wmv"]).then_some(y) } }) }

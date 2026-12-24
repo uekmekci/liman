@@ -440,6 +440,7 @@ impl Gezgin {
                     self.islemden_sonra(p);
                 }
                 if let Some(f) = x.sonra.take() { f(self, p, &s) }
+                if self.isler.is_empty() { self.oniz.isler_bitti() }
                 if self.kapaniyor && self.isler.is_empty() { self.kapanis(p) }
             }
         }
