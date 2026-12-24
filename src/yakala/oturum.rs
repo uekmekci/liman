@@ -134,7 +134,7 @@ impl Oturum {
 
     // ---------- yazı
     pub fn yazi_basla(&mut self, eski: Option<usize>) {
-        let i = match eski { Some(k) => (*self.l[k]).clone(), None => { let k = Tip::Yazi.kalinlik(self.tercih.kalin) * self.olcek(); let p = self.nokta(); Isaret::yeni(Tip::Yazi, n(p.x.floor(), (p.y - k * SATIR / 2.0).floor()), Renk::h(RENKLER[self.tercih.renk].0), k) } };
+        let i = match eski { Some(k) => (*self.l[k]).clone(), None => { let k = Tip::Yazi.kalinlik(self.tercih.kalin) * self.olcek(); let (p, e) = (self.nokta(), self.ekranlar[self.ekran_no(self.fare)].yer); /* ekranın kenarında kutu dışarı taşmasın */ Isaret::yeni(Tip::Yazi, n(p.x.floor(), (p.y - k * SATIR / 2.0).min(e.alt() as f32 - k * SATIR).max(e.y as f32).floor()), Renk::h(RENKLER[self.tercih.renk].0), k) } };
         let satirlar: Vec<String> = i.yazi.split('\n').map(str::to_string).collect();
         self.secili = None;
         let mut d = Duzenle { s: 0, i, satirlar, eski, odakla: true, no: 0, imlec: None };

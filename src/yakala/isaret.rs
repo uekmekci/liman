@@ -98,7 +98,7 @@ fn mozaik(e: &[Ekran], r: Px, kare: i32) -> Option<Resim> {
     if r.bos() { return None }
     static TOHUM: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     let tohum = *TOHUM.get_or_init(|| std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0));
-    let (sut, sat, adim) = ((r.w + kare - 1) / kare, (r.h + kare - 1) / kare, (kare / 8).max(1) as usize);
+    let (sut, sat, adim) = ((r.w + kare - 1) / kare, (r.h + kare - 1) / kare, (kare / 4).max(1) as usize);
     let mut v = Vec::with_capacity((sut * sat * 4) as usize);
     for j in 0..sat { for i in 0..sut {
         let (mut t, mut adet) = ([0u32; 3], 0u32);

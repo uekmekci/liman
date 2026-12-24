@@ -247,7 +247,8 @@ impl Gorunum for Yuzey {
         }
 
         // 5. yazı kutusu
-        if let Some(d) = o.yazi.as_mut().filter(|d| yer.icinde(d.i.n[0].x as i32, d.i.n[0].y as i32)) {
+        let burasi = o.yazi.as_ref().is_some_and(|d| o.ekran_no((d.i.n[0].x as i32, d.i.n[0].y as i32)) == i);
+        if let Some(d) = o.yazi.as_mut().filter(|_| burasi) {
             let (b, h) = (d.i.kalin / olcek, d.i.kalin * SATIR / olcek);
             let (x, y) = ((d.i.n[0].x - yer.x as f32) / olcek, (d.i.n[0].y - yer.y as f32) / olcek);
             let st = yz(b).kalin(600).renk(d.i.renk);
@@ -257,6 +258,8 @@ impl Gorunum for Yuzey {
             c.cerceve(tk.ic(0.75), 4.5, Renk::BEYAZ.alfa(0.9), 1.0);
             // satır başında geri silme üst satırla birleştirir (tuş kutunundur, kutu işlemeden önce bakılır)
             if d.s > 0 && c.gi.metin_secimi(d.kutu()) == (0, 0) && c.gi.metin_bekleyen(d.kutu(), VK_BACK, false) { let a = d.satirlar.remove(d.s); let u = d.satirlar[d.s - 1].len(); d.satirlar[d.s - 1] += &a; d.satira(d.s - 1, u) }
+            // Ctrl+C de kutunundur: seçili yazı yoksa görüntüyü kopyalar
+            if c.gi.metin_bekleyen(d.kutu(), VK_C, true) { let (a, b) = c.gi.metin_secimi(d.kutu()); if a == b { eylem = Some(Eylem::Cikis(Cikis::Kopyala)) } }
             let mut git = None;
             for j in 0..d.satirlar.len() {
                 let sk = kutu(x, y + j as f32 * h, tk.w - 6.0, h);
@@ -358,7 +361,7 @@ impl Yuzey {
         // bir hareket sürerken (düğme basılı) tuşlar beklesin
         if alt || !matches!(o.islem, Islem::Yok) { return false }
         if ctrl {
-            let secili = o.secim.is_some();
+            let secili = o.secim.is_some() && (o.yazi.is_none() || matches!(v, VK_C | VK_S)); // yazarken Ctrl+ok seçimi boyutlamasın
             match v {
                 VK_A => { let m = o.masa(); o.yazi_bitir(); o.sec(m) }
                 VK_C if secili && !shift => { o.yazi_bitir(); self.cik(Cikis::Kopyala) }
@@ -740,6 +743,24 @@ pub mod sinama {
         s.tikla("Diğer"); let m = sahne_bul::<MenuGorunum>().unwrap(); m.tikla("Farklı kaydet…"); s.durul(); assert_eq!(d.istek.borrow_mut().pop(), Some(Cikis::Farkli));
         // klavyeyle: Tab ile düğmeye gel, Enter onu çalıştırır
         s.t(VK_TAB); s.t(VK_RETURN); assert_eq!(d.istek.borrow_mut().pop(), Some(Cikis::Kaydet), "odak sıradaki düğmede");
+        gok::ani_sabitle(None);
+    }
+    /// Yazarken Ctrl kısayolları metin kutusunundur; ekranın kenarına tıklanınca da kutu görünür.
+    #[test] fn yazarken_kisayollar() {
+        sinama_baslat();
+        let d = tek(18.3, 0x5B3A6E);
+        let s = &d.s[0];
+        let alan = px(0, 0, 1380, 1080);
+        d.o.borrow_mut().sec(alan); s.durul();
+        s.t(VK_T); s.tikla_yer(320.0, 200.0); s.yaz("bir iki");
+        let l = || d.o.borrow().yazi.as_ref().expect("yazı bitti").satirlar.clone();
+        s.tus(VK_LEFT, true, false, false); assert_eq!(sec(&d), Some(alan), "Ctrl+ok yazarken seçimi boyutladı"); s.yaz("x"); assert_eq!(l(), ["bir xiki"]);
+        for v in [VK_UP, VK_DOWN] { s.tus(v, true, false, false); assert_eq!(sec(&d), Some(alan), "Ctrl+ok yazarken seçimi boyutladı") }
+        s.tus(VK_Z, true, false, false); assert_eq!(l(), ["bir iki"]); s.tus(VK_Y, true, false, false); assert_eq!(l(), ["bir xiki"]);
+        s.tus(VK_A, true, false, false); assert_eq!(sec(&d), Some(alan), "Ctrl+A yazıyı seçer");
+        s.tus(VK_C, true, false, false); assert!(d.istek.borrow().is_empty(), "seçili yazı varken Ctrl+C onu kopyalar"); s.yaz("y"); assert_eq!(l(), ["y"]);
+        s.tus(VK_C, true, false, false); assert_eq!(d.istek.borrow_mut().pop(), Some(Cikis::Kopyala)); assert!(d.o.borrow().yazi.is_none());
+        for (y, m) in [(12.0, "üst"), (708.0, "alt")] { s.tikla_yer(600.0, y); s.yaz(m); { let o = d.o.borrow(); let y = o.yazi.as_ref().unwrap(); assert_eq!(y.satirlar, [m], "{m} kenarda kutu yazıyı almıyor"); let (y, k) = (y.i.n[0].y, y.i.kalin * SATIR); assert!(y >= 0.0 && y + k <= 1080.0, "{m} kenarda taşıyor: {y}"); } s.tus(VK_RETURN, true, false, false); }
         gok::ani_sabitle(None);
     }
     /// Her yazı kendi imleci ve geri almasıyla başlar; satırlar ortadan bölünür, birleşir, tıklanır.
