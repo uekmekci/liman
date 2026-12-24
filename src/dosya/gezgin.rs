@@ -35,6 +35,8 @@ pub struct Gezgin {
     pub soru_no: u64, pub baslik: String,
     /// Silinmekte olan yollar: ikinci Del aynı öğeleri yeniden silmeye kalkmasın.
     pub silinen: std::collections::HashSet<String>,
+    /// "Durdur ve kapat" dendi: işler bitince kapanır.
+    pub kapaniyor: bool,
     pub odak_istek: Vec<OdakIstek>,
     sayac: u64, olcu: (f32, f32), kayit: usize, sakla: Option<Durum>,
 }
@@ -42,7 +44,7 @@ pub struct Gezgin {
 impl Gezgin {
     /// `acilan`: dışarıdan verilen klasör; yoksa son oturum.
     pub fn olustur(d: Durum, sik: Vec<String>, acilan: Option<String>) -> Gezgin {
-        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, baslik: String::new(), silinen: Default::default(), odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
+        let mut g = Gezgin { sekmeler: vec![], aktif: 0, ikinci: None, cift: false, sagda: false, kapananlar: vec![], yerler: Yerler { sik, ..Default::default() }, simgeler: Default::default(), oniz: Default::default(), karo: d.karo, oniz_acik: d.onizleme, yan_acik: d.yan, gizli: false, icerik: false, adres: None, isler: vec![], bildirim: None, sorular: Default::default(), sutunlar: d.sutunlar.clone(), oniz_en: d.oniz_en, yazma: Default::default(), ekler: (false, false), kement: None, sekme_surukle: None, surukleniyor: false, hedefler: vec![], ustunde: None, odak_kutu: Kutu::default(), soru_no: 0, baslik: String::new(), silinen: Default::default(), kapaniyor: false, odak_istek: vec![], sayac: 0, olcu: (d.en, d.boy), kayit: 0, sakla: None };
         match acilan {
             Some(y) => { g.sekme_ekle(y); g.sakla = Some(d) }
             None => {
@@ -303,6 +305,8 @@ impl Gezgin {
     // ---------- izleyiciden gelenler
     fn haber(&mut self, iz: (u64, u64), h: Haber, p: &Pencere) {
         let no = iz.0;
+        // içeriği değişen dosyanın kendi simgesi ve küçük resmi eskidi: yardımcının belleği yola göre tutar
+        if let (Haber::Degisti(d), Some(yer)) = (&h, self.bul(no).map(|y| y.yol.clone())) { for x in d.iter().filter(|x| x.satir.as_ref().is_some_and(|s| !s.klasor)) { let t = yol::birlestir(&yer, &x.ad); crate::sistem::konak::simge_unut(&t); self.simgeler.unut(&t) } }
         let Some(y) = self.bul(no) else { return };
         let yeni = y.yukleme.as_mut().filter(|u| u.izleyici.as_ref().is_some_and(|i| i.0 == iz));
         if yeni.is_none() && y.izleyici.as_ref().is_none_or(|i| i.0 != iz) { return }
@@ -434,6 +438,7 @@ impl Gezgin {
                     self.islemden_sonra(p);
                 }
                 if let Some(f) = x.sonra.take() { f(self, p, &s) }
+                if self.kapaniyor && self.isler.is_empty() { self.kapanis(p) }
             }
         }
     }
@@ -466,8 +471,15 @@ impl Gezgin {
         let suren = self.isler.len();
         if suren > 0 {
             const DUR: &str = "Durdur ve kapat";
-            if self.sorular.iter().any(|s| matches!(s, Soru::Onay { dugme, .. } if dugme == DUR)) { return }
-            return self.sor(Soru::onay("İşlem sürüyor", &format!("{} Pencereyi kapatırsan yarıda kalır.", if suren == 1 { "Bir dosya işlemi henüz bitmedi.".into() } else { format!("{suren} dosya işlemi henüz bitmedi.") }), DUR, true, |g, p| { for i in g.isler.drain(..) { i.iptal.et() } g.kapanis(p) }), p);
+            if self.kapaniyor || self.sorular.iter().any(|s| matches!(s, Soru::Onay { dugme, .. } if dugme == DUR)) { return }
+            // işler durup yarım dosyalarını silene kadar süreç yaşar (en çok 5 sn): pencere hemen gizlenir
+            return self.sor(Soru::onay("İşlem sürüyor", &format!("{} Pencereyi kapatırsan yarıda kalır.", if suren == 1 { "Bir dosya işlemi henüz bitmedi.".into() } else { format!("{suren} dosya işlemi henüz bitmedi.") }), DUR, true, |g, p| {
+                for i in &g.isler { i.iptal.et() }
+                g.kapaniyor = true;
+                if !sinamada() { p.gizle() }
+                let posta = p.posta::<Gezgin>();
+                sonra(5000, move || posta.gonder(|g, p| { g.isler.clear(); g.kapanis(p) }));
+            }), p);
         }
         self.oniz.birak("");
         if sinamada() { return p.kapat() }

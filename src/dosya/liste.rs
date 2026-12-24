@@ -249,7 +249,7 @@ impl Gezgin {
                     let (ad, suz) = (yol::ad(&s.ad).to_string(), if y.arama.as_ref().is_some_and(|a| !a.icerik) { y.arama.as_ref().map(|a| a.metin.clone()).unwrap_or_default() } else { y.suz.clone() });
                     let w = self.ad_yaz(c, b, &ad, &suz, yz(13.0).renk(t.yazi.alfa(opak)));
                     // aramada bulunan öğenin bulunduğu alt klasör
-                    if self.bolme(sag).arama.is_some() { let y = self.bolme(sag); let u = yol::ust(&s.tam(&y.yol)); if u.len() > y.yol.len() { b.sol(w + 12.0); let g = u[y.yol.trim_end_matches('\\').len()..].trim_start_matches('\\').to_string(); c.yazi(b, &g, yz(12.0).renk(t.soluk.alfa(0.8))); } }
+                    if self.bolme(sag).arama.is_some() { let y = self.bolme(sag); let u = yol::ust(&s.tam(&y.yol)); if u.len() > y.yol.len() { b.sol(w + 12.0); let g = u.get(y.yol.trim_end_matches('\\').len()..).unwrap_or("").trim_start_matches('\\').to_string(); c.yazi(b, &g, yz(12.0).renk(t.soluk.alfa(0.8))); } }
                 }
                 Sutun::Tarih => { c.yazi(b, &bicim::tarih(s.tarih), soluk); }
                 Sutun::Tur => { let m = self.tur_metni(c, sag, s); c.yazi(b, &m, soluk); }

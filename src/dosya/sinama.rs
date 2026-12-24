@@ -380,3 +380,18 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     assert_eq!(tara::tara_esz(&format!("{y}\\a klasör"), false, &i, |_| {}), Err(1223), "vazgeçilen tarama diske gitmez");
     s.dur(100); assert_eq!(s.g(|g| g.adres.as_ref().unwrap().oneriler.len()), 1); s.t(VK_ESCAPE);
 }
+/// "Durdur ve kapat": iş durup yarım dosyasını silene kadar süreç yaşar; hiç durmazsa 5 saniyede kapanır.
+#[test] fn kapanirken_is_beklenir() {
+    for bitecek in [true, false] {
+        let (_k, y) = uc_satir(if bitecek { "kapanis" } else { "kapanis2" });
+        let s = ac(&[y], 1200.0, 700.0);
+        let (i, b) = (depo::Iptal::default(), Arc::new(std::sync::Mutex::new(None::<isler::Bildir>)));
+        let (i2, b2) = (i.clone(), b.clone());
+        s.p.ile::<Gezgin, _>(|g, p| g.is_yap(p, true, move |h| { *kilit(&b2) = Some(h); i2 }, |_, _, _| {})); s.durul();
+        s.p.ile::<Gezgin, _>(|g, p| g.kapanis(p)); s.durul(); s.tikla("Durdur ve kapat"); s.dur(20);
+        assert!(i.edildi() && s.p.acik(), "iş durmadan kapanmaz");
+        s.p.ile::<Gezgin, _>(|g, p| g.kapanis(p)); s.durul(); assert!(s.g(|g| g.sorular.is_empty()), "ikinci kapatma yeniden sormaz");
+        if bitecek { let h = kilit(&b).take().unwrap(); h(isler::IsDurum::Bitti(depo::Sonuc { tamam: false, ileti: String::new(), yeni: vec![] })); s.dur(20) } else { s.0.zaman_ileri(5100.0); s.dur(20) }
+        assert!(!s.p.acik());
+    }
+}
