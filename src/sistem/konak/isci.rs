@@ -115,7 +115,7 @@ pub fn calistir() -> ! {
                     }
                 });
             },
-            Istek::Dinlen() => unsafe { K32EmptyWorkingSet(GetCurrentProcess()); },
+            Istek::Dinlen() => unsafe { let _ = K32EmptyWorkingSet(GetCurrentProcess()); },
         }
     }
     // kabuk gitti ya da artık gerekmiyoruz: süren komut (sıkıştırma, açık pencere) yarım kalmasın
@@ -224,7 +224,7 @@ fn sinama_tuzagi(yol: &str) {
 mod sinama {
     use super::*;
     #[test] fn klasor_izleme() {
-        let k = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/sinama/izle");
+        let k = std::path::Path::new(&env!("CARGO_MANIFEST_DIR").replace('/', "\\")).join(r"target\sinama\izle");
         let _ = std::fs::remove_dir_all(&k); std::fs::create_dir_all(&k).unwrap();
         let (g, a) = std::sync::mpsc::channel();
         let k2 = k.clone();

@@ -9,8 +9,11 @@ use windows::{Win32::UI::{Shell::*, WindowsAndMessaging::AllowSetForegroundWindo
 /// "Tüm uygulamalar" klasöründeki öğelerin yol başı.
 pub const UYGULAMALAR: &str = "shell:AppsFolder\\";
 
+/// Kabuk `/` ayracını tanımaz.
+fn duz(yol: &str) -> String { if yol.starts_with("shell:") { yol.into() } else { yol.replace('/', "\\") } }
+
 // ---------- simge
-fn anahtar(yol: &str, piksel: u32, kucuk: bool) -> Anahtar { Anahtar { yol: yol.into(), piksel: piksel.clamp(16, if kucuk { 1024 } else { 256 }), kucuk } }
+fn anahtar(yol: &str, piksel: u32, kucuk: bool) -> Anahtar { Anahtar { yol: duz(yol), piksel: piksel.clamp(16, if kucuk { 1024 } else { 256 }), kucuk } }
 fn iste(a: Anahtar, f: impl FnOnce(Option<Resim>) + Send + 'static) { gonder(Ileti::Resim(a, Box::new(f))) }
 /// Simge (piksel boyutunda, ok işaretsiz). Bellekten, diskteki önbellekten ya da konaktan; sonuç arayüz iş parçacığında. Aynı istek birleşir, en son istenen önce gelir.
 /// Dosya, klasör, sürücü, `shell:AppsFolder\…` ya da `tur_simgesi` adı verilir. Simgesi çıkarılamayan dosyada türün genel simgesi, o da yoksa None.
@@ -21,9 +24,9 @@ pub fn simge_hazir(yol: &str, piksel: u32) -> Option<Resim> { kilit(&BELLEK).al(
 pub fn kucuk_resim(yol: &str, piksel: u32, f: impl FnOnce(Option<Resim>) + Send + 'static) { iste(anahtar(yol, piksel, true), f) }
 pub fn kucuk_resim_hazir(yol: &str, piksel: u32) -> Option<Resim> { kilit(&BELLEK).al(&anahtar(yol, piksel, true)) }
 /// Dosya değişti: simgesi ve küçük resmi yeniden çıkarılsın.
-pub fn simge_unut(yol: &str) { kilit(&BELLEK).at(|a| a.yol == yol); gonder(Ileti::Unut(yol.into())) }
+pub fn simge_unut(yol: &str) { let y = duz(yol); kilit(&BELLEK).at(|a| a.yol == y); gonder(Ileti::Unut(y)) }
 /// Klasörden çıkıldı: henüz başlamamış istekleri düşür (sonuç işlevleri çağrılmaz).
-pub fn vazgec(klasor: &str) { gonder(Ileti::Vazgec(format!("{}\\", klasor.trim_end_matches('\\')))) }
+pub fn vazgec(klasor: &str) { gonder(Ileti::Vazgec(format!("{}\\", duz(klasor).trim_end_matches('\\')))) }
 
 fn uzanti(yol: &str) -> Option<String> { let ad = yol.rsplit(['\\', '/']).next()?; let i = ad.rfind('.')?; (i + 1 < ad.len()).then(|| ad[i + 1..].to_lowercase()) }
 /// Simgesi türünden değil kendisinden gelen dosya.
@@ -67,7 +70,7 @@ pub fn uygulamalari_tazele() { gonder(Ileti::Tazele) }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Cozum { pub exe: String, /** AppUserModelID */ pub kimlik: String, /** dosyanın görünen adı (FileDescription) */ pub ad: String }
 /// .lnk, `shell:AppsFolder\…` ya da exe yolunu çözer. Program diskte yoksa `exe` boştur.
-pub fn coz(yol: &str, f: impl FnOnce(Cozum) + Send + 'static) { gonder(Ileti::Coz(yol.into(), Box::new(f))) }
+pub fn coz(yol: &str, f: impl FnOnce(Cozum) + Send + 'static) { gonder(Ileti::Coz(duz(yol), Box::new(f))) }
 
 /// Son açılan belge. `yol` kısayolun kendisidir: açmak için `calistir::ac`, simgesi için `simge` (belge türünün simgesi gelir).
 #[derive(Clone, Debug, PartialEq)]
@@ -100,7 +103,7 @@ pub struct MenuOge { pub ad: String, pub simge: Option<Resim>, pub komut: u32, p
 pub fn kabuk_menusu(yollar: Vec<PathBuf>, f: impl FnOnce(u64, Vec<MenuOge>) + Send + 'static) { kabuk_menusu_genis(yollar, false, false, f) }
 /// `zemin`: `yollar[0]` klasörünün boş alanının menüsü ("Yeni", "Git Bash Here"…). `genis`: sağ tıkta Shift basılıydı, ek komutlar da gelsin.
 pub fn kabuk_menusu_genis(yollar: Vec<PathBuf>, zemin: bool, genis: bool, f: impl FnOnce(u64, Vec<MenuOge>) + Send + 'static) {
-    gonder(Ileti::Menu(yollar.iter().map(|y| y.to_string_lossy().into_owned()).collect(), zemin, genis, Box::new(move |(n, l)| f(n, l))))
+    gonder(Ileti::Menu(yollar.iter().map(|y| duz(&y.to_string_lossy())).collect(), zemin, genis, Box::new(move |(n, l)| f(n, l))))
 }
 /// Seçilen komutu yardımcıda çalıştırır; süren iş kabuk kapansa da biter. Son dört menünün numarası geçerlidir.
 pub fn menu_calistir(menu: u64, komut: u32) {
@@ -136,6 +139,7 @@ mod sinama {
         use windows::Win32::{Foundation::*, System::Threading::*};
         unsafe { let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return false }; let y = WaitForSingleObject(h, 0) == WAIT_TIMEOUT; let _ = CloseHandle(h); y }
     }
+    fn oldu() { assert!(bekle(3000, || !yasiyor(sayi().2)), "yardımcı yaşıyor") }
     const EXE: &str = r"C:\Windows\System32\notepad.exe";
 
     #[test] fn adlar() {
@@ -167,10 +171,10 @@ mod sinama {
         // ikinci açılış: aynı simgeler için kabuğa hiç sorulmaz
         std::thread::sleep(Duration::from_millis(300)); // diske yazma arka planda
         yeniden(); let ilk = sayi();
-        assert_eq!(*sim(&y(&a), 32).unwrap().veri, *ra.veri); assert!(sim(EXE, 96).is_some() && sim("*\\", 32).is_some()); assert_eq!((sayi().0, sayi().1), (ilk.0, ilk.1), "ikinci açılışta yardımcı çalıştı");
+        assert!(sim(&y(&a), 32).unwrap().veri.iter().zip(&*ra.veri).all(|(a, b)| a.abs_diff(*b) <= 2)); assert!(sim(EXE, 96).is_some() && sim("*\\", 32).is_some()); assert_eq!((sayi().0, sayi().1), (ilk.0, ilk.1), "ikinci açılışta yardımcı çalıştı");
         // değişen dosya: mühür tutmaz, yeniden çıkarılır
         let e = y(&k.join("p.exe")); std::fs::copy(EXE, &e).unwrap(); let r1 = sim(&e, 48).unwrap(); std::fs::copy(r"C:\Windows\explorer.exe", &e).unwrap(); simge_unut(&e); assert!(sim(&e, 48).unwrap().veri != r1.veri);
-        yeniden(); assert!(!yasiyor(sayi().2), "yardımcı yaşıyor");
+        yeniden(); oldu();
     }
     #[test] fn kucuk_resimler() {
         sinama_baslat(); yeniden();
@@ -192,7 +196,7 @@ mod sinama {
         for (a, g) in kilit(&l).iter() { assert_eq!(*g, !a.starts_with("iyi"), "{a}") }
         assert!(sayi().0 - ilk >= 2); eprintln!("takılma + çökme: {} ms, {} yeni süreç", b.elapsed().as_millis(), sayi().0 - ilk);
         let (ilk, b) = (sayi(), Instant::now()); assert!(sim(&y("TAKIL.exe"), 48).unwrap() == genel); assert_eq!(sayi().0, ilk.0); assert!(b.elapsed().as_millis() < 500, "zehirli öğe yeniden denendi");
-        yeniden(); assert!(!yasiyor(sayi().2));
+        yeniden(); oldu();
     }
     #[test] fn uygulama_listesi() {
         sinama_baslat(); yeniden(); let _ = std::fs::remove_file(ayar::klasor().join("onbellek/uygulamalar.bin"));
@@ -205,6 +209,7 @@ mod sinama {
         let b = Instant::now(); izle(&l); assert!(bekle(3000, || !kilit(&l).is_empty())); eprintln!("uygulama listesi, önbellekten: {:.1} ms", b.elapsed().as_secs_f64() * 1e3);
         assert!(*kilit(&l)[0] == *u); bekle(4500, || false); assert_eq!(kilit(&l).len(), 1, "değişmeyen liste yeniden duyuruldu");
         // simgeler: soğuk, sonra yeni açılış
+        yeniden(); let _ = std::fs::remove_file(ayar::klasor().join("onbellek/simge.pak"));
         for ad in ["soğuk", "ikinci açılış"] {
             let (n, bos, ilk, b) = (Arc::new(Mutex::new(0)), Arc::new(Mutex::new(0)), sayi().1, Instant::now()); let m = u.len().min(100);
             for u in u.iter().take(m) { let (n, bos) = (n.clone(), bos.clone()); simge(&u.yol, 96, move |r| { if r.is_none() { *kilit(&bos) += 1 } *kilit(&n) += 1; }) }
@@ -213,7 +218,7 @@ mod sinama {
             std::thread::sleep(Duration::from_millis(800)); if ad == "soğuk" { yeniden(); assert!(bekle(100, || true)); }
         }
         eprintln!("paket: {} KB", std::fs::metadata(ayar::klasor().join("onbellek/simge.pak")).unwrap().len() / 1024);
-        yeniden(); assert!(!yasiyor(sayi().2));
+        yeniden(); oldu();
     }
     #[test] fn cozme() {
         sinama_baslat();

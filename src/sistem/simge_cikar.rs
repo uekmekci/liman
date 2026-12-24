@@ -1,9 +1,10 @@
 //! Kabuktan simge ve küçük resim çıkarma. Üçüncü taraf kabuk eklentisi yükleyebilir: yalnız yardımcı süreçte (konak) ya da sınamada çağrılır.
-use crate::cekirdek::Resim;
+use crate::cekirdek::{Resim, resim};
+use std::io::Read;
 use windows::{
     Win32::{
-        Foundation::{S_OK, SIZE}, Graphics::Gdi::*, Storage::FileSystem::*,
-        System::{Com::*, Environment::ExpandEnvironmentStringsW},
+        Foundation::*, Graphics::Gdi::*, Storage::FileSystem::*,
+        System::{Com::*, Environment::ExpandEnvironmentStringsW, LibraryLoader::*},
         UI::{Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*},
     },
     core::*,
@@ -12,17 +13,20 @@ use windows::{
 /// `boyut` piksellik simge ya da (`kucuk_resim`) dosyanın içeriğinden küçük resim; o dosya için yoksa None.
 /// `*.pdf` dosya türünün, `*` uzantısız dosyanın, `*\` klasörün genel simgesidir (diske bakılmaz). Kısayollarda ok işareti yoktur.
 pub fn cikar(yol: &str, boyut: i32, kucuk_resim: bool) -> Option<Resim> {
-    if kucuk_resim { return unsafe { resim(&oge(yol)?, boyut, SIIGBF_THUMBNAILONLY) } }
-    if yol.to_ascii_lowercase().ends_with(".lnk") && let Some(r) = kisayoldan(yol, boyut) { return Some(r) }
+    if kucuk_resim { return unsafe { kabuktan(&oge(yol)?, boyut, SIIGBF_THUMBNAILONLY) } }
+    let uzanti = yol.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if uzanti == "lnk" && let Some(r) = kisayoldan(yol, boyut) { return Some(r) }
+    // doğrudan dosyadan: kabuk değişen programın eski simgesini önbelleğinden verir
+    if matches!(uzanti.as_str(), "exe" | "scr" | "ico") && !yol.starts_with('*') && let Some(r) = dosyadan(yol, 0, boyut) { return Some(r) }
     simge(&oge(yol)?, boyut)
 }
-unsafe fn resim(f: &IShellItemImageFactory, b: i32, bayrak: SIIGBF) -> Option<Resim> {
+unsafe fn kabuktan(f: &IShellItemImageFactory, b: i32, bayrak: SIIGBF) -> Option<Resim> {
     unsafe { let h = f.GetImage(SIZE { cx: b, cy: b }, bayrak).ok()?; let r = bitmap(h); let _ = DeleteObject(h.into()); r }
 }
 fn simge(f: &IShellItemImageFactory, boyut: i32) -> Option<Resim> {
-    let r = unsafe { resim(f, boyut, SIIGBF_ICONONLY)? };
+    let r = unsafe { kabuktan(f, boyut, SIIGBF_ICONONLY)? };
     // büyük simgesi olmayan programda kabuk, küçük simgeyi büyük boş (ya da çerçeveli) kutuya koyar: küçüğünü iste
-    if boyut > 48 && kucuk_kalmis(&r) { return unsafe { resim(f, 48, SIIGBF_ICONONLY) }.or(Some(r)) }
+    if boyut > 48 && kucuk_kalmis(&r) { return unsafe { kabuktan(f, 48, SIIGBF_ICONONLY) }.or(Some(r)) }
     Some(r)
 }
 fn kucuk_kalmis(r: &Resim) -> bool {
@@ -67,7 +71,7 @@ fn kisayoldan(yol: &str, boyut: i32) -> Option<Resim> {
         let hedef = metin(&b);
         // sıradan belgede türün simgesi yeter: kopmuş ağ sürücüsündeki hedefe dokunulmaz
         if bilgi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0 && let Some(t) = super::konak::tur_yolu(&hedef) { return cikar(&t, boyut, false) }
-        if !hedef.is_empty() && !hedef.to_ascii_lowercase().ends_with(".lnk") && let Some(r) = oge(&hedef).and_then(|o| simge(&o, boyut)) { return Some(r) }
+        if !hedef.is_empty() && !hedef.to_ascii_lowercase().ends_with(".lnk") && let Some(r) = cikar(&hedef, boyut, false) { return Some(r) }
         let p = Pidl(k.GetIDList().ok()?);
         simge(&SHCreateItemFromIDList::<IShellItemImageFactory>(p.0).ok()?, boyut)
     }
@@ -78,15 +82,39 @@ impl Drop for Pidl { fn drop(&mut self) { unsafe { ILFree(Some(self.0)) } } }
 pub(super) fn metin(b: &[u16]) -> String { String::from_utf16_lossy(&b[..b.iter().position(|k| *k == 0).unwrap_or(b.len())]) }
 fn genislet(b: &[u16]) -> String { let mut c = [0u16; 1024]; unsafe { ExpandEnvironmentStringsW(PCWSTR(b.as_ptr()), Some(&mut c)); } metin(&c) }
 
-/// exe / dll / ico içindeki simge.
-fn dosyadan(yol: &str, no: i32, boyut: i32) -> Option<Resim> {
+/// exe / dll / ico içindeki `no` sıralı (eksi ise kaynak numaralı) simgenin boyları.
+fn boylar(yol: &str, no: i32) -> Option<Vec<u32>> {
+    // simge dizini: 6 bayt baş (sonu adet), sonra dosyada 16, kaynakta 14 baytlık girdiler; ilk bayt en (0: 256)
+    let oku = |v: &[u8], adim: usize| { let n = u16::from_le_bytes([*v.get(4)?, *v.get(5)?]) as usize; let l: Vec<u32> = v[6..].chunks_exact(adim).take(n).map(|g| if g[0] == 0 { 256 } else { g[0] as u32 }).collect(); (!l.is_empty()).then_some(l) };
+    if yol.to_ascii_lowercase().ends_with(".ico") { let mut v = Vec::new(); std::fs::File::open(yol).ok()?.take(4096).read_to_end(&mut v).ok()?; return oku(v.strip_prefix(&[0, 0, 1, 0]).map(|_| &v[..])?, 16) }
+    unsafe extern "system" fn sirada(m: HMODULE, _: PCWSTR, ad: PCWSTR, l: isize) -> BOOL {
+        let (kalan, k) = unsafe { &mut *(l as *mut (i32, Option<HRSRC>)) };
+        if *kalan > 0 { *kalan -= 1; return true.into() }
+        *k = Some(unsafe { FindResourceW(Some(m), ad, RT_GROUP_ICON) });
+        false.into()
+    }
     unsafe {
-        let mut h = HICON::default();
-        if SHDefExtractIconW(&HSTRING::from(yol), no, 0, Some(&mut h), None, boyut as u32) != S_OK || h.is_invalid() { return None }
+        let m = LoadLibraryExW(&HSTRING::from(yol), None, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE).ok()?;
+        let mut d = (no.max(0), None);
+        if no < 0 { d.1 = Some(FindResourceW(Some(m), PCWSTR(-no as usize as _), RT_GROUP_ICON)) } else { let _ = EnumResourceNamesW(Some(m), RT_GROUP_ICON, Some(sirada), &mut d as *mut _ as isize); }
+        let l = d.1.filter(|k| !k.is_invalid()).and_then(|k| { let p = LockResource(LoadResource(Some(m), k).ok()?); (!p.is_null()).then(|| oku(std::slice::from_raw_parts(p as *const u8, SizeofResource(Some(m), k) as usize), 14))? });
+        let _ = FreeLibrary(m);
+        l
+    }
+}
+/// Dosyadaki simge: tam boyu, yoksa bir büyüğünden küçültülmüşü; hepsi küçükse en büyüğü (bulanık büyütme yok).
+fn dosyadan(yol: &str, no: i32, boyut: i32) -> Option<Resim> {
+    let l = boylar(yol, no)?;
+    let b = boyut as u32;
+    let en_yakin = l.iter().copied().filter(|x| *x >= b).min().or(l.iter().copied().max())?;
+    let mut h = HICON::default();
+    let r = unsafe {
+        if SHDefExtractIconW(&HSTRING::from(yol), no, 0, Some(&mut h), None, en_yakin) != S_OK || h.is_invalid() { return None }
         let r = hicon(h);
         let _ = DestroyIcon(h);
-        r
-    }
+        r?
+    };
+    if r.en > b { resim::kucult(&r, b, b).ok() } else { Some(r) }
 }
 fn hicon(h: HICON) -> Option<Resim> {
     unsafe {
@@ -129,7 +157,7 @@ pub fn bitmap(h: HBITMAP) -> Option<Resim> { let (w, hh, mut v) = pikseller(h)?;
 pub(super) mod sinama {
     use super::*;
     use crate::cekirdek::{resim::png_yaz, sinama_baslat};
-    fn klasor() -> std::path::PathBuf { let k = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/sinama/simge"); std::fs::create_dir_all(&k).unwrap(); k }
+    fn klasor() -> std::path::PathBuf { let k = std::path::Path::new(&env!("CARGO_MANIFEST_DIR").replace('/', "\\")).join(r"target\sinama\simge"); std::fs::create_dir_all(&k).unwrap(); k }
     /// Sınama için gerçek bir .lnk yazar.
     pub fn kisayol(yol: &std::path::Path, hedef: &str, simge: Option<&str>) {
         unsafe {
@@ -161,6 +189,10 @@ pub(super) mod sinama {
         assert!(l[0].veri == l[1].veri, "kısayolda ok işareti kalmış"); assert!(l[2].veri != l[1].veri);
         assert!(l[4].veri != l[5].veri && l[5].veri != l[6].veri && l[6].veri != l[7].veri);
         let b = std::time::Instant::now(); assert!(al(c.to_str().unwrap()).veri == l[4].veri); assert!(b.elapsed().as_millis() < 500, "ağ hedefine dokunuldu");
+        // doğrudan okuma kabuğunkiyle aynı simgeyi verir; dosya değişince yenisini
+        let fark = |a: &Resim, b: &Resim| a.veri.iter().zip(&*b.veri).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>() / a.veri.len() as u64;
+        for y in [exe, r"C:\Windows\regedit.exe", r"C:\Windows\explorer.exe"] { for b in [16, 32, 48, 72, 96, 256] { let (d, s) = (cikar(y, b, false).unwrap(), simge(&oge(y).unwrap(), b).unwrap()); assert!(d.en != s.en || fark(&d, &s) < 8, "{y} {b}: {} {} {}", d.en, s.en, fark(&d, &s)); } }
+        assert_eq!(boylar(r"C:\Windows\System32\imageres.dll", -3).map(|l| l.is_empty()), Some(false)); assert!(boylar(k.join("a.lnk").to_str().unwrap(), 0).is_none());
         // görüntü: yan yana
         let mut v = vec![40u8; 96 * 96 * 4 * l.len()];
         for (i, r) in l.iter().enumerate() { for y in 0..96 { for x in 0..96 { let (s, h) = ((y * 96 + x) * 4, (y * 96 * l.len() + i * 96 + x) * 4); let a = r.veri[s + 3] as u32; for c in 0..3 { v[h + c] = (r.veri[s + c] as u32 + 60 * (255 - a) / 255).min(255) as u8 } v[h + 3] = 255; } } }

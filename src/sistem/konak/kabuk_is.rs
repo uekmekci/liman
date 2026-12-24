@@ -21,6 +21,7 @@ fn diskte(yol: &str) -> bool { matches!(yol.as_bytes(), [h, b':', b'\\', ..] if 
 /// Uygulama öğesinin programı; başka programı aracı kullananlarda (cmd /k …) boş: yoksa her komut penceresi o uygulama sanılır.
 fn programi(o: &IShellItem2) -> String {
     let h = ozellik(o, &PKEY_Link_TargetParsingPath);
+    if h.eq_ignore_ascii_case("::{52205FD8-5DFB-447D-801A-D0B52F2E83E1}") { return std::env::var("SystemRoot").map(|w| format!(r"{w}\explorer.exe")).unwrap_or_default() } // Dosya Gezgini
     const ARACI: [&str; 13] = ["cmd", "powershell", "pwsh", "control", "mmc", "rundll32", "explorer", "msiexec", "wscript", "cscript", "java", "javaw", "pythonw"];
     if !diskte(&h) || !h.to_ascii_lowercase().ends_with(".exe") || ARACI.contains(&govde(&h).to_ascii_lowercase().as_str()) && !ozellik(o, &PKEY_Link_Arguments).is_empty() { String::new() } else { h }
 }
