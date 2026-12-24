@@ -22,13 +22,15 @@ pub fn indirilenler_esz() -> String { bilinen(&FOLDERID_Downloads).unwrap_or_els
 fn var_esz(y: &str) -> bool { unsafe { GetFileAttributesW(&yol::genis(y)) != INVALID_FILE_ATTRIBUTES } }
 /// Sürücüye sorar: yalnız arka planda. Arayüz `Gezgin::ag_mi` kullanır.
 pub fn ag_surucusu(y: &str) -> bool { y.starts_with(r"\\") || yol::surucu(y).is_some_and(|k| unsafe { GetDriveTypeW(&HSTRING::from(k)) } == DRIVE_REMOTE) }
+/// BitLocker ile kilitli sürücü (FVE_E_LOCKED_VOLUME): listede kalır, kilidi sağ tıktaki Windows komutuyla açılır.
+pub const KILITLI: u32 = 0x8031_0000;
 fn surucu_esz(y: &str) -> Option<Surucu> {
     isci_hazirla();
     unsafe {
         let (k, mut ad, mut bos, mut top) = (HSTRING::from(y), [0u16; 261], 0u64, 0u64);
         let ag = GetDriveTypeW(&k) == DRIVE_REMOTE;
         let _ = GetVolumeInformationW(&k, Some(&mut ad), None, None, None, None);
-        GetDiskFreeSpaceExW(&k, Some(&mut bos), Some(&mut top), None).ok()?;
+        if let Err(e) = GetDiskFreeSpaceExW(&k, Some(&mut bos), Some(&mut top), None) { return (e.code().0 as u32 == KILITLI).then(|| Surucu { yol: y.into(), etiket: "Kilitli sürücü".into(), ..Default::default() }) }
         Some(Surucu { yol: y.into(), etiket: String::from_utf16_lossy(&ad[..ad.iter().position(|x| *x == 0).unwrap_or(0)]), bos, toplam: top, ag, hazir: true })
     }
 }

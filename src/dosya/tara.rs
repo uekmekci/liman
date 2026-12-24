@@ -156,6 +156,7 @@ pub fn hata_yazi(k: u32, y: &str) -> String {
         2 | 3 | 15 | 123 | 161 => format!("Klasör bulunamadı: {y}"),
         5 => format!("“{ad}” klasörünü görme iznin yok"),
         21 | 1112 | 1005 | 1167 => format!("{ad} sürücüsü hazır değil: disk takılı mı?"),
+        super::yerler::KILITLI => format!("{ad} BitLocker ile kilitli: sağ tık › Diğer seçenekler'den kilidini aç"),
         53 | 59 | 64 | 67 | 121 | 1203 | 1222 | 1231 | 1232 | 1460 => format!("{ad} yanıt vermiyor: ağ bağlantısını ve bilgisayarın açık olduğunu denetle"),
         k if giris_ister(k) => format!("{ad} için oturum açılamadı"),
         k => { let m = Error::from(WIN32_ERROR(k)).message(); let m = m.trim().trim_end_matches('.'); if m.is_empty() { format!("“{ad}” açılamadı (hata {k})") } else { m.into() } }
@@ -197,6 +198,7 @@ pub mod sinama {
         let y = isle(&e, vec![Degisim { ad: "a.yedek".into(), eski: Some("a".into()), satir: s("a.yedek", 1) }, Degisim { ad: "a".into(), eski: Some("tmp".into()), satir: s("a", 7) }], &n).unwrap();
         assert_eq!(ad(&y), ["a", "a.yedek", "b", "c"]);
     }
+    #[test] fn kilitli_surucu() { assert!(hata_yazi(0x8031_0000, r"E:\").starts_with("E: BitLocker")); }
     #[test] fn klasor_okuma() {
         let k = klasor("tara");
         for i in 0..300 { std::fs::write(k.join(format!("d{i}.txt")), vec![0; i]).unwrap() }

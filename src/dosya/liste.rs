@@ -319,7 +319,7 @@ impl Gezgin {
         b.sol(16.0);
         let d = self.yerler.suruculer.iter().find(|x| Some(&x.yol) == s.yol.as_ref()).cloned().unwrap_or_default();
         c.yazi(kutu(b.x, h.y + 15.0, b.w, 20.0), &s.ad, yz(15.0).kalin(500).renk(t.yazi));
-        c.yazi(kutu(b.x, h.y + 36.0, b.w, 18.0), &if d.hazir { format!("{} boş, toplam {}", bicim::boyut(d.bos), bicim::boyut(d.toplam)) } else if d.ag { "Bağlı değil".into() } else { "Bakılıyor…".into() }, yz(12.0).esit().renk(t.soluk));
+        c.yazi(kutu(b.x, h.y + 36.0, b.w, 18.0), &if d.hazir { format!("{} boş, toplam {}", bicim::boyut(d.bos), bicim::boyut(d.toplam)) } else if !d.etiket.is_empty() { "BitLocker ile kilitli".into() } else if d.ag { "Bağlı değil".into() } else { "Bakılıyor…".into() }, yz(12.0).esit().renk(t.soluk));
         if let Some(o) = d.dolu() { let l = kutu(b.x, h.y + 61.0, b.w, 3.0); c.dolgu(l, 1.5, t.secili); c.dolgu(Kutu { w: (l.w * o).max(3.0), ..l }, 1.5, if o > 0.9 { t.uyari } else { t.yazi.alfa(0.6) }) }
     }
 }
