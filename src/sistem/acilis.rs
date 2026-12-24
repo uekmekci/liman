@@ -42,8 +42,9 @@ fn ayarla(s: &mut impl Sistem, ac: bool, exe: &str, kim: &str) -> bool {
     else { s.gorev_sil(AD); s.sil(ONAY, AD); s.yaz(RUN, AD, &format!("\"{exe}\"")); }
     acik(s)
 }
-/// Exe taşındıysa ya da eski adla kayıtlıysa düzeltir; kapalıysa (Görev Yöneticisi'nden kapatıldıysa da) dokunmaz. Dönen: "kapalı", "yerinde", "görev", "kayıt".
+/// Exe taşındıysa ya da eski adla kayıtlıysa düzeltir; kapalıysa (Görev Yöneticisi'nden kapatıldıysa da) dokunmaz. Dönen: "kapalı", "yerinde", "görev", "kayıt", "geçici".
 fn onar_ic(s: &mut impl Sistem, exe: &str, kim: &str) -> &'static str {
+    if gecici(exe) { return "geçici" } // zip'in içinden çalışan kopya kaydı üstüne almaz: o klasör silinir
     if gezgin_acik(s) && s.oku(&format!(r"{SINIF}\Directory\shell\wbd\command"), "").as_deref() != Some(&gezgin_komutu(exe)) { gezgin_ayarla(s, true, exe); }
     let eski = !eski_giris(s).is_empty();
     if !eski && !acik(s) { return "kapalı" }
@@ -131,7 +132,7 @@ pub fn kayitli_exe_esz() -> Option<String> {
 fn gecici(exe: &str) -> bool { let k = |y: &std::path::Path| std::fs::canonicalize(y).unwrap_or_else(|_| y.into()); k(exe.as_ref()).starts_with(k(&std::env::temp_dir())) }
 /// Exe taşındıysa kaydı düzeltir (açılışta, düşük öncelikte). Zorla kapatılmış önceki kopyadan gizli kalan görev çubuğunu da geri getirir.
 pub fn onar() { if !sinamada() && ayar::deneme().is_empty() { is(|| { super::cubuk::artigi_temizle_esz(); super::prtsc::tazele_esz(); onar_esz(); }) } }
-/// `--acilis`: onarır ve sonucu söyler ("kapalı", "yerinde", "görev", "kayıt").
+/// `--acilis`: onarır ve sonucu söyler ("kapalı", "yerinde", "görev", "kayıt", "geçici").
 pub fn onar_esz() -> &'static str { onar_ic(&mut Win::yeni(), &exe(), &sid()) }
 /// Klasörler Windows Gezgini yerine Dosyalar ile açılsın mı.
 pub fn gezgin_oku(f: impl FnOnce(bool) + Send + 'static) { if sinamada() { return ui(move || f(false)) } is_sonra(|| gezgin_acik(&Win { gorevler: None }), f) }
@@ -189,6 +190,12 @@ mod sinama {
         let mut s = Sahte::default().koy(r"Software\Classes\Directory\shell", "", "baska"); gezgin_ayarla(&mut s, false, EXE); assert_eq!(s.k.len(), 1);
         // açıp kapatınca önceki varsayılan geri gelir (araya ikinci bir açma girse de)
         gezgin_ayarla(&mut s, true, EXE); gezgin_ayarla(&mut s, true, EXE); assert!(gezgin_acik(&s)); gezgin_ayarla(&mut s, false, EXE); assert_eq!((s.k.len(), s.oku(r"Software\Classes\Directory\shell", "").as_deref()), (1, Some("baska")));
+    }
+    /// Yeni sürüm zip'in içinden (geçici klasörden) denendi: Windows o klasörü siler, kayıtlar oraya çevrilseydi bilgisayar açılınca kabuk gelmez, klasörler açılmazdı.
+    #[test] fn gecici_kopya_kaydi_almaz() {
+        let g = std::env::temp_dir(); let g = g.to_string_lossy();
+        let mut s = Sahte::default().gorevli(EXE, true); gezgin_ayarla(&mut s, true, EXE); let once = (s.k.clone(), s.g.clone());
+        assert_eq!(onar_ic(&mut s, &g, ""), "geçici"); assert_eq!((s.k, s.g), once);
     }
     #[test] fn gorev_metni() {
         let x = gorev_xml(EXE, r"PC\Ali <veli>");
