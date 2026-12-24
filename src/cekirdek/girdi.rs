@@ -4,7 +4,7 @@ use super::{kaydir::Kaydirma, metin::MetinDurum, tur::*};
 use std::{any::Any, collections::HashMap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Imlec { Ok, El, Yazi, YatayBoyut, DikeyBoyut, Arti, Tasi, Bekle, Yasak }
+pub enum Imlec { Ok, El, Yazi, YatayBoyut, DikeyBoyut, /** ↖↘ */ CaprazBoyut, /** ↗↙ */ CaprazBoyut2, Arti, Tasi, Bekle, Yasak }
 
 /// Ekran okuyucu için öğe türü.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

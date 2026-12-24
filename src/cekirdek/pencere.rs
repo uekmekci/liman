@@ -590,7 +590,7 @@ pub(super) fn kuyruga(h: isize, o: Olay) {
 }
 
 fn imlec_kur(i: Imlec) {
-    let a = match i { Imlec::Ok => IDC_ARROW, Imlec::El => IDC_ARROW, Imlec::Yazi => IDC_IBEAM, Imlec::YatayBoyut => IDC_SIZEWE, Imlec::DikeyBoyut => IDC_SIZENS, Imlec::Arti => IDC_CROSS, Imlec::Tasi => IDC_SIZEALL, Imlec::Bekle => IDC_APPSTARTING, Imlec::Yasak => IDC_NO };
+    let a = match i { Imlec::Ok => IDC_ARROW, Imlec::El => IDC_ARROW, Imlec::Yazi => IDC_IBEAM, Imlec::YatayBoyut => IDC_SIZEWE, Imlec::DikeyBoyut => IDC_SIZENS, Imlec::CaprazBoyut => IDC_SIZENWSE, Imlec::CaprazBoyut2 => IDC_SIZENESW, Imlec::Arti => IDC_CROSS, Imlec::Tasi => IDC_SIZEALL, Imlec::Bekle => IDC_APPSTARTING, Imlec::Yasak => IDC_NO };
     unsafe { if let Ok(c) = LoadCursorW(None, a) { SetCursor(Some(c)); } }
 }
 
