@@ -10,6 +10,7 @@ fn png(y: &Path, en: u32, boy: u32, f: impl Fn(f32, f32) -> Renk) { let mut v = 
 /// Manzara: gök geçişi ve iki tepe.
 fn manzara(y: &Path, en: u32, boy: u32, tohum: f32) { png(y, en, boy, |x, y| { let g = Renk::oklch_den(0.45 + 0.35 * y, 0.10, 230.0 + tohum * 97.0).karis(Renk::h(0xFFC27A), (y - 0.45).clamp(0.0, 0.4)); let t = |y0: f32, k: f32| y > y0 + 0.06 * (x * (6.0 + tohum) + k).sin(); if t(0.80, 1.0) { Renk::h(0x18202C) } else if t(0.66, tohum * 3.0) { g.karis(Renk::h(0x18202C), 0.55) } else { g } }) }
 fn ornek() -> PathBuf {
+    sinama_baslat();
     let k = klasor("gezgin");
     for a in ["Tatil 2026", "Faturalar", "Çizimler", "Müşteriler", "Arşiv"] { std::fs::create_dir(k.join(a)).unwrap() }
     for (a, n) in [("Teklif 2.docx", 48_230), ("Teklif 10.docx", 51_002), ("Bütçe.xlsx", 23_456), ("Sözleşme (imzalı).pdf", 1_204_331), ("Sunum.pptx", 8_430_112), ("notlar.txt", 0), ("arşiv 2025.zip", 73_400_320), ("kayıt.wav", 0)] { std::fs::File::create(k.join(a)).unwrap().set_len(n).unwrap() }
@@ -63,4 +64,210 @@ impl Sahne2 {
     s.foto("aksam");
     saatte(12.5, 0x9FB8CC); s.tikla("notlar.txt"); s.dur(150); s.bekle(); s.foto("gun-metin");
     s.tikla("Karo görünümü: küçük resimler (Ctrl+Shift+2)"); s.dur(300); s.foto("karo");
+}
+#[test] fn goruntuler_durumlar() {
+    let k = ornek();
+    let y = yazi(&k);
+    saatte(22.5, 0x3E5C46);
+    let s = ac(&[y.clone()], 1340.0, 780.0);
+    // iki bölme
+    s.t(VK_F6); s.bekle();
+    s.ek(false, false); s.tikla("Bütçe.xlsx"); s.ek(true, false); s.tikla("kayıt.wav"); s.tikla("notlar.txt"); s.ek(false, false);
+    s.foto("cift-gece");
+    s.t(VK_F6);
+    // sürücüler
+    s.tikla("Bu bilgisayar"); s.bekle(); s.t(VK_HOME); s.foto("pc");
+    s.tus(VK_LEFT, false, false, true); s.bekle();
+    // adres ve öneriler
+    s.ctrl(VK_L); s.yaz(&format!("{y}\\")); s.dur(120); s.t(VK_DOWN); s.foto("adres"); s.t(VK_ESCAPE);
+    // süzme
+    s.ctrl(VK_F); s.yaz("te"); s.dur(30); s.foto("suzme"); s.yaz("xyz"); s.dur(30); s.foto("suzme-bos"); s.t(VK_ESCAPE);
+    // satırda ad
+    s.tikla("Teklif 10.docx"); s.t(VK_F2); s.foto("adlandirma"); s.t(VK_ESCAPE);
+    // bildirim ve süren iş
+    s.p.ile::<Gezgin, _>(|g, p| { g.bildir("3 öğe geri dönüşüm kutusuna taşındı".into(), false, p); g.bildirim.as_mut().unwrap().geri = true; });
+    s.foto("bildirim");
+}
+#[test] fn goruntuler_sorular() {
+    use depo::*; use isler::*;
+    let k = ornek();
+    let y = yazi(&k);
+    saatte(8.7, 0x7A4A3A);
+    let s = ac(&[y.clone()], 1120.0, 720.0);
+    let kapat = || { s.t(VK_ESCAPE); s.dur(20) };
+    s.ctrl(VK_A); s.t(VK_F2); s.foto("toplu"); kapat();
+    s.tikla("Teklif 2.docx"); s.tus(VK_DELETE, false, true, false); s.foto("onay"); kapat();
+    let o = |ad: &str, b, t: i64| Oge { ad: ad.into(), yol: format!(r"{y}\{ad}"), klasor: false, boyut: b, tarih: (G + t + 11_644_473_600) * 10_000_000, oznitelik: 0 };
+    let c = Cakisma { kaynak: o("Sunum.pptx", 8_430_112, 30_000), hedef: o("Sunum.pptx", 7_902_331, -400_000), kalan: 4 };
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::cakisma(c, Box::new(|_, _| {})), p)); s.foto("cakisma"); kapat();
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::giris("ftp://ali@ftp.ornek.org".into(), Some("Sunucu bu kullanıcı adını ya da parolayı kabul etmedi.".into()), Box::new(|_| {})), p)); s.yaz("gizli"); s.foto("giris"); kapat();
+    s.tikla("Kapadokya.png"); s.tus(VK_RETURN, false, false, true); s.dur(150); s.foto("ozellik"); kapat();
+    s.p.ile::<Gezgin, _>(|g, p| g.sunucuya_baglan(p)); s.foto("sunucu"); kapat();
+    s.sag_tikla("Kapadokya.png"); let m = sahne::sahne_bul::<menu::MenuGorunum>().unwrap(); m.kaydet(Path::new("target/dosya-menu.png"), Some((Renk::h(0x20242C), Renk::h(0x20242C))));
+}
+#[test] fn goruntuler_dar() {
+    let k = ornek();
+    let y = yazi(&k);
+    saatte(6.9, 0x2A4A7B);
+    let l: Vec<String> = (0..12).map(|i| if i % 3 == 0 { y.clone() } else { format!(r"{y}\{}", ["Tatil 2026", "Faturalar", "Arşiv"][i % 3]) }).collect();
+    let s = ac(&l, 860.0, 460.0);
+    s.tikla("kayıt.wav"); s.dur(500); s.foto("dar");
+    s.g(|g| g.oniz_acik = false); s.t(VK_F6); s.bekle(); s.foto("dar-cift"); s.t(VK_F6);
+    s.cift_tikla("Arşiv"); s.bekle(); s.foto("bos");
+    s.p.ile::<Gezgin, _>(|g, p| g.sekme_ac(format!(r"{y}\yok\yok"), p)); s.bekle(); s.foto("hata");
+    s.boyutla(1500.0, 900.0);
+    s.p.ile::<Gezgin, _>(|g, p| { g.yan_acik = false; g.oniz_acik = true; g.git(y.clone(), p) }); s.bekle(); s.tikla("kayıt.wav"); s.dur(600);
+    s.p.ile::<Gezgin, _>(|g, p| { g.is_yap(p, false, |_| Default::default(), |_, _, _| {}); let n = g.isler.last_mut().unwrap(); n.durum = depo::Ilerleme { ne: "24 öğe kopyalanıyor".into(), oran: 0.62, ayrinti: "Kapadokya.png".into() } });
+    s.foto("islem");
+}
+
+// ---------- akışlar
+fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad); for a in ["b klasör", "a klasör"] { std::fs::create_dir(k.join(a)).unwrap() } for i in [1, 2, 10, 3] { std::fs::write(k.join(format!("dosya {i}.txt")), "x".repeat(i * 10)).unwrap() } std::fs::write(k.join("a klasör").join("iç.md"), "alfa\nBeta gamma\n").unwrap(); let y = yazi(&k); (k, y) }
+
+#[test] fn gezinme() {
+    let (_k, y) = uc_satir("gezinme");
+    let s = ac(&[y.clone()], 1200.0, 700.0);
+    assert_eq!(s.adlar(), ["a klasör", "b klasör", "dosya 1.txt", "dosya 2.txt", "dosya 3.txt", "dosya 10.txt"]);
+    s.cift_tikla("a klasör"); s.bekle(); assert_eq!((s.adlar(), s.y(|y| y.geri.len())), (vec!["iç.md".to_string()], 1));
+    s.t(VK_BACK); s.bekle(); assert_eq!((s.y(|x| x.yol.clone()), s.secili()), (y.clone(), vec!["a klasör".to_string()]), "yukarı çıkınca gelinen klasör seçili");
+    s.tus(VK_LEFT, false, false, true); s.bekle(); assert!(s.y(|x| x.yol.ends_with("a klasör")));
+    s.tus(VK_RIGHT, false, false, true); s.bekle(); assert_eq!(s.y(|x| (x.yol == y, x.ileri.len(), x.geri.len())), (true, 0, 2));
+    s.p.ile::<Gezgin, _>(|g, p| g.olay(&Olay::Bas { d: Dugme::Geri, x: 5.0, y: 5.0, adet: 1 }, p)); s.bekle(); assert!(s.y(|x| x.yol.ends_with("a klasör")));
+    // adres: dosya yazılırsa klasörü açılır, dosya seçilir; Tab öneriyi tamamlar
+    s.ctrl(VK_L); assert!(s.g(|g| g.adres.as_ref().unwrap().metin.ends_with("a klasör")));
+    s.yaz(&format!("{y}\\dosya 3.txt")); s.t(VK_RETURN); s.bekle(); s.bekle(); assert_eq!(s.secili(), ["dosya 3.txt"]);
+    s.ctrl(VK_L); s.yaz(&format!("{y}\\b")); s.dur(100); assert_eq!(s.g(|g| g.adres.as_ref().unwrap().oneriler.len()), 1); s.t(VK_TAB); assert!(s.g(|g| g.adres.as_ref().unwrap().metin.ends_with("b klasör\\"))); s.t(VK_RETURN); s.bekle(); assert!(s.adlar().is_empty()); assert!(s.bul("Dosya listesi").is_some());
+    // bulunamayan: eski liste durur, neden yazar
+    s.ctrl(VK_L); s.yaz(&format!("{y}\\yok")); s.t(VK_RETURN); s.bekle(); assert!(s.y(|x| x.yol.ends_with("b klasör"))); assert!(s.g(|g| g.bildirim.as_ref().unwrap().yazi.contains("bulunamadı")));
+    s.ctrl(VK_L); s.yaz("x"); s.t(VK_ESCAPE); assert!(s.g(|g| g.adres.is_none()));
+    // yol parçası ve boş yere çift tık
+    s.tikla("gezinme"); s.bekle(); assert_eq!(s.adlar().len(), 6);
+    let k = s.bul("Dosya listesi").unwrap(); s.cift_tikla_yer(k.mx(), k.alt_y() - 20.0); s.bekle(); assert!(s.y(|x| x.yol.ends_with("b klasör")), "boş yere çift tık geri götürür");
+}
+#[test] fn secim_ve_klavye() {
+    let (_k, y) = uc_satir("secim");
+    let s = ac(&[y], 1200.0, 700.0);
+    s.tikla("dosya 1.txt"); s.ek(false, true); s.tikla("dosya 3.txt"); assert_eq!(s.secili(), ["dosya 1.txt", "dosya 2.txt", "dosya 3.txt"]);
+    s.ek(true, false); s.tikla("dosya 2.txt"); s.ek(false, false); assert_eq!(s.secili(), ["dosya 1.txt", "dosya 3.txt"]); assert_eq!(s.y(|y| y.ozet), (2, 40));
+    // seçili gruptaki öğeye basınca seçim, bırakılınca teke iner; sürükleyince grup kalır
+    s.tikla("dosya 1.txt"); assert_eq!(s.secili(), ["dosya 1.txt"]);
+    s.t(VK_DOWN); assert_eq!(s.secili(), ["dosya 2.txt"]); s.tus(VK_END, false, true, false); assert_eq!(s.secili().len(), 3); s.t(VK_HOME); assert_eq!(s.secili(), ["a klasör"]);
+    s.ctrl(VK_A); s.ctrl(VK_I); assert!(s.secili().is_empty()); s.ctrl(VK_A); assert_eq!(s.y(|y| y.secim.adet()), 6);
+    let k = s.bul("Dosya listesi").unwrap(); s.tikla_yer(k.mx(), k.alt_y() - 10.0); assert!(s.secili().is_empty(), "boş yere tık seçimi bırakır");
+    s.yaz("do"); assert_eq!(s.secili(), ["dosya 1.txt"]); s.yaz("sya 1"); assert_eq!(s.secili(), ["dosya 1.txt"]); s.yaz("0"); assert_eq!(s.secili(), ["dosya 10.txt"]);
+    s.zaman_ileri(1500.0); s.yaz("b"); assert_eq!(s.secili(), ["b klasör"]);
+    // seçim çerçevesi
+    let r = s.bul("dosya 10.txt").unwrap(); s.surukle((r.x + 40.0, r.alt_y() + 60.0), (r.x + 90.0, r.y - 20.0)); assert_eq!(s.secili(), ["dosya 3.txt", "dosya 10.txt"]); assert!(s.g(|g| g.kement.is_none()));
+    // sıralama seçimi korur
+    s.tikla("Sırala: Boyut"); s.tikla("Sırala: Boyut"); assert_eq!(s.adlar()[..4], ["a klasör", "b klasör", "dosya 10.txt", "dosya 3.txt"]); assert_eq!(s.secili().len(), 2);
+}
+#[test] fn sekmeler() {
+    let (_k, y) = uc_satir("sekmeler");
+    let a = format!(r"{y}\a klasör");
+    let s = ac(&[y.clone(), a.clone()], 1200.0, 700.0);
+    let l = |s: &Sahne2| s.g(|g| (g.sekmeler.iter().map(|y| yol::ad(y.hedef()).to_string()).collect::<Vec<_>>().join(" "), g.aktif));
+    assert!(!s.g(|g| g.sekmeler[1].hazir), "görünmeyen sekme okunmaz");
+    s.ctrl(VK_T); s.bekle(); assert_eq!(l(&s), ("sekmeler a klasör sekmeler".into(), 2));
+    s.ctrl(VK_TAB); s.bekle(); assert_eq!(s.g(|g| g.aktif), 0); s.tus(VK_TAB, true, true, false); assert_eq!(s.g(|g| g.aktif), 2);
+    s.tikla("Sekme: a klasör"); s.bekle(); assert_eq!(s.adlar(), ["iç.md"]);
+    let k = s.bul("Sekme: a klasör").unwrap(); s.surukle((k.mx(), k.my()), (k.mx() + 140.0, k.my())); assert_eq!(l(&s), ("sekmeler sekmeler a klasör".into(), 2)); assert!(s.g(|g| g.sekme_surukle.is_none()));
+    let k = s.bul("Sekme: a klasör").unwrap(); s.bas(Dugme::Orta, k.mx(), k.my()); s.birak(Dugme::Orta, k.mx(), k.my()); s.dur(20); assert_eq!(l(&s), ("sekmeler sekmeler".into(), 1));
+    s.tus(VK_T, true, true, false); s.bekle(); assert_eq!(l(&s), ("sekmeler sekmeler a klasör".into(), 2));
+    s.ctrl(VK_W); s.ctrl(VK_W); assert_eq!(l(&s).1, 0);
+    s.p.ile::<Gezgin, _>(|g, p| g.disaridan(Some(a.clone()), p)); s.bekle(); assert_eq!(s.g(|g| (g.sekmeler.len(), g.yer().yol == a)), (2, true));
+    // klasöre orta tık arkada açar
+    s.tikla("Sekme: sekmeler"); s.bekle(); let k = s.bul("b klasör").unwrap(); s.bas(Dugme::Orta, k.mx(), k.my()); s.birak(Dugme::Orta, k.mx(), k.my()); s.dur(20); assert_eq!(s.g(|g| (g.sekmeler.len(), g.aktif)), (3, 0));
+}
+#[test] fn canli_degisiklik() {
+    let (k, y) = uc_satir("canli");
+    let s = ac(&[y], 1200.0, 700.0);
+    s.tikla("dosya 2.txt"); s.dur(200);
+    std::fs::write(k.join("0 yeni.txt"), "1").unwrap(); std::fs::remove_file(k.join("dosya 1.txt")).unwrap();
+    assert!(s.0.bekle(3000, || s.adlar().first().is_some_and(|_| s.adlar().contains(&"0 yeni.txt".to_string()) && !s.adlar().contains(&"dosya 1.txt".to_string()))), "{:?}", s.adlar());
+    assert_eq!(s.secili(), ["dosya 2.txt"]);
+    std::fs::rename(k.join("dosya 2.txt"), k.join("zz.txt")).unwrap(); assert!(s.0.bekle(3000, || s.secili() == ["zz.txt"]), "adı değişen seçili kalır: {:?}", s.secili());
+    // ad yazılırken satırlar kaymaz; bitince işlenir
+    s.t(VK_F2); assert!(s.y(|y| y.adlanan.is_some())); std::fs::write(k.join("1.txt"), "1").unwrap(); s.dur(400); assert!(!s.adlar().contains(&"1.txt".to_string())); s.t(VK_ESCAPE); s.dur(50); assert!(s.adlar().contains(&"1.txt".to_string()));
+    // önizlenen dosya değişince önizleme yenilenir, değişmeyince yerinde kalır
+    s.tikla("dosya 3.txt"); s.dur(150); s.bekle(); assert!(matches!(s.g(|g| std::mem::take(&mut g.oniz.icerik)), Icerik::Metin(_))); s.t(VK_F5); s.bekle(); s.dur(100); assert!(matches!(s.g(|g| std::mem::take(&mut g.oniz.icerik)), Icerik::Bos), "tazeleme değişmeyen önizlemeyi yeniden yüklemez");
+    std::fs::write(k.join("dosya 3.txt"), "yeni içerik").unwrap(); assert!(s.0.bekle(3000, || s.g(|g| matches!(&g.oniz.icerik, Icerik::Metin(m) if m.satirlar[0] == "yeni içerik"))));
+    // açık klasör silinirse üstüne çıkar
+    s.cift_tikla("b klasör"); s.bekle(); s.dur(150); std::fs::remove_dir(k.join("b klasör")).unwrap(); assert!(s.0.bekle(4000, || s.y(|y| y.yol.ends_with("canli")) ), "{}", s.y(|y| y.yol.ends_with("b klasör")));
+}
+#[test] fn suzme_arama_gizli() {
+    let (k, y) = uc_satir("suzme");
+    std::fs::write(k.join("gizli.txt"), "").unwrap(); let _ = std::process::Command::new("attrib").arg("+h").arg(k.join("gizli.txt")).status();
+    let s = ac(&[y], 1200.0, 700.0);
+    assert!(!s.adlar().contains(&"gizli.txt".to_string())); s.ctrl(VK_H); s.bekle(); assert!(s.adlar().contains(&"gizli.txt".to_string())); s.ctrl(VK_H); s.bekle(); assert_eq!(s.adlar().len(), 6);
+    s.ctrl(VK_F); s.yaz("KLASOR"); assert_eq!(s.adlar(), ["a klasör", "b klasör"]); s.t(VK_DOWN); assert_eq!(s.secili(), ["a klasör"]);
+    s.t(VK_ESCAPE); assert_eq!((s.adlar().len(), s.y(|y| y.suz.clone())), (6, String::new()));
+    // sekmeye bağlı süzme: başka sekmede görünmez
+    s.ctrl(VK_F); s.yaz("10"); s.ctrl(VK_T); s.bekle(); assert_eq!(s.adlar().len(), 6); s.tus(VK_TAB, true, true, false); assert_eq!(s.adlar(), ["dosya 10.txt"]);
+    // arama kipi: sonuçlar parça parça gelir (arayüz sınaması, sonuçları elle verir)
+    s.ctrl(VK_F); s.t(VK_RETURN); s.dur(30); assert!(s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti)));
+    s.t(VK_ESCAPE); s.bekle(); assert_eq!((s.adlar().len(), s.y(|y| y.arama.is_none())), (6, true));
+}
+#[test] fn birakma_hedefleri() {
+    use isler::BirakOlay::*;
+    let (_k, y) = uc_satir("birakma");
+    let s = ac(&[y.clone(), format!(r"{y}\a klasör")], 1200.0, 700.0);
+    let u = |s: &Sahne2, ad: &str| { let k = s.bul(ad).unwrap(); s.p.ile::<Gezgin, _>(|g, p| g.birakma(Uzerinde(k.x + 30.0, k.my()), p)).unwrap() };
+    assert_eq!(u(&s, "b klasör"), Some(format!(r"{y}\b klasör"))); s.durul(); assert!(s.g(|g| g.ustunde.is_some()));
+    assert_eq!(u(&s, "dosya 1.txt"), Some(y.clone()), "dosyanın üstü, açık klasördür");
+    assert_eq!(u(&s, "Bu bilgisayar"), None); assert_eq!(u(&s, "Yerel Disk (C:)").as_deref(), Some(r"C:\"));
+    assert_eq!(u(&s, "Sekme: a klasör"), Some(format!(r"{y}\a klasör"))); s.zaman_ileri(800.0); s.bekle(); assert_eq!(s.g(|g| g.aktif), 1, "sekmenin üstünde beklenince açılır");
+    // yan panelin boş yerine bırakılan klasör sık kullanılanlara eklenir, dosya eklenmez
+    s.boyutla(1200.0, 900.0); let k = s.bul("Ayarlar").unwrap(); let yer = (k.mx(), k.y - 12.0);
+    s.p.ile::<Gezgin, _>(|g, p| g.birakma(Birakildi(vec![format!(r"{y}\b klasör"), format!(r"{y}\dosya 1.txt")], false, yer.0, yer.1), p));
+    assert!(s.0.bekle(2000, || s.g(|g| g.yerler.sik.len() == 3))); assert_eq!(s.g(|g| g.yerler.sik[2].clone()), format!(r"{y}\b klasör"));
+    // kendi içine ya da bulunduğu yere bırakma iş başlatmaz
+    s.tikla("Sekme: birakma"); s.bekle(); let k = s.bul("b klasör").unwrap();
+    s.p.ile::<Gezgin, _>(|g, p| { g.birakma(Birakildi(vec![format!(r"{y}\b klasör")], true, k.mx(), k.my()), p); g.birakma(Birakildi(vec![format!(r"{y}\dosya 1.txt")], true, k.mx(), k.alt_y() + 60.0), p); }); assert!(s.g(|g| g.isler.is_empty()));
+}
+#[test] fn sorular_ve_isler() {
+    let (_k, y) = uc_satir("sorular");
+    let s = ac(&[y.clone()], 1200.0, 700.0);
+    s.tikla("dosya 1.txt"); s.tus(VK_DELETE, false, true, false); assert!(s.bul("dosya 1.txt").is_none(), "arkadaki liste etkileşimsiz"); assert!(s.bul("Kalıcı olarak sil").is_some());
+    s.t(VK_ESCAPE); s.dur(10); assert!(s.g(|g| g.sorular.is_empty() && g.isler.is_empty())); assert!(s.bul("dosya 1.txt").is_some());
+    s.ctrl(VK_A); s.t(VK_F2); s.yaz("a/b"); assert!(s.bul("Yeniden adlandır").is_none(), "geçersiz ad kabul edilmez"); s.t(VK_RETURN); assert_eq!(s.g(|g| g.sorular.len()), 1); s.tikla("Vazgeç"); s.dur(20); assert!(s.g(|g| g.sorular.is_empty()));
+    // çakışma ve oturum soruları yanıtını işe geri verir
+    let r = Arc::new(std::sync::Mutex::new(None)); let r2 = r.clone();
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::cakisma(isler::Cakisma { kaynak: Default::default(), hedef: Default::default(), kalan: 2 }, Box::new(move |a, b| *kilit(&r2) = Some((a, b)))), p)); s.durul();
+    s.tikla("Kalan 2 çakışmada da böyle yap"); s.tikla("Atla"); s.dur(20); assert_eq!(*kilit(&r), Some((isler::CakismaYanit::Atla, true)));
+    let r = Arc::new(std::sync::Mutex::new(None)); let r2 = r.clone();
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::giris("ftp://s:21".into(), None, Box::new(move |f| *kilit(&r2) = Some(f.map(|f| (f.kullanici, f.parola, f.hatirla))))), p)); s.durul();
+    s.yaz("ali"); s.t(VK_TAB); s.yaz("p1"); s.tikla("Parolayı bu bilgisayarda hatırla"); s.tikla("Bağlan"); s.dur(20); assert_eq!(*kilit(&r), Some(Some(("ali".into(), "p1".into(), true))));
+    // süren iş: Esc durdurur, kapatırken sorulur
+    let i = depo::Iptal::default(); let i2 = i.clone();
+    s.p.ile::<Gezgin, _>(|g, p| g.is_yap(p, true, move |_| i2, |_, _, _| {})); s.durul(); s.t(VK_ESCAPE); assert!(i.edildi());
+    s.p.ile::<Gezgin, _>(|g, p| g.kapanis(p)); s.durul(); assert!(s.bul("Durdur ve kapat").is_some()); s.t(VK_ESCAPE); s.dur(10); assert!(s.p.acik());
+    // özellikler sayar
+    s.tikla("a klasör"); s.tus(VK_RETURN, false, false, true); s.dur(200); assert!(s.g(|g| matches!(g.sorular.front(), Some(Soru::Ozellik(_))))); s.t(VK_RETURN); s.dur(10); assert!(s.g(|g| g.sorular.is_empty()));
+    s.sag_tikla("dosya 1.txt"); let m = sahne::sahne_bul::<menu::MenuGorunum>().unwrap(); assert_eq!(m.adlar()[..4], ["Aç", "Birlikte aç…", "Kes", "Kopyala"]); m.t(VK_ESCAPE); s.dur(10);
+    s.ctrl(VK_C); s.tus(VK_C, true, true, false); assert_eq!(pano::yazi_al().as_deref(), Some(format!(r"{y}\dosya 1.txt").as_str()));
+}
+#[test] fn medya_onizleme() {
+    let (k, y) = uc_satir("medya");
+    std::fs::write(k.join("s.wav"), oynatici::sinama::wav(2)).unwrap();
+    let s = ac(&[y], 1200.0, 700.0);
+    s.tikla("s.wav"); let hazir = s.0.bekle(5000, || s.g(|g| matches!(&g.oniz.icerik, Icerik::Medya(m) if kilit(&m.durum).hazir || kilit(&m.durum).hata)));
+    assert!(hazir); let d = s.g(|g| if let Icerik::Medya(m) = &g.oniz.icerik { kilit(&m.durum).clone() } else { unreachable!() });
+    if d.hata { return } // Windows "N": Media Foundation yok
+    assert!((d.sure - 2.0).abs() < 0.1, "{}", d.sure);
+    s.g(|g| if let Icerik::Medya(m) = &g.oniz.icerik { m.git(1.5) }); assert!(s.0.bekle(2000, || s.g(|g| matches!(&g.oniz.icerik, Icerik::Medya(m) if (kilit(&m.durum).konum - 1.5).abs() < 0.1))));
+    // silinecek dosyayı bırakır
+    s.g(|g| g.oniz.birak_yollar(&[yazi(&k.join("s.wav"))])); assert!(s.0.bekle(2000, || s.g(|g| g.oniz.serbest()))); std::fs::remove_file(k.join("s.wav")).unwrap();
+}
+/// Elle: `cargo test --profile hizli arayuz_yuz_bin -- --ignored --nocapture`
+#[test] #[ignore] fn arayuz_yuz_bin() {
+    let k = concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama/yuzbin").replace('/', "\\");
+    if !Path::new(&k).exists() { return println!("önce yuz_bin") }
+    let (_b, y) = uc_satir("bos");
+    let s = ac(&[y], 1200.0, 700.0);
+    let b = std::time::Instant::now();
+    s.p.ile::<Gezgin, _>(|g, p| g.git(k, p));
+    let (mut ilk, mut en_uzun) = (None, 0.0f64);
+    while s.y(|y| y.yukleme.is_some()) { let t = std::time::Instant::now(); dongu::pompala(0); en_uzun = en_uzun.max(t.elapsed().as_secs_f64() * 1e3); if s.y(|y| y.gor.len() > 100) { ilk.get_or_insert(b.elapsed()); } }
+    println!("ilk satırlar {:?}, hepsi {:?}, en uzun arayüz turu {en_uzun:.1} ms", ilk.unwrap(), b.elapsed());
+    for (ad, f) in [("hepsini seç", (&|s: &Sahne2| s.tus(VK_A, true, false, false)) as &dyn Fn(&Sahne2)), ("sona git", &|s| s.t(VK_END)), ("süz", &|s| { s.ctrl(VK_F); s.yaz("ça"); }), ("çiz", &|s| s.p.ciz_kare())] { let t = std::time::Instant::now(); f(&s); println!("{ad}: {:?}", t.elapsed()); }
 }

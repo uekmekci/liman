@@ -43,10 +43,10 @@ impl Simgeler {
     pub fn simge(&mut self, s: &Satir, klasor: &str, px: u32) -> Option<Resim> {
         let tam = s.tam(klasor);
         let (a, ozel) = anahtar(s, &tam);
-        let sanal = yol::sanal(&tam);
+        let (sanal, surucu) = (yol::sanal(&tam), yol::kok(&tam));
         let r = self.al(format!("{a}|{px}"), |anahtar| Istek { anahtar, yol: if s.klasor && !ozel { klasor_ornegi() } else { tam }, px, kucuk: false, ornek: sanal && !s.klasor });
         // özel simgesi gelene kadar türününki
-        if r.is_none() && ozel && s.klasor { return self.al(format!("|k|{px}"), |anahtar| Istek { anahtar, yol: klasor_ornegi(), px, kucuk: false, ornek: false }) }
+        if r.is_none() && ozel && s.klasor && !surucu { return self.al(format!("|k|{px}"), |anahtar| Istek { anahtar, yol: klasor_ornegi(), px, kucuk: false, ornek: false }) }
         r
     }
     /// İçerikten küçük resim (resim, video, PDF…).

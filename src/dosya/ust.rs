@@ -46,7 +46,7 @@ impl Gezgin {
         // gök
         c.gecis_dikey(kutu(0.0, 0.0, w, CIZGI), 0.0, &[(0.0, t.panel.karis(Renk::SIYAH, 0.34).karis(g.ust, 0.22)), (1.0, t.panel.karis(Renk::SIYAH, 0.16).karis(g.ufuk, 0.15))]);
         c.tasima_alani(kutu(0.0, 0.0, w, CIZGI));
-        let mut a = kutu(8.0, 0.0, w - 8.0 - 3.0 * BASLIK_DUGME, CIZGI);
+        let mut a = kutu(11.0, 0.0, w - 11.0 - 3.0 * BASLIK_DUGME, CIZGI);
         let yk = a.sol(34.0).ortala(34.0, 30.0);
         if c.simge_dugme_ayrinti(kimlik("yan-panel"), yk, simge::PANEL_SOL, "Yan paneli göster / gizle", false, true).tik { self.yan_degis(&p) }
         a.sol(10.0);
@@ -54,7 +54,9 @@ impl Gezgin {
         let n_ = self.sekmeler.len();
         let en = |y: &Yer| (olc(yol::ad(y.hedef()), yz(13.0)).0 + 74.0).clamp(118.0, SEKME.1);
         let dogal: f32 = self.sekmeler.iter().map(en).sum();
-        let enler: Vec<f32> = if dogal <= a.w { self.sekmeler.iter().map(en).collect() } else { vec![(a.w / n_ as f32).max(SEKME.0); n_] };
+        let mut enler: Vec<f32> = self.sekmeler.iter().map(en).collect();
+        // sığmıyorsa etkin sekme kendi eninde kalır, ötekiler daralır
+        if dogal > a.w { let e = enler[self.aktif]; let w = ((a.w - e) / (n_ as f32 - 1.0).max(1.0)).max(SEKME.0); for (i, x) in enler.iter_mut().enumerate() { if i != self.aktif { *x = w } } }
         let bas = |i: usize| enler[..i].iter().sum::<f32>();
         let kay = (bas(self.aktif) + enler[self.aktif] - a.w).max(0.0);
         let yer = |i: usize| kutu(a.x + bas(i) - kay, TEPE, enler[i], CIZGI - TEPE);
@@ -80,9 +82,9 @@ impl Gezgin {
                 if !acik && i + 1 != self.aktif && i + 1 < n_ && ustu == 0.0 { c.ayrac_d(k.sag_x(), k.y + 9.0, 13.0, t.cizgi) }
                 let mut s = Kutu { h: k.h - 3.0, ..k }.ic2(12.0, 0.0);
                 let r = if acik { t.yazi } else { t.soluk };
-                c.simge(s.sol(15.0).ortala(15.0, 15.0), simge_, r); s.sol(8.0);
-                let kapat_yeri = s.sag(20.0).kay(5.0, 0.0);
-                if k.w > 100.0 || acik {
+                if k.w > 108.0 { c.simge(s.sol(15.0).ortala(15.0, 15.0), simge_, r); s.sol(8.0); }
+                if k.w > 108.0 || acik {
+                    let kapat_yeri = s.sag(20.0).kay(5.0, 0.0);
                     let kk = kapat_yeri.ortala(20.0, 20.0);
                     let e2 = c.bolge_ayrinti(kimlik(("sekme-kapat", no)), kk, Imlec::El, false, &format!("Kapat: {ad}"), Rol::Dugme);
                     if e2.uzerinde { c.dolgu(kk, 6.0, t.secili) }
@@ -171,7 +173,7 @@ impl Gezgin {
                 if d(c, &mut b, s, ad, etkin) { match i { 0 | 1 => self.kopyala(i == 0, &p), 2 => self.yapistir(&p), 3 => self.adlandir(&p), 4 => self.sil(false, &p), _ => self.ozellikler(&p) } }
             }
         } else if c.simge_dugme(a.sag(34.0).ortala(34.0, 34.0), simge::DAHA, "Komutlar").tik { self.menu().ac_altinda(&p, kutu(a.sag_x(), k.y + 10.0, 34.0, 36.0)) }
-        let yk = a.sag(82.0).ortala(78.0, 34.0);
+        let yk = a.sag(92.0).ortala(88.0, 34.0);
         let e = c.bolge_ayrinti(kimlik("yeni"), yk, if yazilir { Imlec::El } else { Imlec::Ok }, yazilir, "Yeni", Rol::Dugme);
         let g = c.gec(kimlik("yeni-g"), e.uzerinde && yazilir);
         c.dolgu(yk, 9.0, t.uzeri.alfa(g));

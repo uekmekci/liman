@@ -52,7 +52,7 @@ impl Gezgin {
         self.hedefler.push((k, Hedef::Klasor(y.yol.clone()), liste_id(sag)));
         // bölmenin boş yeri: seçimi bırakır, çerçeve çeker, çift tık geri götürür
         let e = c.bolge_ayrinti(liste_id(sag), k, Imlec::Ok, true, "Dosya listesi", Rol::Bilgi);
-        let sutunlar = if pc || self.karo { vec![] } else { let u = k.ust(BASLIK); self.basliklar(c, sag, u.ic2(KENAR, 0.0)) };
+        let sutunlar = if pc || self.karo || self.bolme(sag).hata.is_some() { vec![] } else { let u = k.ust(BASLIK); self.basliklar(c, sag, u.ic2(KENAR, 0.0)) };
         if sutunlar.is_empty() { k.ust(6.0); }
         let y = self.bolme(sag);
         let ic = kutu(k.x + KENAR, k.y, k.w - 2.0 * KENAR, k.h);
@@ -296,7 +296,7 @@ impl Gezgin {
         let px = (96.0 * c.olcek).round() as u32;
         match self.simgeler.kucuk(s, &yer, px) {
             Some(k) => { let o = (r.w * c.olcek / k.en as f32).min(r.h * c.olcek / k.boy as f32).min(1.0); let b = c.px_kutu(r.ortala(k.en as f32 * o / c.olcek, k.boy as f32 * o / c.olcek)); let b = Kutu { y: c.px(r.alt_y() - b.h), ..b }; if b.w > 40.0 && b.h > 40.0 { c.resim_kapla(b, 6.0, &k, opak) } else { c.resim(b, &k, opak) } }
-            None => self.simge_ciz(c, sag, r.ortala(64.0, 64.0).kay(0.0, 10.0), s, opak),
+            None => self.simge_ciz(c, sag, kutu(r.mx() - 40.0, r.alt_y() - 80.0, 80.0, 80.0), s, opak),
         }
         let y = kutu(h.x + 8.0, h.y + 114.0, h.w - 16.0, 34.0);
         if adlanan { return self.ad_kutusu(c, sag, kutu(h.x + 4.0, y.y - 3.0, h.w - 8.0, 26.0)) }
