@@ -126,7 +126,7 @@ mod sinama {
         assert!(icinde(r"C:\A\b", r"c:\a") && icinde(r"C:\A", r"C:\a\") && !icinde(r"C:\Ab", r"C:\A") && icinde(r"C:\x", r"C:\"));
         assert!(ayni(r"C:\USERS", r"c:\users\") && !ayni(r"C:\a", r"C:\b"));
         assert_eq!(birlestir(r"C:\", "a"), r"C:\a"); assert_eq!(birlestir("ftp://s/", "a"), "ftp://s/a");
-        assert!(genis(&format!(r"\\pc\pay\{}", "u".repeat(250))).to_string().starts_with(r"\\?\UNC\pc\pay"));
+        assert!(genis(&format!(r"\\pc\pay\{}", "u".repeat(250))).to_string_lossy().starts_with(r"\\?\UNC\pc\pay"));
         assert!(ad_hatasi("a:b").is_some() && ad_hatasi("Con.txt").is_some() && ad_hatasi("LPT1").is_some() && ad_hatasi("a.").is_some() && ad_hatasi("COMA.txt").is_none() && ad_hatasi("rapor (2).pdf").is_none());
     }
 }
