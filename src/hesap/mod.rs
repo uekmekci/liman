@@ -5,6 +5,7 @@ use motor::{Baglam, Deger, Hata};
 use std::sync::Mutex;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod birim; pub mod motor; mod ondalik; mod yazim;
+pub use birim::kucuk;
 
 const GECMIS: &str = "hesap-gecmis.txt";
 const AYAR: &str = "hesap.txt";
