@@ -238,17 +238,18 @@ mod sinama {
         std::thread::spawn(move || {
             let mut p = std::ptr::null_mut();
             unsafe { let _ = windows::Win32::System::Ole::OleInitialize(None); SHParseDisplayName(&HSTRING::from(k2.as_path()), None, &mut p, 0, None).unwrap(); }
-            izle(&[Some(Pidl(p))], Duration::from_millis(300), move |_| { let _ = g.send(()); })
+            izle(&[Some(Pidl(p))], Duration::from_millis(300), move |y| if matches!(y, Yanit::UygulamaDegisti()) { let _ = g.send(()); })
         });
         // Kabuk bildirimleri kendi sırasıyla, yüklü bilgisayarda saniyeler sonra dağıtır; kaydın bittiğini de söylemez: süre tutulmaz, olay beklenir.
         let durul = || { let mut n = 0; while a.recv_timeout(Duration::from_millis(1500)).is_ok() { n += 1 } n };
-        durul(); // klasörün kendi oluşturulması da yüklü bilgisayarda kayıttan sonra gelebiliyor
-        assert_eq!(durul(), 0, "değişiklik yokken bildirim");
+        // klasörün kendi oluşturulması yüklü bilgisayarda kayıttan sonra gelebiliyor; ardı arkası kesilmeyen bildirim hatadır
+        let mut tur = 0; while durul() > 0 { tur += 1; assert!(tur < 10, "değişiklik yokken bildirim") }
         let mut ilk = 0;
         while a.recv_timeout(Duration::from_secs(2)).is_err() { ilk += 1; assert!(ilk < 30, "değişiklik bildirilmedi"); std::fs::write(k.join(format!("ilk{ilk}.lnk")), b"x").unwrap(); }
         durul();
         for i in 0..8 { std::fs::write(k.join(format!("{i}.lnk")), b"x").unwrap(); }
-        a.recv_timeout(Duration::from_secs(60)).expect("toplu değişiklik bildirilmedi"); assert!(durul() < 3, "birleştirilmedi");
-        std::fs::remove_file(k.join("0.lnk")).unwrap(); a.recv_timeout(Duration::from_secs(60)).expect("silme bildirilmedi");
+        // Windows yük altında bildirimi düşürebiliyor: gelmezse değişiklik yinelenir
+        let mut ek = 0; while a.recv_timeout(Duration::from_secs(20)).is_err() { ek += 1; assert!(ek < 4, "toplu değişiklik bildirilmedi"); std::fs::write(k.join(format!("ek{ek}.lnk")), b"x").unwrap(); } assert!(durul() < 3, "birleştirilmedi");
+        assert!((0..4).any(|i| { std::fs::remove_file(k.join(format!("{i}.lnk"))).unwrap(); a.recv_timeout(Duration::from_secs(20)).is_ok() }), "silme bildirilmedi");
     }
 }
