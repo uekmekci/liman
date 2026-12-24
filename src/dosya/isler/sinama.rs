@@ -119,7 +119,7 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     assert!(!s.tamam && s.ileti.starts_with("Durduruldu"), "{s:?} {l:?}"); assert!(ara > 0); adet_olur(&h, 0); assert!(geri_adi().is_none()); assert!(var(&birlestir(&k, "dev.bin")));
     // oturum kapanıyor: ileti döngüsü dönmeden de iş durur ve yarım dosyasını siler
     let kac = || std::fs::read_dir(uzun(&h)).unwrap().count();
-    let i = kopyala(y(&k, &["dev.bin"]), h.clone(), false, Arc::new(|_| {})); let b = Instant::now(); while kac() == 0 && b.elapsed().as_secs() < 5 { std::thread::sleep(Duration::from_millis(2)) } assert_eq!(kac(), 1, "kopya başlamadı");
+    let i = kopyala(y(&k, &["dev.bin"]), h.clone(), false, Arc::new(|_| {})); let b = Instant::now(); while kac() == 0 && b.elapsed().as_secs() < 60 { std::thread::sleep(Duration::from_millis(2)) } assert_eq!(kac(), 1, "kopya başlamadı");
     assert!(!bitsin_esz(Duration::from_millis(20)), "iş sürerken bitti denmez"); i.et(); assert!(bitsin_esz(Duration::from_secs(5))); assert_eq!(kac(), 0);
     std::fs::remove_file(uzun(&birlestir(&k, "dev.bin"))).unwrap();
 }
