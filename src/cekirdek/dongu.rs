@@ -230,6 +230,8 @@ static KARE_ISTEK: Mutex<bool> = Mutex::new(false);
 static KARE_ZIL: Condvar = Condvar::new();
 /// Kareler arası en kısa süre (µs): hızlı ekranda 120 kare/sn; çizim yavaşsa kendiliğinden uzar.
 pub(super) static KARE_ARALIK: AtomicU64 = AtomicU64::new(8_000);
+/// Kuyrukta en çok bir kare iletisi durur: çizim yavaşsa birikip tıklamaların önünü kesmesin.
+static KARE_YOLDA: AtomicBool = AtomicBool::new(false);
 pub(super) fn kare_iste() { *kilit(&KARE_ISTEK) = true; KARE_ZIL.notify_one(); }
 type BilesimSaati = unsafe extern "system" fn(u32, *const HANDLE, u32) -> u32;
 fn kare_dongusu() {
@@ -249,7 +251,7 @@ fn kare_dongusu() {
             if son.elapsed() + Duration::from_micros(1500) >= aralik || !ekran_acik() { break }
         }
         son = Instant::now();
-        unsafe { let _ = PostMessageW(Some(ana()), WM_KARE, WPARAM(0), LPARAM(0)); }
+        if !KARE_YOLDA.swap(true, AcqRel) && unsafe { PostMessageW(Some(ana()), WM_KARE, WPARAM(0), LPARAM(0)) }.is_err() { KARE_YOLDA.store(false, Release) }
     }
 }
 
@@ -295,7 +297,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let yay = |o: SistemOlay| birazdan(move || sistem_yay(o));
     match m {
         WM_ISLE => { UI_BEKLEYEN.store(false, Release); isle() }
-        WM_KARE => { pencere::canlananlari_isaretle(); isle_kapi(false) }
+        WM_KARE => { KARE_YOLDA.store(false, Release); pencere::canlananlari_isaretle(); isle_kapi(false) }
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } uyandir() }
         WM_HOTKEY => if let Some(f) = KISAYOL.with(|k| k.borrow().get(&(w.0 as i32)).map(|x| x.f.clone())) { birazdan(move || if let Ok(mut f) = f.try_borrow_mut() { f() }) },
         WM_CLOSE => {} // "bütün pencereleri kapat" kuyruğumuzu yok etmesin
@@ -339,6 +341,13 @@ pub fn ayar_duyur() { if !super::sinamada() { unsafe { let _ = PostMessageW(Some
 fn donus() { birazdan(|| { pencere::aygit_yenile(); kisayol_tazele(); sistem_yay(SistemOlay::Uyandi) }) }
 /// Bekleyen işleri çalıştırır, kirlenen pencereleri çizer. İç içe girmez.
 pub(super) fn isle() { isle_kapi(true) }
+/// Kendi döngümüzde ileti dağıtımı. Gönderilen iletiler girdinin önüne geçer: kare ve iş iletisinden önce bekleyen tıklama alınır.
+/// Başkasının kipli döngüsünde (pencere taşıma, sürükle-bırak) yapılmaz, onun fare iletileri çalınmış olurdu.
+unsafe fn dagit(m: &MSG) { unsafe {
+    let gonder = |m: &MSG| { let _ = TranslateMessage(m); DispatchMessageW(m); };
+    if matches!(m.message, WM_KARE | WM_ISLE) { let mut g = MSG::default(); while PeekMessageW(&mut g, None, 0, 0, PM_REMOVE | PM_QS_INPUT).as_bool() { gonder(&g) } }
+    gonder(m)
+} }
 fn isle_kapi(kapi: bool) {
     if ISLENIYOR.replace(true) { return }
     let mut kaldi = false;
@@ -357,8 +366,6 @@ fn isle_kapi(kapi: bool) {
     ISLENIYOR.set(false);
     // kipli işler (sürükle-bırak…) burada: kendi döngüleri isle()'yi yeniden çağırabilir
     while let Some(f) = KIPLI.with(|k| k.borrow_mut().pop_front()) { korumali("kipli iş", f); }
-    // gönderilen iletiler girdinin önüne geçer: sırada bekleyen tıklamayı elle al (yalnız kuyruğa yazar)
-    if kaldi { unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE | PM_QS_INPUT).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } } }
     if kaldi || pencere::olay_var() || !kilit(&UI_KUYRUK).is_empty() || YEREL.with(|k| !k.borrow().is_empty()) { uyandir() }
 }
 
@@ -409,9 +416,15 @@ fn oturum_kaydi(kalan: u32) { if unsafe { WTSRegisterSessionNotification(ana(), 
 pub fn calistir() {
     unsafe {
         let mut m = MSG::default();
+        let (mut say, mut bas, mut yazildi) = (0, Instant::now(), false);
         while GetMessageW(&mut m, None, 0, 0).0 > 0 {
-            let _ = TranslateMessage(&m);
-            DispatchMessageW(&m);
+            say += 1;
+            // saniyede on binlerce ileti: bir pencere kendini durmadan çağırıyor, zamanlayıcılara sıra gelmiyor demektir; kanıtı kalsın
+            if say == 20_000 {
+                if !yazildi && bas.elapsed() < Duration::from_secs(1) { yazildi = true; ayar::kaydet_satir("takilma.txt", &format!("ileti fırtınası: {:04X}", m.message)) }
+                (say, bas) = (0, Instant::now());
+            }
+            dagit(&m);
         }
     }
 }
@@ -434,7 +447,8 @@ pub fn pompala(ms: u64) {
     let b = Instant::now();
     loop {
         isle();
-        unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } }
+        // yavaş bilgisayarda kuyruk hiç boşalmayabilir
+        unsafe { let mut m = MSG::default(); while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { dagit(&m); if b.elapsed() >= Duration::from_millis(ms + 500) { return } } }
         if b.elapsed() >= Duration::from_millis(ms) { return }
         std::thread::sleep(Duration::from_millis(2));
     }

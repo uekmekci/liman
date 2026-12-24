@@ -1,6 +1,6 @@
 //! Ayarlar penceresi (kabuk sürecinde). Değişiklik anında uygulanır; üstteki küçük masa sonucu gösterir.
 //! Her ayar `S` listesinde bir satırdır: bölümü, adı, tek cümlelik açıklaması ve denetimi. Arama aynı listeyi süzer.
-use crate::{ayarlar::{self, Ayarlar, RENKLER}, bar::gorunum::ufuk_isareti, cekirdek::*, gok, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
+use crate::{ayarlar::{self, Ayarlar, RENKLER}, bar::gorunum::ufuk_isareti, cekirdek::*, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
 use sehir::{Hata, Yer};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod masa; mod sehir;
@@ -431,6 +431,7 @@ pub fn ac() {
 #[cfg(test)]
 mod sinama {
     use super::*;
+    use crate::gok;
     use crate::{bar::gorunum::sinama::saatte, cekirdek::sahne::*, sistem::duvar::Duvar};
     use std::path::Path;
     /// Sahte duvar kâğıdı: çizilmiş tepeler.

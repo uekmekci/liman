@@ -63,7 +63,7 @@ pub(super) struct Ic {
     pub tur: Tur,
     kagit: bool,
     olcek: Cell<f32>, w: Cell<i32>, hh: Cell<i32>,
-    kirli: Cell<bool>, surer: Cell<bool>, gorunur: Cell<bool>, boyutlaniyor: Cell<bool>,
+    kirli: Cell<bool>, pub(super) surer: Cell<bool>, gorunur: Cell<bool>, boyutlaniyor: Cell<bool>,
     en_az: (f32, f32), boyutlanir: bool,
     imlec: Cell<Imlec>,
     tuval: RefCell<Option<Tuval>>,
@@ -398,7 +398,6 @@ impl Pencere {
         let bitti = Bitti;
         i.kirli.set(false);
         i.sunulacak.set(false);
-        let bas = std::time::Instant::now();
         let sonuc = self.ciz_dene();
         drop(bitti);
         match sonuc {
@@ -413,7 +412,7 @@ impl Pencere {
                 return;
             }
         }
-        if !i.kagit { kare_suresi(bas.elapsed().as_micros() as u64); i.son_sunum.set(dongu::zaman()) }
+        if !i.kagit { i.son_sunum.set(dongu::zaman()) }
         let Ok(g) = i.girdi.try_borrow() else { return };
         i.imlec.set(g.imlec());
         let ip = g.ipucu.clone();
@@ -551,11 +550,12 @@ const Z_SONRA: usize = 1;
 const Z_KAYBOL: usize = 2;
 pub(super) const Z_IPUCU: usize = 3;
 
-/// Yavaş makinede kare hızını kendiliğinden düşürür: çizim süresinin en az iki katı ara verilir.
-fn kare_suresi(us: u64) {
+/// Yavaş makinede kare hızını kendiliğinden düşürür: bütün pencerelerin çizim süresinin en az iki katı ara verilir, girdiye hep yer kalır.
+/// `yetismedi`: çizici önceki kareyi daha bitirmemişti (süresi arka planda geçer, ölçülemez); aralık yarı yarıya açılır, sonra yavaşça geri kapanır.
+fn kare_suresi(us: u64, yetismedi: bool) {
     use std::sync::atomic::Ordering::Relaxed;
     thread_local! { static ORT: Cell<u64> = const { Cell::new(2000) }; }
-    let o = (ORT.get() * 7 + us) / 8;
+    let o = if yetismedi { (ORT.get().max(4_000) * 3 / 2).min(25_000) } else { (ORT.get() * 15 + us) / 16 };
     ORT.set(o);
     KARE_ARALIK.store((o * 2).clamp(if hafif_kip() { 33_000 } else { 8_000 }, 50_000), Relaxed);
 }
@@ -599,10 +599,12 @@ pub(super) fn kirlileri_ciz(kapi: bool) {
     for _ in 0..if sinama { 3 } else { 1 } {
         let mut l: Vec<_> = pencereler().into_iter().filter(|p| (p.0.kirli.get() || p.0.sunulacak.get()) && p.cizilir()).collect();
         l.sort_by(|a, b| a.0.son_sunum.get().total_cmp(&b.0.son_sunum.get())); // en uzun bekleyen önce
+        let (bas, mut n, b0) = (std::time::Instant::now(), 0, bekletilen());
         for p in l {
             if kapi && !sinama && dongu::zaman() - p.0.son_sunum.get() < aralik - 0.001 { kare_iste(); continue }
-            if p.0.kirli.get() { p.ciz_kare() } else { p.sun() }
+            if p.0.kirli.get() { p.ciz_kare(); n += 1 } else { p.sun() }
         }
+        if n > 0 { kare_suresi(bas.elapsed().as_micros() as u64, bekletilen() != b0) }
     }
 }
 /// Kare saati: süren canlandırmaları ilerletir.
@@ -727,7 +729,10 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_GETOBJECT if l.0 as i32 == windows::Win32::UI::Accessibility::UiaRootObjectId => return super::erisim::yanitla(h, w, l),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
-                let _ = ValidateRect(Some(h), None);
+                // ValidateRect yetmez: hiç gösterilmemiş saydam (katmanlı) pencerenin bölgesi kirli kalır, ileti saniyede 200 bin kez döner, zamanlayıcılar durur
+                let mut b = PAINTSTRUCT::default();
+                BeginPaint(h, &mut b);
+                let _ = EndPaint(h, &b);
                 match aygit() { Ok(ay) if ay.dc.CheckDeviceState().is_ok_and(|b| b.as_bool()) => p.yenile(), _ => birazdan(|| aygit_kaybi(DXGI_ERROR_DEVICE_REMOVED)) }
             }
             WM_IME_STARTCOMPOSITION => {

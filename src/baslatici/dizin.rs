@@ -1,5 +1,5 @@
 //! Windows Search dizini (OLE DB). Tek iş parçacığı, yalnız en yeni istek: yazarken biriken sorgular atlanır. Hizmet kapalıysa ya da takılırsa yalnız burası bekler.
-use super::{dosyalar::{Dosya, Yanit}, esle::{self, Ad, Sorgu}};
+use super::{dosyalar::{Dosya, Yanit}, esle::{Ad, Sorgu}};
 use crate::cekirdek::kilit;
 use std::{sync::{Condvar, Mutex}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, System::{Com::*, Search::*}}, core::*};
@@ -157,7 +157,7 @@ impl Oturum {
 
 #[cfg(test)]
 mod sinama {
-    use super::*;
+    use super::{super::esle, *};
     #[test] fn sorgu_metni() {
         assert_eq!(temiz("ra\"p*or'"), "rapor"); let s = sql(&[vec!["a".into(), "b".into()], vec!["c".into()]]);
         assert!(s.contains("CONTAINS(System.FileName, '\"a*\" OR \"b*\"') AND CONTAINS(System.FileName, '\"c*\"')"), "{s}");

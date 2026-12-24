@@ -9,7 +9,7 @@ const ESKI: &str = "prtsc.txt";
 fn oku() -> Option<u32> { let (mut d, mut n) = (0u32, 4); (unsafe { RegGetValueW(HKEY_CURRENT_USER, YOL, AD, RRF_RT_REG_DWORD, None, Some(&mut d as *mut _ as _), Some(&mut n)) } == ERROR_SUCCESS).then_some(d) }
 fn yaz(d: Option<u32>) -> bool {
     let r = unsafe { match d { Some(d) => RegSetKeyValueW(HKEY_CURRENT_USER, YOL, AD, REG_DWORD.0, Some(&d as *const _ as _), 4), None => RegDeleteKeyValueW(HKEY_CURRENT_USER, YOL, AD) } };
-    unsafe { let _ = SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(YOL.0 as _)); }
+    unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(YOL.0 as _), SMTO_ABORTIFHUNG, 500, None); } // metin taşıyan ileti beklemeden yayınlanamaz
     r == ERROR_SUCCESS
 }
 /// Tuş, Windows'un kendi ekran görüntüsü aracına mı ayrılmış? Değer hiç yazılmamışsa Windows 11'de açık sayılır.

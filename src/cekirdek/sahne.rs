@@ -10,6 +10,13 @@ impl Sahne {
     pub fn al(p: Pencere) -> Sahne { p.goster(); let s = Sahne { p }; s.durul(); s }
     /// Bekleyen işler bitip çizim durulana kadar yürüt (en çok ~3 sn).
     pub fn durul(&self) { for _ in 0..4 { dongu::pompala(4); self.p.ciz_kare(); } }
+    /// Canlandırmalar açıkken, girdi gelmezse görünüm kaç saniyede durulur? 5 sn'de durulmuyorsa None: bitmeyen canlandırma işlemciyi yer.
+    pub fn durulma(&self) -> Option<f64> {
+        self.p.girdi(|g| g.sakin = false);
+        let r = (0..300).find(|_| { dongu::zaman_ileri(1000.0 / 60.0); dongu::isle(); self.p.ciz_kare(); !self.p.0.surer.get() }).map(|n| n as f64 / 60.0);
+        self.p.girdi(|g| g.sakin = true);
+        r
+    }
     pub fn bekle(&self, ms: u64, kosul: impl FnMut() -> bool) -> bool { let r = dongu::bekle(ms, kosul); self.durul(); r }
     pub fn zaman_ileri(&self, ms: f64) { dongu::zaman_ileri(ms); self.durul() }
     fn olay(&self, o: Olay) { kuyruga(self.p.no(), o); dongu::isle(); }

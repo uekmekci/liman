@@ -40,6 +40,13 @@ fn olc() -> Vec<(String, String, bool)> {
     yaz("İlk kare", format!("{d:.0} ms"), kare(&p) > 0 && d < 1000.0);
     dongu::pompala(120);
 
+    // gizli duran saydam pencere (gölge, saat) ileti fırtınası yaratmamalı: zamanlayıcılar durur, program donmuş görünür
+    let g = Pencere::ac(Ayar { gecirgen: true, yer: Some((-30_000, -20_000)), ..Ayar::yeni(Tur::Katman, "tanı", 100.0, 100.0) }, Olcu::default());
+    let (b, mut n) = (Instant::now(), 0);
+    unsafe { let mut m = MSG::default(); while b.elapsed() < Duration::from_millis(150) { if PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { n += 1; DispatchMessageW(&m); } else { std::thread::sleep(Duration::from_millis(1)) } } }
+    yaz("Gizli pencerede ileti", format!("{n}"), g.is_ok() && n < 500);
+    if let Ok(g) = g { g.kapat() }
+
     // çizim süresi
     let (k, b) = (120, Instant::now());
     for i in 0..k { p.ile::<Olcu, _>(|v, _| v.satir = i); p.ciz_kare(); }
@@ -63,6 +70,12 @@ fn olc() -> Vec<(String, String, bool)> {
     let n: Vec<u32> = l.iter().zip(&k0).map(|(p, k)| kare(p) - k).collect();
     let (az, cok, bek) = (n.iter().min().copied().unwrap_or(0), n.iter().max().copied().unwrap_or(0), pencere::bekletilen() - b0);
     yaz("Birlikte oynayan üç pencere", format!("{:.0} kare/sn, {bek} bekletme", az as f64 / 0.7), az * 10 >= cok * 8 && bek * 20 <= cok * 3);
+    // canlandırma sürerken tıklama: kare iletileri girdinin önüne geçmemeli
+    let b = Instant::now();
+    for (m, w) in [(WM_LBUTTONDOWN, 1), (WM_LBUTTONUP, 0)] { unsafe { let _ = PostMessageW(l.first().map(|p| p.hwnd()), m, WPARAM(w), LPARAM(20 | 20 << 16)); } }
+    dongu::bekle(2000, || l.first().and_then(|p| p.ile::<Olcu, _>(|v, _| v.tik.is_some())).unwrap_or(false));
+    let d = l.first().and_then(|p| p.ile::<Olcu, _>(|v, _| v.tik)).flatten().map(|t| ms(t - b));
+    yaz("Canlandırma sırasında tıklama", d.map_or("yanıt yok".into(), |d| format!("{d:.0} ms")), d.is_some_and(|d| d < 150.0));
     for p in l { p.kapat() }
     dongu::pompala(60);
 

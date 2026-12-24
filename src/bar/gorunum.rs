@@ -104,7 +104,7 @@ pub struct BarGorunum {
     surukle: Option<Surukle>,
     bekleyen: Option<(usize, f64)>, onizlenen: Option<usize>,
     /// Güneş çekiliyor: başladığı andaki masa saati farkı.
-    cekiliyor: bool, /** bırakıldı, yaylanıp dönüyor (başkasının çekişine karışmasın) */ donuyor: bool, icerde: bool, soruldu: f64,
+    cekiliyor: bool, /** bırakıldı, yaylanıp dönüyor (başkasının çekişine karışmasın) */ donuyor: bool, icerde: bool, dalga: f32, soruldu: f64,
 }
 
 /// Bar üzerindeki parçaların u konumları.
@@ -112,7 +112,7 @@ struct Yerlesim { o: f32, uzun: f32, ogeler: f32, medya: f32, medya_en: f32, gos
 
 impl BarGorunum {
     pub fn yeni(eylem: impl FnMut(Eylem, &Pencere) + 'static) -> BarGorunum {
-        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, soruldu: -9.0 }
+        BarGorunum { ogeler: vec![], medya: None, gosterge: None, yon: Yon::yeni(0), kip: 0, saydam: 0.10, buzlu: None, wifi: simge::WIFI, ses: simge::SES, saat: false, cubuk_gizli: true, acilis: false, baslatici_acik: false, cekili: false, cizgi: true, en_uzun: 1600.0, en_az: 0.0, eylem: Box::new(eylem), halkalar: vec![], surukle: None, bekleyen: None, onizlenen: None, cekiliyor: false, donuyor: false, icerde: false, dalga: 0.0, soruldu: -9.0 }
     }
     fn yerlesim(&self) -> Yerlesim {
         let dik = self.yon.dikey();
@@ -298,7 +298,8 @@ impl Gorunum for BarGorunum {
         let (hu, _) = yer.unwrap_or((uz / 2.0, 0.0));
         if icerde && !self.icerde { c.gi.yay_kur(kimlik("dalga-m"), hu) }
         self.icerde = icerde;
-        let m = if icerde { c.yaylan(kimlik("dalga-m"), hu, 680.0) } else { c.yaylan(kimlik("dalga-m"), hu.clamp(0.0, uz), 1.0) };
+        if icerde { self.dalga = c.yaylan(kimlik("dalga-m"), hu, 680.0) } // imleç çıkınca dalga olduğu yerde söner
+        let m = self.dalga.clamp(0.0, uz);
         let boy = c.yaylan_sonum(kimlik("dalga-b"), if icerde { b(6.0) } else { 0.0 }, 256.0, 0.75).max(0.0);
         self.halkalar.retain(|(_, t0)| z - t0 < 0.6);
         if !self.halkalar.is_empty() { c.surdur() }
@@ -596,6 +597,14 @@ pub mod sinama {
             sh.p.kapat(); sh.durul();
         }
         gok::ani_sabitle(None);
+    }
+    #[test] fn durulur() {
+        // fare girip çıkınca bar kısa sürede durulur: durmadan çizilen bar zayıf bilgisayarı yorar, sıcak tutar
+        sinama_baslat(); saatte(13.0, 0x2C5F7C);
+        let s = ac(ornek(|_, _| {}));
+        let k = s.bul("Paint").unwrap();
+        for (x, y) in [(k.mx(), k.my()), (k.mx() + 200.0, k.my()), (-200.0, -200.0)] { s.p.girdi(|g| g.sakin = false); s.fare(x, y); let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{d:?}") }
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
     #[test] fn etkilesim() {
         sinama_baslat();
