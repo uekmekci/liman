@@ -12,7 +12,7 @@ impl KlasorIcerik {
 impl Icerik for KlasorIcerik {
     const AD: &'static str = "Klasör";
     fn boyut(&self) -> (f32, f32) { let s = self.sutun(); (s as f32 * HUCRE.0 + 24.0, self.k.uyeler.len().div_ceil(s).clamp(1, 4) as f32 * HUCRE.1 + 60.0) }
-    fn etkinlesir(&self) -> bool { false }
+    // etkinleşir: dışarı tıklanınca ve Esc ile kapanır, üyeleri Tab ve Enter ile açılır
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
         let mut a = k.ic(12.0);
         c.yazi(a.ust(32.0).ic2(8.0, 0.0), &self.k.ad, yz(14.0).kalin(600));

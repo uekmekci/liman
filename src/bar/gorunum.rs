@@ -157,7 +157,7 @@ impl BarGorunum {
     }
 
     /// Başka pencereden (denetim merkezi, başlatıcı) sürüklenen kısayol barın üstünde mi? Yer pencere koordinatında; None: ayrıldı.
-    pub fn disaridan(&mut self, u: &Uyg, yer: Option<Vector2>) { self.surukle = yer.map(|y| Surukle { u: u.clone(), kaynak: None, yer: y, ara: self.ogeler.len(), birles: None }) }
+    pub fn disaridan(&mut self, u: &Uyg, yer: Option<Vector2>) { if self.surukle.as_ref().is_some_and(|s| s.kaynak.is_some()) { return } self.surukle = yer.map(|y| Surukle { u: u.clone(), kaynak: None, yer: y, ara: self.ogeler.len(), birles: None }) } // bardaki kendi sürüklemesine karışmaz
     /// Dışarıdan sürüklenen bırakıldı.
     pub fn disaridan_birak(&mut self, p: &Pencere) { if let Some(s) = self.surukle.take() { self.birak(s, p) } }
     fn birak(&mut self, s: Surukle, p: &Pencere) {
@@ -400,7 +400,7 @@ impl Gorunum for BarGorunum {
         let mut sag: Option<usize> = None;
         let mut uzerinde: Option<(usize, f32)> = None;
         let mut baslayan: Option<Surukle> = None;
-        let mut birakilan = false;
+        let (mut birakilan, mut tutuluyor) = (false, false);
         let kaynak = self.surukle.as_ref().and_then(|s| s.kaynak);
         for i in 0..self.ogeler.len() {
             // sürüklenen öğe çıkmış, ara açılmış gibi yerleş
@@ -416,7 +416,7 @@ impl Gorunum for BarGorunum {
             let e = c.bolge_ayrinti(kimlik(("oge", i)), k, Imlec::El, true, &ad, Rol::Dugme);
             if let Some((sx, sy)) = e.surukle { let f = c.fare().unwrap_or_default(); if self.surukle.is_none() && sx * sx + sy * sy > 100.0 { baslayan = Some(Surukle { u: og.u.clone(), kaynak: Some(i), yer: f, ara: i, birles: None }) } }
             birakilan |= e.birakti;
-            if kaynak == Some(i) { continue } // imleçle birlikte en son çizilir
+            if kaynak == Some(i) { tutuluyor = e.surukle.is_some() || e.birakti; continue } // imleçle birlikte en son çizilir
             let mut s = simge_yeri(c, u, b(SIMGE));
             // açılıyor: iki sekme, sonra işareti nefes alır; 10 sn'de vazgeçer
             let mut nefes = 0.0;
@@ -527,6 +527,8 @@ impl Gorunum for BarGorunum {
         }
 
         // ---------- sürükleme
+        // fare yakalaması başkasına geçti (Alt+Tab, sistem penceresi): bırakma gelmeyecek, simge imlece yapışık kalmasın
+        if kaynak.is_some() && !tutuluyor { self.surukle = None; c.surdur() }
         if let Some(s) = baslayan { self.yap(Eylem::OnizleBirak, &p); self.surukle = Some(s) }
         if let Some(s) = &mut self.surukle {
             if s.kaynak.is_some() { if let Some(f) = c.fare() { s.yer = f } }
@@ -643,6 +645,22 @@ pub mod sinama {
         assert_eq!(sira(&s), ["Ev", "Hesap Makinesi", "İş"]);
         s.sag_tikla("Ev"); sahne_bul::<MenuGorunum>().unwrap().tikla("Sabitlemeyi kaldır"); s.durul();
         assert_eq!(sira(&s), ["Hesap Makinesi", "İş"]);
+        s.p.kapat(); s.durul(); gok::ani_sabitle(None);
+    }
+    #[test] fn yarim_kalan_surukleme() {
+        // sürüklerken fare yakalaması başkasına geçerse (Alt+Tab, sistem penceresi) bırakma hiç gelmez: simge imlece yapışık kalmasın
+        sinama_baslat(); saatte(12.0, 0x5B3A6E);
+        let s = ac(ornek(|_, _| {}));
+        let (a, b) = (s.bul("Paint").unwrap(), s.bul("Dosyalar").unwrap());
+        s.bas(Dugme::Sol, a.mx(), a.my()); s.fare(a.mx() - 40.0, a.my()); s.fare(b.mx() + 30.0, b.my());
+        assert!(s.p.ile::<BarGorunum, _>(|v, _| v.surukle.is_some()).unwrap());
+        s.p.girdi(|g| g.basmayi_birak()); s.fare(b.mx() + 31.0, b.my());
+        assert!(s.p.ile::<BarGorunum, _>(|v, _| v.surukle.is_none()).unwrap(), "vazgeçilen sürükleme temizlenir");
+        assert_eq!(s.p.ile::<BarGorunum, _>(|v, _| v.ogeler[0].u.ad.clone()).unwrap(), "Dosyalar", "sıra değişmez");
+        // panelden gelen sürükleme: panel bırakmadan kapanırsa kabuk temizler; bardaki kendi sürüklemesine dokunmaz
+        s.p.ile::<BarGorunum, _>(|v, _| { v.disaridan(&Uyg::yeni("", "wbd:kilit"), Some(n(300.0, 40.0))); v.disaridan(&Uyg::default(), None) });
+        assert!(s.p.ile::<BarGorunum, _>(|v, _| v.surukle.is_none()).unwrap());
+        assert!(s.durulma().is_some_and(|d| d < 1.5));
         s.p.kapat(); s.durul(); gok::ani_sabitle(None);
     }
     #[test] fn etkilesim() {
