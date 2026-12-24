@@ -396,16 +396,17 @@ pub fn kabuk_bekle_esz() -> bool {
 }
 /// 2.x kopyası zorla kapatıldı: gizlediği çubuğu gösterir, kendiliğinden gizlenmeyi kapatır.
 pub fn eskiden_kalani_goster_esz() { if !sinamada() { geri(&mut Win::default(), Some(0), true); } }
-/// Eşzamanlı geri yükleme: `--geri`, çöküş ve çıkış yolu. Explorer donmuşsa en çok 3 sn bekletir (`--geri` 15 sn); kalanını bekçi tamamlar.
-pub fn geri_yukle_esz() {
-    if sinamada() { return }
+/// Eşzamanlı geri yükleme: `--geri`, çöküş ve çıkış yolu. Explorer donmuşsa en çok 3 sn bekletir (`--geri` 15 sn); kalanını bekçi tamamlar. false: çubuk daha gelmedi, kaydı duruyor.
+pub fn geri_yukle_esz() -> bool {
+    if sinamada() { return true }
     BITTI.store(true, SeqCst);
     let zorla = std::env::args().any(|a| a == "--geri" || a == "--kaldir");
     let hatira = Some(HATIRA.swap(u32::MAX, SeqCst)).filter(|h| *h != u32::MAX);
     let (tx, rx) = mpsc::channel();
-    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { let mut d = Win::default(); let h = hatira.or_else(|| zorla.then(|| zorla_hatira(&d))); geri(&mut d, h, true); let _ = tx.send(()); });
-    let _ = rx.recv_timeout(Duration::from_secs(if zorla { 15 } else { 3 }));
+    let _ = std::thread::Builder::new().name("geri".into()).spawn(move || { let mut d = Win::default(); let h = hatira.or_else(|| zorla.then(|| zorla_hatira(&d))); let _ = tx.send(geri(&mut d, h, true)); });
+    let oldu = rx.recv_timeout(Duration::from_secs(if zorla { 15 } else { 3 })) == Ok(true);
     GIZLI.store(false, SeqCst);
+    oldu || Win::default().kayit().is_none()
 }
 /// Yanıt gelmeyen yoklamalar arası (ms). Takılı pencerede yoklama beklemeden döner: 4 kayıp ≈ 15 sn (çubuk gösterilir), 20 kayıp ≈ 1 dk (yeniden başlatılır).
 const KAYIP_ARA: u32 = 3000;

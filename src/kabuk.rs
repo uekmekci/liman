@@ -544,7 +544,7 @@ pub fn calistir(acilista: &[String]) -> ! {
         SistemOlay::Saat => { ayarlar::uygula() }
         SistemOlay::BizimAyar => ayarlar::yenile(),
         SistemOlay::Ayar => { ile(|k| k.yerlestir()); } // çalışma alanı değişmiş olabilir
-        SistemOlay::Kapaniyor => { ayarlar::bosalt_esz(); cubuk::geri_yukle_esz() }
+        SistemOlay::Kapaniyor => { ayarlar::bosalt_esz(); cubuk::geri_yukle_esz(); }
         _ => {}
     });
     fn gun() { sonra(240_000, || { if dongu::ekran_acik() { ayarlar::uygula() } gun() }); } // gün ilerledikçe ışığın tonu
@@ -572,7 +572,8 @@ pub fn kaldir() {
     let mut l = Vec::new();
     tek::gonder_esz("kabuk", &["cik".into()]); // kabuk kendi yoluyla çıkar
     if tek::kapat_hepsini_esz(Duration::from_secs(10)) { return soyle("Win Bar Desktop'ın bir penceresi hâlâ açık (ör. süren bir kopyalama).\n\nO iş bitince pencereyi kapatıp yeniden dene. Henüz bir şey değiştirilmedi.") }
-    cubuk::geri_yukle_esz();
+    // kaydı silersek kullanıcının asıl ayarı da gider
+    if !cubuk::geri_yukle_esz() { return soyle("Windows Gezgini yanıt vermediği için Windows görev çubuğu geri getirilemedi.\n\nGörev Yöneticisi'nden Windows Gezgini'ni yeniden başlatıp yeniden dene. Başka bir şey değiştirilmedi.") }
     l.push("Windows görev çubuğu yerinde.");
     let (acilis, gezgin) = acilis::kaldir_esz();
     if acilis { l.push("Windows ile birlikte açılmıyor.") }
