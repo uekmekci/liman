@@ -11,3 +11,5 @@
 - yakala: yinele + yazı düzenleme çökmesi, çift çıkış, 6 sn zamanlayıcı yarışı, fare→piksel yuvarlama
 - yakala: çok ekranda her fare hareketinde hepsini_yenile, tek_is arayüzde iş parçacığı, durulma sınamaları
 - görüntüler (J), ölü kod (I), AltGr, igne DPI
+## İkinci avcı
+Düzeltildi: bildirim/geri sayım çizilmeden de biter. Sırada: hesap üs/kalan duyarlığı, uzun yapıştırma, farklı kaydet geçici adı, yazı kutusu geri alma karışması, ok tuşu geri alma, iğne açılamazsa.

@@ -292,6 +292,22 @@ mod sinama {
         sure_doldu(b); assert!(!suruyor(b)); bildirim_bekle("sure", "Ekran görüntüsü alınamadı"); bildirim::kapat(); dongu::pompala(10);
         gok::ani_sabitle(None);
     }
+    /// Ekran kapalıyken (kilit, uyku, düşen çizim aygıtı) kare çizilmez: bildirim ve geri sayım yine kendiliğinden biter, süreç açık kalmaz.
+    #[test] fn cizilmeyen_bildirim_kapanir() {
+        sinama_baslat(); saatte(22.0, 0x5B3A6E);
+        let ileri = |ms: f64| { dongu::zaman_ileri(ms); dongu::pompala(20) };
+        let n0 = CANLI.load(SeqCst);
+        ac(vec![], vec![], Tercih::default(), (0, 0)); dongu::pompala(20); assert_eq!(CANLI.load(SeqCst), n0 + 1);
+        ileri(8000.0); assert_eq!(CANLI.load(SeqCst), n0 + 1, "okunmadan kapandı");
+        ileri(4200.0); ileri(300.0); assert_eq!(CANLI.load(SeqCst), n0, "çizilmeyen bildirim süreci açık tuttu");
+        let c = Rc::new(Cell::new(0)); let k = c.clone(); bildirim::say(3, move |v| if v { k.set(k.get() + 1) });
+        ileri(3100.0); assert_eq!(c.get(), 1, "çizilmeyen geri sayım bitmedi");
+        // fare üstünde dururken bekler ama sonsuza kadar değil; o sırada kare de çizmez
+        tamam("Kopyalandı", "445 × 196", None, vec![]); let b = bildirim_bekle("kopya", "Kopyalandı");
+        b.fare(100.0, 60.0); assert!(b.durulma().is_some_and(|x| x < 0.5)); for _ in 0..5 { ileri(1500.0) } assert!(b.p.acik() && b.p.gorunur(), "okunurken kapandı");
+        for _ in 0..30 { ileri(2600.0) } assert!(!b.p.acik(), "unutulan fare bildirimi hiç kapatmadı");
+        gok::ani_sabitle(None);
+    }
     #[test] fn geri_sayim() {
         sinama_baslat(); saatte(7.6, 0x3A4A6B);
         let c = Rc::new(RefCell::new(vec![]));
