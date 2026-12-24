@@ -186,27 +186,37 @@ fn sakla_oku(m: &str) -> Option<Hava> {
 pub fn sakli_gok() -> Option<((f64, f64), f32)> { sakli().map(sakliyi_al) }
 fn sakliyi_al(h: Hava) -> ((f64, f64), f32) {
     let s = ((h.yer.enlem, h.yer.boylam), h.anlik(gok::unix()).map_or(0.0, |s| s.bulut));
-    if h.yer.kaynak == ayarlar::al().sehir.trim() { ile(|d| if d.hava.is_none() { (d.hava, d.bulut) = (Some(Rc::new(h)), Some(s.1)) }) }
+    if h.yer.kaynak == ayarlar::al().sehir.trim() { ile(|d| if d.hava.is_none() { (d.hava, d.gok) = (Some(Rc::new(h)), Some(s)) }) }
     s
 }
 fn sakli() -> Option<Hava> { match ayar::oku_dosya(&ayar::yerel_yol(DOSYA)) { ayar::Okuma::Metin(m) => sakla_oku(&m), _ => None } }
 
 // ---------- arayüz tarafı
 #[derive(Default)]
-struct Durum { hava: Option<Rc<Hava>>, hata: Option<Hata>, suruyor: bool, /** şehir değişti: süren isteğin sonucu geçersiz */ eskidi: bool, kez: usize, zamanlayici: usize, /** sıradaki yenilemenin vakti (Unix sn) */ vade: i64, sehir: String, bulut: Option<f32> }
+struct Durum { hava: Option<Rc<Hava>>, hata: Option<Hata>, suruyor: bool, /** şehir değişti: süren isteğin sonucu geçersiz */ eskidi: bool, kez: usize, zamanlayici: usize, /** sıradaki yenilemenin vakti (Unix sn) */ vade: i64, sehir: String, /** göğe en son verilen konum ve bulut; süren geçişin numarası */ gok: Option<((f64, f64), f32)>, gok_no: u32 }
 thread_local! { static D: RefCell<Durum> = RefCell::default(); }
 fn ile<R>(f: impl FnOnce(&mut Durum) -> R) -> R { D.with(|d| f(&mut d.borrow_mut())) }
 /// Elde ne varsa: (veri, son hata, şu an indiriliyor mu).
 pub fn al() -> (Option<Rc<Hava>>, Option<Hata>, bool) { ile(|d| (d.hava.clone(), d.hata, d.suruyor)) }
 /// Göğe masanın saatindeki bulutu verir; değiştiyse ışık yeniden hesaplanır.
-pub fn goge_ver() {
+pub fn goge_ver() { goge(!pencere::canlandirma_kapali()) }
+/// Yer değişince (ilk açılışta konum sonradan gelir) güneş ve vurgu rengi oraya sıçramaz: 400 ms'de, aradaki yerlerden geçerek varır.
+fn goge(canli: bool) {
     let Some(h) = al().0 else { return };
-    let b = h.anlik(gok::unix()).map_or(0.0, |s| s.bulut);
-    let k = (h.yer.enlem, h.yer.boylam);
-    if ile(|d| d.bulut.replace(b)) != Some(b) || gok::konum() != k { gok::kur(k, b); ayarlar::uygula() }
+    let (k, b) = ((h.yer.enlem, h.yer.boylam), h.anlik(gok::unix()).map_or(0.0, |s| s.bulut));
+    if ile(|d| d.gok.replace((k, b))) == Some((k, b)) { return }
+    let (e, no) = (gok::konum(), ile(|d| { d.gok_no += 1; d.gok_no }));
+    fn adim(i: u32, no: u32, e: (f64, f64), k: (f64, f64), b: f32) {
+        if ile(|d| d.gok_no) != no { return }
+        let t = i as f64 / 8.0;
+        gok::kur(if i >= 8 { k } else { (e.0 + (k.0 - e.0) * t, e.1 + (k.1 - e.1) * t) }, b);
+        ayarlar::uygula();
+        if i < 8 { sonra(50, move || adim(i + 1, no, e, k, b)); }
+    }
+    adim(if canli && e != k { 1 } else { 8 }, no, e, k, b)
 }
 pub fn koy(s: Sonuc<Hava>) {
-    ile(|d| match s { Ok(h) => (d.hava, d.hata, d.bulut) = (Some(Rc::new(h)), None, None), Err(e) => d.hata = Some(e) });
+    ile(|d| match s { Ok(h) => (d.hava, d.hata, d.gok) = (Some(Rc::new(h)), None, None), Err(e) => d.hata = Some(e) });
     goge_ver();
     birazdan(super::yerlestir);
     hepsini_yenile();
@@ -317,6 +327,19 @@ pub mod sinama {
         ile(|d| d.suruyor = true); assert!(!gecikti());
         ile(|d| (d.suruyor, d.vade) = (false, simdi() + 60)); assert!(!gecikti());
         sifirla();
+    }
+    #[test] fn konum_gecisi() {
+        crate::cekirdek::sinama_baslat();
+        let ver = |e: f64, b: f64, canli: bool| { let mut h = Hava::coz(ORNEK).unwrap(); (h.yer.enlem, h.yer.boylam) = (e, b); ile(|d| (d.hava, d.gok) = (Some(Rc::new(h)), None)); goge(canli) };
+        sifirla(); gok::kur((41.0, 29.0), 0.0);
+        // konum sonradan gelince gök oraya sıçramaz: sekiz adımda varır ve durur
+        ver(39.0, 43.0, true); let ilk = gok::konum(); assert!((ilk.1 - 29.0).abs() < 2.0 && ilk != (41.0, 29.0), "{ilk:?}");
+        let mut once = ilk.1; for _ in 0..7 { dongu::zaman_ileri(50.0); dongu::pompala(0); let y = gok::konum().1; assert!(y > once && y - once < 2.0); once = y }
+        assert_eq!(gok::konum(), (39.0, 43.0)); goge(true); dongu::zaman_ileri(200.0); dongu::pompala(0); assert_eq!(gok::konum(), (39.0, 43.0));
+        // geçiş sürerken yeni yer: eskisi bırakılır; canlandırma kapalıyken tek adım
+        ver(41.0, 29.0, true); dongu::zaman_ileri(120.0); dongu::pompala(0); ver(38.0, 27.0, false); assert_eq!(gok::konum(), (38.0, 27.0));
+        dongu::zaman_ileri(600.0); dongu::pompala(0); assert_eq!(gok::konum(), (38.0, 27.0));
+        sifirla(); gok::kur(gok::VARSAYILAN, 0.0); ayarlar::uygula();
     }
     #[test] fn sakli_veri_ilk_karede() {
         crate::cekirdek::sinama_baslat();
