@@ -120,7 +120,7 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
     o
 }
 /// Aynı birimde yer değiştirme. Farklı birim: Err(17).
-fn yerinden_al(k: &str, h: &str, degistir: bool) -> std::result::Result<(), u32> {
+pub fn yerinden_al(k: &str, h: &str, degistir: bool) -> std::result::Result<(), u32> {
     let dene = || unsafe { MoveFileExW(&w(k), &w(h), if degistir { MOVEFILE_REPLACE_EXISTING } else { Default::default() }) }.map_err(|e| kod(&e));
     match dene() {
         Err(5) if degistir => { salt_okunuru_kaldir(h); dene() }
@@ -129,7 +129,7 @@ fn yerinden_al(k: &str, h: &str, degistir: bool) -> std::result::Result<(), u32>
     }
 }
 fn salt_okunuru_kaldir(y: &str) { if let Ok(a) = oznitelik(y) { if a & FILE_ATTRIBUTE_READONLY.0 != 0 { unsafe { let _ = SetFileAttributesW(&w(y), FILE_FLAGS_AND_ATTRIBUTES(a & !FILE_ATTRIBUTE_READONLY.0)); } } } }
-fn rastgele() -> String { use std::hash::{BuildHasher, Hasher}; format!("{:012x}", std::collections::hash_map::RandomState::new().build_hasher().finish() >> 16) }
+pub fn rastgele() -> String { use std::hash::{BuildHasher, Hasher}; format!("{:012x}", std::collections::hash_map::RandomState::new().build_hasher().finish() >> 16) }
 
 /// Kopyalama aşaması: önce klasörler, sonra dosyalar (diskin kaldırdığı kadar iş parçacığıyla), en son klasör tarihleri ve kaynakların silinmesi.
 fn aktar(i: &Is, plan: &[Kalem], tasi: bool, ne: &'static str, o: &mut Olan, bozuk: &mut [bool]) {
