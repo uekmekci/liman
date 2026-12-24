@@ -10,11 +10,11 @@ const BOY: f32 = 140.0;
 const INCE: f32 = 30.0;
 
 #[derive(Default)]
-pub struct Parca { m: Option<MedyaDurum>, /** duraklatıldığı an */ durdu: f64, acik: bool, cikti: Option<f64> }
+pub struct Parca { m: Option<MedyaDurum>, /** duraklatıldığı an */ durdu: Option<f64>, acik: bool, cikti: Option<f64> }
 impl Parca {
-    pub fn kur(&mut self, m: Option<MedyaDurum>) { if self.m.as_ref().is_some_and(|x| x.caliyor) && m.as_ref().is_some_and(|x| !x.caliyor) { self.durdu = zaman() } self.m = m }
+    pub fn kur(&mut self, m: Option<MedyaDurum>) { if self.m.as_ref().is_some_and(|x| x.caliyor) && m.as_ref().is_some_and(|x| !x.caliyor) { self.durdu = Some(zaman()) } self.m = m }
     /// Çalıyor ya da yeni duraklatıldı (hemen kaybolmasın, yanlışlıkla durdurulan geri başlatılabilsin).
-    fn var(&self) -> bool { self.m.as_ref().is_some_and(|m| m.caliyor || self.acik || zaman() - self.durdu < 60.0) }
+    fn var(&self) -> bool { self.m.as_ref().is_some_and(|m| m.caliyor || self.acik || self.durdu.is_some_and(|d| zaman() - d < 60.0)) }
 }
 thread_local! { static CAGRILDI: Cell<bool> = const { Cell::new(false) }; static YOKLUYOR: Cell<bool> = const { Cell::new(false) }; }
 

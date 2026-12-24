@@ -21,6 +21,9 @@ pub fn bagla(p: &Pencere) {
         let _ = DwmSetWindowAttribute(p.hwnd(), DWMWA_EXCLUDED_FROM_PEEK, &evet as *const _ as _, 4);
     }
 }
+/// `ust`, `alt`ın (ikisi de bizim) hep üstünde durur: Windows sahiplenilen pencereyi sahibinin altına indirmez. Sıra, hangisinin ilk karesinin
+/// önce ekrana çıktığına kalmaz ("hep üstte" iki pencereden geç çıkan öne geçer; panelin gölgesi panelin önüne geçip onu karartabiliyordu).
+pub fn sahiplen(ust: &Pencere, alt: &Pencere) { if !sinamada() { unsafe { SetWindowLongPtrW(ust.hwnd(), GWLP_HWNDPARENT, alt.hwnd().0 as isize); } } }
 const BAYRAK: SET_WINDOW_POS_FLAGS = SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_NOOWNERZORDER.0 | SWP_NOACTIVATE.0 | SWP_NOSENDCHANGING.0);
 /// Henüz görünmeyen penceremizi hemen en alta koyar: açık bir programın önünde bir an bile belirmesin.
 pub fn alta(p: &Pencere) { if !sinamada() { unsafe { let _ = SetWindowPos(p.hwnd(), Some(HWND_BOTTOM), 0, 0, 0, 0, BAYRAK); } } }

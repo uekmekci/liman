@@ -12,14 +12,17 @@ const YAGMUR: Renk = Renk::h(0x8CBEF5);
 #[derive(Default)]
 pub struct Tahmin { sec: usize }
 
+thread_local! { static ACILDI: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::NEG_INFINITY) }; }
 /// Karta tıklandı: açıksa kapat, kapalıysa kartın yanında aç.
 pub fn degistir() {
     let Some(p) = pencereler() else { return };
-    if p.tahmin.gorunur() { return kapat(&p.tahmin) }
+    // masaüstünde çift tıklama alışkanlıktır: ikinci tık yeni açılanı kapatmasın
+    if p.tahmin.gorunur() { if dongu::zaman() - ACILDI.get() > 0.5 { kapat(&p.tahmin) } return }
+    ACILDI.set(dongu::zaman());
     let o = p.kart.olcek();
     let ((kx, ky), (kw, kh), (ex, ey, ew, eh)) = (p.kart.yer(), p.kart.boyut_px(), pencere::ekran(p.kart.hwnd()).1);
     let px = |v: f32| (v * o).round() as i32;
-    let (w, h, b) = (px(EN).min(ew - px(20.0)), px(BOY), px(10.0));
+    let (w, h, b) = (px(EN).min(ew - px(20.0)), px(BOY).min(eh - px(20.0)), px(10.0));
     // kartın solunda; sığmazsa altında
     let (x, y) = if kx - b - w >= ex + b { (kx - b - w, ky) } else { (kx + kw - w, ky + kh + b) };
     p.tahmin.ile::<Tahmin, _>(|v, _| v.sec = 0);
@@ -50,9 +53,8 @@ fn egri(y: &mut ciz::YolKurucu, n: &[(f32, f32)]) {
 
 impl Tahmin {
     #[cfg(test)] pub fn secili(&self) -> usize { self.sec }
-    fn gunler(&mut self, c: &mut Ciz, a: Kutu, h: &Hava, u: i64) {
+    fn gunler(&mut self, c: &mut Ciz, a: Kutu, h: &Hava, l: &[Gun], u: i64) {
         let t = t();
-        let l = &h.gunler;
         let (etiket, alan) = (kutu(a.x, a.y, 54.0, a.h), kutu(a.x + 54.0, a.y, a.w - 54.0, a.h));
         let col = |i: usize| alan.sutun(i, l.len(), 0.0);
         // ---------- seçim levhası
@@ -104,9 +106,8 @@ impl Tahmin {
         for (y, m) in [(cizgi + 32.0, "Yağış"), (cizgi + 54.0, "Rüzgâr")] { c.yazi(kutu(etiket.x, y, etiket.w, 16.0), m, yz(12.0).renk(t.soluk)); }
         if let Some(i) = sec { self.sec = i; c.surdur() }
     }
-    fn ayrinti(&self, c: &mut Ciz, mut a: Kutu, h: &Hava, u: i64) {
+    fn ayrinti(&self, c: &mut Ciz, mut a: Kutu, h: &Hava, g: &Gun, u: i64) {
         let t = t();
-        let g = &h.gunler[self.sec];
         // ---------- söz
         let mut s = a.sol(216.0);
         c.yazi(s.ust(22.0), &veri::tarih_yazisi(g.tarih), yz(15.0).kalin(600).renk(t.yazi)); s.ust(4.0);
@@ -149,29 +150,31 @@ impl Gorunum for Tahmin {
         c.dolgu(k, KOSE, t.panel);
         let (hava, hata, suruyor) = veri::al();
         let mut a = k.ic2(24.0, 18.0);
-        let Some(h) = hava.filter(|h: &Rc<Hava>| !h.gunler.is_empty()) else {
+        // günler gerçek bugünden başlar: gece yarısından sonra ya da eski veride dün "Bugün" olmaz
+        let Some(h) = hava.filter(|h: &Rc<Hava>| !h.gunler_den(u - gok::kayma()).is_empty()) else {
             let mut o = a.ortala(320.0, 132.0);
             c.simge(o.ust(40.0).ortala(36.0, 36.0), simge::BULUT, t.soluk); o.ust(12.0);
             c.yazi(o.ust(24.0), if hata.is_some() { "Tahmin alınamadı" } else { "Tahmin alınıyor…" }, yz(15.0).kalin(600).orta().renk(t.yazi)); o.ust(16.0);
             if !suruyor && hata.is_some() && c.dugme(o.ust(36.0).ortala(150.0, 36.0), Some(simge::YENILE), "Yeniden dene", false).tik { veri::yenile() }
             return;
         };
-        self.sec = self.sec.min(h.gunler.len() - 1);
+        let l = h.gunler_den(u - gok::kayma());
+        self.sec = self.sec.min(l.len() - 1);
         let mut b = a.ust(30.0);
         c.yazi(b, &{ let y = u - gok::kayma() - h.an; if y < 90 { "Az önce güncellendi".into() } else { format!("{} önce güncellendi", gok::kalan(y)) } }, yz(12.0).sona().renk(t.soluk));
         let y20 = yz(20.0).baslik().kalin(500).renk(t.yazi);
         let w = olc(&h.yer.ad, y20).0.min(380.0);
         c.yazi(b.sol(w), &h.yer.ad, y20); b.sol(10.0);
-        c.yazi(b.kay(0.0, 2.0), &format!("{} günlük tahmin", h.gunler.len()), yz(13.0).renk(t.soluk));
+        c.yazi(b.kay(0.0, 2.0), &format!("{} günlük tahmin", l.len()), yz(13.0).renk(t.soluk));
         a.ust(10.0);
-        self.gunler(c, a.ust(292.0), &h, u);
+        self.gunler(c, a.ust(292.0), &h, l, u);
         a.ust(14.0); c.ayrac_y(a.x, a.y, a.w, t.cizgi); a.ust(14.0);
-        self.ayrinti(c, a, &h, u);
+        self.ayrinti(c, a, &h, &l[self.sec], u);
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         match o {
             Olay::Etkin(false) => { let p = p.clone(); birazdan(move || kapat(&p)); true }
-            Olay::Tus { tus, .. } => { let son = veri::al().0.map_or(0, |h| h.gunler.len().saturating_sub(1)); match VIRTUAL_KEY(*tus) { VK_ESCAPE => { let p = p.clone(); birazdan(move || kapat(&p)) } VK_LEFT => self.sec = self.sec.saturating_sub(1), VK_RIGHT => self.sec = (self.sec + 1).min(son), VK_HOME => self.sec = 0, VK_END => self.sec = son, _ => return false } true }
+            Olay::Tus { tus, .. } => { let son = veri::al().0.map_or(0, |h| h.gunler_den(gok::unix() - gok::kayma()).len().saturating_sub(1)); match VIRTUAL_KEY(*tus) { VK_ESCAPE => { let p = p.clone(); birazdan(move || kapat(&p)) } VK_LEFT => self.sec = self.sec.saturating_sub(1), VK_RIGHT => self.sec = (self.sec + 1).min(son), VK_HOME => self.sec = 0, VK_END => self.sec = son, _ => return false } true }
             _ => false,
         }
     }

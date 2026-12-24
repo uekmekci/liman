@@ -23,7 +23,9 @@ fn al_esz(sunucu: &str, yol: &str) -> Option<String> {
         WinHttpQueryHeaders(i.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut kod as *mut _ as _), &mut n, std::ptr::null_mut()).ok()?;
         if kod != 200 { return None }
         let (mut v, mut t) = (Vec::new(), [0u8; 4096]);
-        while v.len() < 65_536 { let mut n = 0; WinHttpReadData(i.0, t.as_mut_ptr() as _, t.len() as u32, &mut n).ok()?; if n == 0 { break } v.extend_from_slice(&t[..n as usize]) }
+        let bas = std::time::Instant::now();
+        // damla damla gelen yanıt aramayı dakikalarca "Aranıyor"da tutmasın
+        while v.len() < 65_536 && bas.elapsed().as_secs() < 10 { let mut n = 0; WinHttpReadData(i.0, t.as_mut_ptr() as _, t.len() as u32, &mut n).ok()?; if n == 0 { break } v.extend_from_slice(&t[..n as usize]) }
         Some(String::from_utf8_lossy(&v).into_owned())
     }
 }
@@ -44,7 +46,9 @@ fn coz(j: &str) -> Option<Yer> {
     let bolge = ["admin1", "country"].iter().filter_map(|k| metin(i, k)).filter(|b| *b != ad).collect::<Vec<_>>().join(", ");
     Some(Yer { ad, bolge })
 }
-pub fn ara_esz(ad: &str) -> std::result::Result<Yer, Hata> { coz(&al_esz("geocoding-api.open-meteo.com", &format!("/v1/search?count=1&language=tr&name={}", kacir(ad))).ok_or(Hata::Ag)?).ok_or(Hata::Yok) }
+pub fn ara_esz(ad: &str) -> std::result::Result<Yer, Hata> { sonuc(al_esz("geocoding-api.open-meteo.com", &format!("/v1/search?count=1&language=tr&name={}", kacir(ad)))) }
+/// JSON olmayan 200 yanıtı (otel / kafe ağının giriş sayfası) "böyle bir yer yok" değil, bağlantı sorunudur.
+fn sonuc(govde: Option<String>) -> std::result::Result<Yer, Hata> { let g = govde.filter(|g| g.trim_start_matches('\u{feff}').trim_start().starts_with('{')).ok_or(Hata::Ag)?; coz(&g).ok_or(Hata::Yok) }
 
 #[cfg(test)]
 mod sinama {
@@ -54,6 +58,10 @@ mod sinama {
         assert_eq!(coz(j).unwrap(), Yer { ad: "Kadıköy".into(), bolge: "\"İstanbul\", Türkiye".into() });
         assert!(coz(r#"{"generationtime_ms":0.3}"#).is_none()); assert!(coz(r#"{"results":[{"name":"x"#).is_none()); assert!(coz("").is_none());
         assert_eq!(kacir("Çan 1&"), "%C3%87an%201%26");
+        assert_eq!(sonuc(Some(j.into())).map(|y| y.ad).as_deref(), Ok("Kadıköy")); assert_eq!(sonuc(Some(r#"{"generationtime_ms":0.3}"#.into())), Err(Hata::Yok));
+        for g in [None, Some("<html><body>Oturum açın: \"results\":[{\"name\":\"x\",\"latitude\":1,\"longitude\":1}]</body></html>"), Some(""), Some("\0\0")] { assert_eq!(sonuc(g.map(String::from)), Err(Hata::Ag)) }
+        // bozuk yanıt çökertmez
+        for g in [r#"{"results":[{"name":"\u"#, r#"{"results":[{"name":"\ud83d","latitude":1,"longitude":2}]}"#, r#"{"results":[{"name":"a\"#, r#"{"results":[{"name":"ğ","latitude":"#, r#"{"results":"name":"latitude":"longitude":"#] { let _ = sonuc(Some(g.into())); for i in (0..g.len()).filter(|i| g.is_char_boundary(*i)) { let _ = coz(&g[..i]); let _ = coz(&g[i..]); } }
     }
     /// Elle: `cargo test ag_uzerinden -- --ignored`
     #[test] #[ignore] fn ag_uzerinden() { let y = ara_esz("Ankara").unwrap(); assert_eq!(y.ad, "Ankara"); assert_eq!(y.bolge, "Türkiye"); assert_eq!(ara_esz("qqzzxx"), Err(Hata::Yok)); }

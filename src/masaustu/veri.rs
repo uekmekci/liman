@@ -60,21 +60,21 @@ pub fn yon_adi(d: f32) -> &'static str { ["kuzeyden", "kuzeydoğudan", "doğudan
 impl Hava {
     pub fn coz(m: &str) -> Option<Hava> {
         let j = J::coz(m)?;
-        let fark = j.al("utc_offset_seconds").sayi().unwrap_or(0.0) as i64;
+        let fark = j.al("utc_offset_seconds").sayi().unwrap_or(0.0).clamp(-64_800.0, 64_800.0) as i64;
         let s = j.al("current");
-        let mut simdi = Saatlik { sicaklik: s.al("temperature_2m").sayi()? as f32, kod: s.al("weather_code").sayi()? as u16, yagis: 0, bulut: s.al("cloud_cover").sayi().unwrap_or(0.0) as f32 / 100.0 };
+        let mut simdi = Saatlik { sicaklik: s.al("temperature_2m").sayi()? as f32, kod: s.al("weather_code").sayi()? as u16, yagis: 0, bulut: (s.al("cloud_cover").sayi().unwrap_or(0.0) as f32 / 100.0).clamp(0.0, 1.0) };
         if let Some(k) = std::env::var("KABUK_HAVA").ok().and_then(|k| k.parse().ok()) { simdi.kod = k }
         let suan = tarih(s.al("time").yazi()?)?;
         let h = j.al("hourly");
         let say = |o: &J, ad: &str, i: usize| o.al(ad).ogesi(i).sayi().map(|v| v as f32);
         let bas = h.al("time").ogesi(0).yazi().and_then(tarih).unwrap_or(0) - fark;
-        let saatler = (0..h.al("time").boy()).map(|i| Some(Saatlik { sicaklik: say(h, "temperature_2m", i)?, kod: say(h, "weather_code", i).unwrap_or(simdi.kod as f32) as u16, yagis: say(h, "precipitation_probability", i).unwrap_or(0.0) as u8, bulut: say(h, "cloud_cover", i).unwrap_or(0.0) / 100.0 })).collect();
+        let saatler = (0..h.al("time").boy()).map(|i| Some(Saatlik { sicaklik: say(h, "temperature_2m", i)?, kod: say(h, "weather_code", i).unwrap_or(simdi.kod as f32) as u16, yagis: say(h, "precipitation_probability", i).unwrap_or(0.0) as u8, bulut: (say(h, "cloud_cover", i).unwrap_or(0.0) / 100.0).clamp(0.0, 1.0) })).collect();
         let g = j.al("daily");
         let an = |ad: &str, i: usize| g.al(ad).ogesi(i).yazi().and_then(tarih).map(|t| t - fark);
         let gunler = (0..g.al("time").boy()).filter_map(|i| {
             let t = tarih(g.al("time").ogesi(i).yazi()?)? / 86_400;
             Some(Gun { tarih: t, kod: say(g, "weather_code", i)? as u16, en_az: say(g, "temperature_2m_min", i)?, en_cok: say(g, "temperature_2m_max", i)?, yagis: say(g, "precipitation_probability_max", i).unwrap_or(0.0) as u8, miktar: say(g, "precipitation_sum", i).unwrap_or(0.0), ruzgar: say(g, "wind_speed_10m_max", i).unwrap_or(0.0), yon: say(g, "wind_direction_10m_dominant", i), dogus: an("sunrise", i), batis: an("sunset", i) })
-        }).filter(|g| g.tarih >= suan / 86_400).collect();
+        }).filter(|g| g.tarih >= suan / 86_400).take(16).collect();
         Some(Hava { yer: Yer::default(), an: suan - fark, fark, simdi, bas, saatler, gunler })
     }
     pub fn saat(&self, u: i64) -> Option<Saatlik> { usize::try_from((u - self.bas).div_euclid(3600)).ok().and_then(|i| *self.saatler.get(i)?) }
@@ -82,9 +82,11 @@ impl Hava {
     pub fn anlik(&self, u: i64) -> Option<Saatlik> { if (-900..4500).contains(&(u - self.an)) { Some(self.simdi) } else { self.saat(u) } }
     /// Konumun yerel saati (0-23) ve günü.
     pub fn yerel_saat(&self, u: i64) -> i64 { (u + self.fark).div_euclid(3600).rem_euclid(24) }
+    /// `u` anının gününden başlayan günler: gece yarısından sonra, yeni veri gelmeden de dün "Bugün" diye gösterilmez.
+    pub fn gunler_den(&self, u: i64) -> &[Gun] { let t = (u + self.fark).div_euclid(86_400); &self.gunler[self.gunler.iter().position(|g| g.tarih >= t).unwrap_or(self.gunler.len())..] }
     pub fn gun(&self, u: i64) -> Option<&Gun> { let t = (u + self.fark).div_euclid(86_400); self.gunler.iter().find(|g| g.tarih == t) }
     /// Şimdiden başlayarak n saat: ("Şimdi" / "18", değer).
-    pub fn sirada(&self, u: i64, n: usize) -> Vec<(String, Saatlik)> { (0..n as i64).filter_map(|i| Some((if i == 0 && gok::kayma() == 0 { "Şimdi".into() } else { format!("{:02}", self.yerel_saat(u + i * 3600)) }, self.saat(u + i * 3600)?))).collect() }
+    pub fn sirada(&self, u: i64, n: usize) -> Vec<(String, Saatlik)> { (0..n as i64).filter_map(|i| Some((if i == 0 && gok::kayma() == 0 { "Şimdi".into() } else { format!("{:02}", self.yerel_saat(u + i * 3600)) }, if i == 0 { self.anlik(u)? } else { self.saat(u + i * 3600)? }))).collect() }
     /// Önündeki 12 saatin yağışı, tek cümle.
     pub fn yagis_sozu(&self, u: i64) -> String {
         let l: Vec<(i64, Saatlik)> = (0..12).filter_map(|i| Some((self.yerel_saat(u + i * 3600), if i == 0 { self.anlik(u)? } else { self.saat(u + i * 3600)? }))).collect();
@@ -166,7 +168,7 @@ fn getir_esz(sehir: &str, eski: Option<Yer>) -> Sonuc<Hava> {
     let yer = yer_bul_esz(sehir, eski)?;
     let m = indir_esz("api.open-meteo.com", &tahmin_yolu(&yer))?;
     let h = Hava::coz(&m).ok_or(Hata::Sunucu)?;
-    ayar::yaz(DOSYA, &format!("{};{};{};{};{};{}\n{m}", yer.enlem, yer.boylam, yer.cihaz as u8, yer.an, yuzde_kodla(sehir), yuzde_kodla(&yer.ad)));
+    ayar::yaz_dosya(&ayar::yerel_yol(DOSYA), format!("{};{};{};{};{};{}\n{m}", yer.enlem, yer.boylam, yer.cihaz as u8, yer.an, yuzde_kodla(sehir), yuzde_kodla(&yer.ad)).as_bytes());
     Ok(Hava { yer, ..h })
 }
 const DOSYA: &str = "hava.txt";
@@ -175,28 +177,48 @@ fn sakla_oku(m: &str) -> Option<Hava> {
     let (b, j) = m.split_once('\n')?;
     let p: Vec<&str> = b.trim().split(';').collect();
     let [e, by, c, an, k, ad] = p[..] else { return None };
-    Some(Hava { yer: Yer { ad: yuzde_coz(ad), enlem: e.parse().ok()?, boylam: by.parse().ok()?, kaynak: yuzde_coz(k), cihaz: c == "1", an: an.parse().ok()? }, ..Hava::coz(j)? })
+    let sayi = |m: &str, en: f64| m.parse::<f64>().ok().filter(|v| v.abs() <= en);
+    Some(Hava { yer: Yer { ad: yuzde_coz(ad), enlem: sayi(e, 90.0)?, boylam: sayi(by, 180.0)?, kaynak: yuzde_coz(k), cihaz: c == "1", an: an.parse().ok()? }, ..Hava::coz(j)? })
 }
 
 /// Kayıtlı tahminden (konum, şu anki bulut): öbür süreçlerin ışığı da masanınkiyle aynı olsun.
-pub fn sakli_gok() -> Option<((f64, f64), f32)> { let h = sakla_oku(&ayar::oku(DOSYA)?)?; Some(((h.yer.enlem, h.yer.boylam), h.anlik(gok::unix()).map_or(0.0, |s| s.bulut))) }
+/// Kabuk sürecinde okunan veri de saklanır (ayarlar bu çağrıdan önce yüklenmiştir): hava kartı ilk karesinde doludur, sonradan büyümez.
+pub fn sakli_gok() -> Option<((f64, f64), f32)> { sakli().map(sakliyi_al) }
+fn sakliyi_al(h: Hava) -> ((f64, f64), f32) {
+    let s = ((h.yer.enlem, h.yer.boylam), h.anlik(gok::unix()).map_or(0.0, |s| s.bulut));
+    if h.yer.kaynak == ayarlar::al().sehir.trim() { ile(|d| if d.hava.is_none() { (d.hava, d.gok) = (Some(Rc::new(h)), Some(s)) }) }
+    s
+}
+fn sakli() -> Option<Hava> { match ayar::oku_dosya(&ayar::yerel_yol(DOSYA)) { ayar::Okuma::Metin(m) => sakla_oku(&m), _ => None } }
 
 // ---------- arayüz tarafı
 #[derive(Default)]
-struct Durum { hava: Option<Rc<Hava>>, hata: Option<Hata>, suruyor: bool, /** şehir değişti: süren isteğin sonucu geçersiz */ eskidi: bool, kez: usize, zamanlayici: usize, son: i64, sehir: String, bulut: Option<f32> }
+struct Durum { hava: Option<Rc<Hava>>, hata: Option<Hata>, suruyor: bool, /** şehir değişti: süren isteğin sonucu geçersiz */ eskidi: bool, kez: usize, zamanlayici: usize, /** sıradaki yenilemenin vakti (Unix sn) */ vade: i64, sehir: String, /** göğe en son verilen konum ve bulut; süren geçişin numarası */ gok: Option<((f64, f64), f32)>, gok_no: u32 }
 thread_local! { static D: RefCell<Durum> = RefCell::default(); }
 fn ile<R>(f: impl FnOnce(&mut Durum) -> R) -> R { D.with(|d| f(&mut d.borrow_mut())) }
 /// Elde ne varsa: (veri, son hata, şu an indiriliyor mu).
 pub fn al() -> (Option<Rc<Hava>>, Option<Hata>, bool) { ile(|d| (d.hava.clone(), d.hata, d.suruyor)) }
+/// Şehir yazılmamışken gösterilen yer ve onu Windows'un bildirip bildirmediği (bildirmiyorsa İstanbul). Ayarlar penceresi için.
+pub fn yer() -> Option<(String, bool)> { al().0.filter(|h| h.yer.kaynak.is_empty()).map(|h| (h.yer.ad.clone(), h.yer.cihaz)) }
 /// Göğe masanın saatindeki bulutu verir; değiştiyse ışık yeniden hesaplanır.
-pub fn goge_ver() {
+pub fn goge_ver() { goge(!pencere::canlandirma_kapali()) }
+/// Yer değişince (ilk açılışta konum sonradan gelir) güneş ve vurgu rengi oraya sıçramaz: 400 ms'de, aradaki yerlerden geçerek varır.
+fn goge(canli: bool) {
     let Some(h) = al().0 else { return };
-    let b = h.anlik(gok::unix()).map_or(0.0, |s| s.bulut);
-    let k = (h.yer.enlem, h.yer.boylam);
-    if ile(|d| d.bulut.replace(b)) != Some(b) || gok::konum() != k { gok::kur(k, b); ayarlar::uygula() }
+    let (k, b) = ((h.yer.enlem, h.yer.boylam), h.anlik(gok::unix()).map_or(0.0, |s| s.bulut));
+    if ile(|d| d.gok.replace((k, b))) == Some((k, b)) { return }
+    let (e, no) = (gok::konum(), ile(|d| { d.gok_no += 1; d.gok_no }));
+    fn adim(i: u32, no: u32, e: (f64, f64), k: (f64, f64), b: f32) {
+        if ile(|d| d.gok_no) != no { return }
+        let t = i as f64 / 8.0;
+        gok::kur(if i >= 8 { k } else { (e.0 + (k.0 - e.0) * t, e.1 + (k.1 - e.1) * t) }, b);
+        ayarlar::uygula();
+        if i < 8 { sonra(50, move || adim(i + 1, no, e, k, b)); }
+    }
+    adim(if canli && e != k { 1 } else { 8 }, no, e, k, b)
 }
 pub fn koy(s: Sonuc<Hava>) {
-    ile(|d| match s { Ok(h) => (d.hava, d.hata, d.bulut) = (Some(Rc::new(h)), None, None), Err(e) => d.hata = Some(e) });
+    ile(|d| match s { Ok(h) => (d.hava, d.hata, d.gok) = (Some(Rc::new(h)), None, None), Err(e) => d.hata = Some(e) });
     goge_ver();
     birazdan(super::yerlestir);
     hepsini_yenile();
@@ -204,26 +226,32 @@ pub fn koy(s: Sonuc<Hava>) {
 #[cfg(test)] pub fn sifirla() { ile(|d| *d = Durum::default()) }
 pub fn basla() {
     if sinamada() { return }
-    is_sonra(|| ayar::oku(DOSYA).and_then(|m| sakla_oku(&m)), |h| { if let Some(h) = h.filter(|h| h.yer.kaynak == ayarlar::al().sehir.trim()) { if al().0.is_none() { koy(Ok(h)) } } yenile() });
+    // çoğu zaman `sakli_gok` açılışta okumuştur
+    if al().0.is_some() { yenile() } else { is_sonra(sakli, |h| { if let Some(h) = h.filter(|h| h.yer.kaynak == ayarlar::al().sehir.trim()) { if al().0.is_none() { koy(Ok(h)) } } yenile() }) }
     ayarlar::dinle(|_| birazdan(sehir_denetle));
-    sistem_dinle(|o| if matches!(o, SistemOlay::Uyandi | SistemOlay::Gorunurluk) { sonra(5000, || if simdi() - ile(|d| d.son) > 1800 { yenile() }); });
+    // ekran kapalıyken ya da kilitliyken atlanan yenileme (hatadan sonraki erken deneme de) dönüşte yapılır; ağ birkaç saniyede gelir
+    sistem_dinle(|o| if matches!(o, SistemOlay::Uyandi | SistemOlay::Gorunurluk) && gecikti() { sonra(5000, || if gecikti() { yenile() }); });
 }
 /// Ayardaki şehir en son sorulan değilse yeniden sor.
 fn sehir_denetle() { let s = ayarlar::al().sehir.trim().to_string(); if ile(|d| { let y = d.sehir != s; if y { (d.eskidi, d.kez) = (d.suruyor, 0) } y }) { yenile() } }
+fn gecikti() -> bool { dongu::ekran_acik() && !dongu::oturum_kilitli() && ile(|d| !d.suruyor && d.vade != 0 && simdi() >= d.vade) }
+/// Hatadan sonraki bekleme (sn): oturum açılırken ağ birkaç saniye geç gelir; servis "yavaşla" dediyse ilk adım atlanır; bulunamayan şehir yeniden sorulmaz.
+fn ara(kez: usize, h: Hata) -> u32 { if h == Hata::SehirYok { 1800 } else { [15, 60, 300, 900, 1800][(kez - 1 + (h == Hata::Sunucu) as usize).min(4)] } }
 /// Şimdi indir; sonra kendini zamanlar: başarıda 30 dk, hatada artan aralarla.
 pub fn yenile() {
     if sinamada() || ile(|d| std::mem::replace(&mut d.suruyor, true)) { return }
     let (s, y) = (ayarlar::al().sehir.trim().to_string(), al().0.map(|h| h.yer.clone()));
-    ile(|d| { (d.son, d.eskidi) = (simdi(), false); d.sehir.clone_from(&s) });
-    is_sonra(move || getir_esz(&s, y), |r| {
+    ile(|d| { d.eskidi = false; d.sehir.clone_from(&s) });
+    // işçi çökerse sonuç hiç gelmez, `suruyor` açık kalır ve hava bir daha yenilenmezdi
+    is_sonra(move || std::panic::catch_unwind(move || getir_esz(&s, y)).unwrap_or(Err(Hata::Sunucu)), |r| {
         let (eskidi, eski) = ile(|d| { d.suruyor = false; let e = std::mem::take(&mut d.eskidi); (e, d.zamanlayici) });
         sonra_iptal(eski);
         if eskidi { return yenile() }
-        let dk = match &r { Ok(_) => { ile(|d| d.kez = 0); 30 } Err(_) => ile(|d| { d.kez += 1; [1, 2, 5, 15, 30][(d.kez - 1).min(4)] }) };
+        let sn = match &r { Ok(_) => { ile(|d| d.kez = 0); 1800 } Err(h) => ile(|d| { d.kez += 1; ara(d.kez, *h) }) };
         koy(r);
         // kapalı ekranda sorulmaz; ekran açılınca `Gorunurluk` yakalar
-        let no = sonra(dk * 60_000, || if dongu::ekran_acik() && !dongu::oturum_kilitli() { yenile() });
-        ile(|d| d.zamanlayici = no);
+        let no = sonra(sn * 1000, || if dongu::ekran_acik() && !dongu::oturum_kilitli() { yenile() });
+        ile(|d| (d.zamanlayici, d.vade) = (no, simdi() + sn as i64));
     });
 }
 
@@ -235,7 +263,7 @@ pub mod sinama {
         let h = Hava::coz(ORNEK).unwrap();
         let u = h.an;
         assert_eq!((h.simdi.sicaklik, h.gunler[0].en_cok, h.gunler[0].en_az, h.gunler[0].yagis), (12.4, 14.2, 8.1, 80));
-        let l = h.sirada(u, 5); assert_eq!(l.iter().map(|x| (x.0.as_str(), x.1.sicaklik)).collect::<Vec<_>>(), [("Şimdi", 12.0), ("16", 11.0), ("17", 10.0)]);
+        let l = h.sirada(u, 5); assert_eq!(l.iter().map(|x| (x.0.as_str(), x.1.sicaklik)).collect::<Vec<_>>(), [("Şimdi", 12.4), ("16", 11.0), ("17", 10.0)]);
         let g = &h.gunler[1]; assert_eq!((h.gunler.len(), gunden(g.tarih), g.kod, g.en_az, g.en_cok, g.yagis), (2, (2026, 12, 20), 3, 4.5, 10.0, 0));
         assert_eq!((durum_adi(61), durum_adi(0)), ("Yağmurlu", "Açık"));
     }
@@ -271,6 +299,63 @@ pub mod sinama {
         let kur = |kodlar: &[u16]| { let s = |k| Saatlik { kod: k, ..Default::default() }; Hava { an: 0, bas: 0, simdi: s(kodlar[0]), saatler: kodlar.iter().map(|k| Some(s(*k))).collect(), ..Default::default() } };
         assert_eq!(kur(&[1; 14]).yagis_sozu(0), "Yağış beklenmiyor"); assert_eq!(kur(&[1, 2, 61, 61, 3]).yagis_sozu(0), "02:00 sularında yağmur"); assert_eq!(kur(&[1, 71]).yagis_sozu(0), "01:00 sularında kar");
         assert_eq!(kur(&[63, 61, 3, 3]).yagis_sozu(0), "02:00 sularında diniyor"); assert_eq!(kur(&[63; 14]).yagis_sozu(0), "Yağış sürecek");
+    }
+    #[test] fn dusman_veri() {
+        // saat farkı, bulut, gün sayısı sınırlanır; sonsuz sıcaklık veri sayılmaz; hiçbiri çökertmez
+        let gunler: Vec<String> = (1..=28).map(|g| format!("\"2026-02-{g:02}\"")).collect();
+        let m = format!(r#"{{"utc_offset_seconds":-1e300,"current":{{"time":"2026-02-01T00:00","temperature_2m":5,"weather_code":99999,"cloud_cover":900}},"hourly":{{"time":["2026-02-01T00:00"],"temperature_2m":[1],"cloud_cover":[-50]}},"daily":{{"time":[{}],"weather_code":[{}],"temperature_2m_max":[{}],"temperature_2m_min":[{}]}}}}"#, gunler.join(","), ["1"; 28].join(","), ["9"; 28].join(","), ["1"; 28].join(","));
+        let h = Hava::coz(&m).unwrap();
+        assert_eq!((h.fark, h.simdi.bulut, h.saat(h.bas).unwrap().bulut, h.gunler.len(), h.simdi.kod), (-64_800, 1.0, 0.0, 16, u16::MAX));
+        assert!(Hava::coz(&m.replace("\"temperature_2m\":5", "\"temperature_2m\":1e999")).is_none());
+        for u in [i64::MIN / 4, -1, 0, h.an, i64::MAX / 4] { let _ = (h.anlik(u), h.sirada(u, 6), h.yagis_sozu(u), h.gun(u), h.gunler_den(u).len(), h.yerel_saat(u)); }
+        for m in ["2026", "2026-13-99T99:99", "ğğğğ-ğğ-ğğ", "9999-99-99", "-999-01-01"] { let _ = tarih(m); }
+        // bozuk önbellek: konumu sayı olmayan (NaN gökte bitmeyen yenilemeye yol açardı), alanı eksik, ikili çöp
+        for b in ["NaN;28;0;5;;x", "41;inf;0;5;;x", "91;28;0;5;;x", "41;28;0", "41;28;0;5;;x;fazla", ";;;;;", "\0\0\0"] { assert!(sakla_oku(&format!("{b}\n{ORNEK}")).is_none(), "{b}") }
+        assert!(sakla_oku(&format!("41;28;1;5;;x\n{}", &ORNEK[..ORNEK.len() / 2])).is_none(), "yarım yazılmış dosya");
+    }
+    #[test] fn simdi_tek_deger() {
+        // büyük sıcaklık ölçümdür; yanındaki "Şimdi" sütunu saatlik tahmini gösterip onunla çelişmesin (6° / Şimdi 7°)
+        let mut h = Hava::coz(ORNEK).unwrap(); h.simdi.sicaklik += 0.9;
+        assert_eq!(h.sirada(h.an, 6).first().map(|x| x.1.sicaklik), h.anlik(h.an).map(|s| s.sicaklik)); assert_ne!(h.saat(h.an).map(|s| s.sicaklik), Some(h.simdi.sicaklik));
+    }
+    #[test] fn gece_yarisi() {
+        // veri 19 Aralık 15:15'te alındı; gece yarısından sonra ilk gün 20 Aralık'tır, günler tükenince liste boşalır
+        let h = Hava::coz(ORNEK).unwrap();
+        let gun = |u: i64| h.gunler_den(u).first().map(|g| gunden(g.tarih).2);
+        assert_eq!((gun(h.an), gun(h.an + 8 * 3600), gun(h.an + 9 * 3600), gun(h.an + 40 * 3600)), (Some(19), Some(19), Some(20), None));
+    }
+    #[test] fn yenileme_araligi() {
+        // oturum açılırken ağ geç gelir: ilk denemeler sık, sonra seyrek; servis hatasında daha sabırlı; olmayan şehir yeniden sorulmaz
+        assert_eq!([1, 2, 3, 4, 5, 9].map(|k| ara(k, Hata::Baglanti)), [15, 60, 300, 900, 1800, 1800]);
+        assert_eq!((ara(1, Hata::Sunucu), ara(7, Hata::Sunucu), ara(1, Hata::SehirYok)), (60, 1800, 1800));
+        // ekran kapalıyken atlanan deneme: vakti geçtiyse dönüşte yapılır, süren istek varken ya da vakti gelmemişken yapılmaz
+        sifirla(); assert!(!gecikti(), "ilk istek daha bitmedi");
+        ile(|d| d.vade = simdi() - 1); assert!(gecikti());
+        ile(|d| d.suruyor = true); assert!(!gecikti());
+        ile(|d| (d.suruyor, d.vade) = (false, simdi() + 60)); assert!(!gecikti());
+        sifirla();
+    }
+    #[test] fn konum_gecisi() {
+        crate::cekirdek::sinama_baslat();
+        let ver = |e: f64, b: f64, canli: bool| { let mut h = Hava::coz(ORNEK).unwrap(); (h.yer.enlem, h.yer.boylam) = (e, b); ile(|d| (d.hava, d.gok) = (Some(Rc::new(h)), None)); goge(canli) };
+        sifirla(); gok::kur((41.0, 29.0), 0.0);
+        // konum sonradan gelince gök oraya sıçramaz: sekiz adımda varır ve durur
+        ver(39.0, 43.0, true); let ilk = gok::konum(); assert!((ilk.1 - 29.0).abs() < 2.0 && ilk != (41.0, 29.0), "{ilk:?}");
+        let mut once = ilk.1; for _ in 0..7 { dongu::zaman_ileri(50.0); dongu::pompala(0); let y = gok::konum().1; assert!(y > once && y - once < 2.0); once = y }
+        assert_eq!(gok::konum(), (39.0, 43.0)); goge(true); dongu::zaman_ileri(200.0); dongu::pompala(0); assert_eq!(gok::konum(), (39.0, 43.0));
+        // geçiş sürerken yeni yer: eskisi bırakılır; canlandırma kapalıyken tek adım
+        ver(41.0, 29.0, true); dongu::zaman_ileri(120.0); dongu::pompala(0); ver(38.0, 27.0, false); assert_eq!(gok::konum(), (38.0, 27.0));
+        dongu::zaman_ileri(600.0); dongu::pompala(0); assert_eq!(gok::konum(), (38.0, 27.0));
+        sifirla(); gok::kur(gok::VARSAYILAN, 0.0); ayarlar::uygula();
+    }
+    #[test] fn sakli_veri_ilk_karede() {
+        crate::cekirdek::sinama_baslat();
+        let oku = |sehir: &str| sakla_oku(&format!("38.41;27.14;0;5;{};x\n{ORNEK}", yuzde_kodla(sehir))).unwrap();
+        // ayardaki şehrin verisi hemen kullanılır; başka şehrinki yalnız göğe konum verir
+        sifirla(); ayarlar::degistir(|a| a.sehir = " İzmir ".into());
+        assert_eq!(sakliyi_al(oku("Ankara")).0, (38.41, 27.14)); assert!(al().0.is_none());
+        sakliyi_al(oku("İzmir")); assert_eq!(al().0.map(|h| h.yer.ad.clone()).as_deref(), Some("x"));
+        sifirla(); ayarlar::degistir(|a| a.sehir = String::new());
     }
     /// Tek canlı sınama: ağ gerekir, konum sorulmaz.
     #[test] #[ignore] fn canli() { let y = sehir_ara_esz("Istanbul").unwrap(); let y = Yer { ad: y.0, enlem: y.1, boylam: y.2, ..Default::default() }; let m = indir_esz("api.open-meteo.com", &tahmin_yolu(&y)).unwrap(); let h = Hava::coz(&m).unwrap(); println!("{} gün, {} saat, {} bayt", h.gunler.len(), h.saatler.iter().flatten().count(), m.len()); assert_eq!(h.gunler.len(), 14); assert!(h.saat(simdi()).is_some() && h.gunler.iter().all(|g| g.dogus.is_some() && g.yon.is_some())); assert_eq!(indir_esz("api.open-meteo.com", "/v1/yok"), Err(Hata::Sunucu)); assert_eq!(sehir_ara_esz("qqxxzzqq"), Err(Hata::SehirYok)); }

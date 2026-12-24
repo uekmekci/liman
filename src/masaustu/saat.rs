@@ -1,6 +1,6 @@
 //! Masaüstü saati "Ufuk": rakamlar ufuk çizgisinin üstünde durur, güneş (gece gerçek evresiyle ay) günlük yolunu arkalarından izler.
 //! Bütün biçimler aynı sahneyi paylaşır; değişen yalnız çizginin üstünde duran şeydir: rakam, kadran, halka. Güneşin önüne gelen
-//! rakam koyu silüet olur: hem okunur hem ışığın arkada olduğu görülür.
+//! rakamın çevresinde koyu bir pay kalır: hem okunur hem ışığın arkada olduğu görülür.
 use super::{masa_kaydi, ortulu, veri};
 use crate::{ayarlar, cekirdek::*, gok::{self, Gok}};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -139,8 +139,9 @@ impl Gorunum for Saat {
             // ---------- çizginin üstünde duran
             if k < 0.99 { let g = Renk::SIYAH.alfa(self.golge * 0.55 * (1.0 - k)); icerik(c, zemin.kay(0.0, 1.0 + o.f * 0.008), &o, stil, saat, Boya { ana: g, soluk: g.alfa(0.4), vurgu: g }) }
         });
+        // ışığın önüne gelen rakam rengini korur (koyu siluet rakamı kırık gösteriyordu); diskin içinde çevresine koyu bir pay bırakılır: açık rakam açık diskte de okunur
+        if k < 0.99 { let (pay, r) = (o.f * 0.018, siluet.alfa(0.7 * (1.0 - k))); c.icinde(gok_k, |c| c.yolda(&govde, gok_k, |c| for i in 0..8 { let a = i as f32 * std::f32::consts::FRAC_PI_4; icerik(c, zemin.kay(pay * a.cos(), pay * a.sin()), &o, stil, saat, Boya { ana: r, soluk: r, vurgu: r }) })) }
         icerik(c, zemin, &o, stil, saat, boya);
-        if k < 0.99 { c.icinde(gok_k, |c| c.yolda(&govde, gok_k, |c| { c.yol_doldur(&govde, isik.alfa(1.0 - k)); if !g.gunduz { lekeler(c) } icerik(c, zemin, &o, stil, saat, Boya { ana: siluet.alfa(1.0 - k), soluk: siluet.alfa(0.4 * (1.0 - k)), vurgu: siluet.alfa(1.0 - k) }) })) }
 
         // ---------- ufuk ve üstünde yatan ışık
         let cz = |a: f32, b: f32| Yol::kur(|p| { p.git(a, y); p.cizgi(b, y) });

@@ -30,7 +30,8 @@ impl Duvar {
         let o = 128.0 / kucuk.en.min(kucuk.boy) as f32;
         let (w, h) = ((kucuk.en as f32 * o) as u32, (kucuk.boy as f32 * o) as u32);
         let b = ornekle(w, h, |x, y| Some((x / o, y / o)), &kucuk, Renk::SIYAH);
-        Duvar { renk: baskin(&kucuk), bulanik: bulaniklastir(b, 7), kucuk }
+        // renk ayarlara "#RRGGBB" olarak yazılır: aynı kâğıt her açılışta aynı (yuvarlanmış) rengi versin, yoksa değişmiş sayılır
+        Duvar { renk: Renk::coz(&baskin(&kucuk).yaz()).unwrap_or(Renk::SIYAH), bulanik: bulaniklastir(b, 7), kucuk }
     }
 }
 
@@ -46,11 +47,29 @@ pub fn izle(f: impl Fn(Arc<Duvar>) + Send + Sync + 'static) {
     static ZIL: AtomicIsize = AtomicIsize::new(0);
     ZIL.store(unsafe { CreateEventW(None, false, false, None) }.map_or(0, |h| h.0 as isize), Relaxed);
     sistem_dinle(|o| if matches!(o, SistemOlay::Ekran | SistemOlay::Ayar | SistemOlay::Uyandi) { unsafe { let _ = SetEvent(HANDLE(ZIL.load(Relaxed) as _)); } });
-    if std::thread::Builder::new().name("duvar".into()).spawn(|| gozle(HANDLE(ZIL.load(Relaxed) as _))).is_err() { ayar::kaydet_satir("hata.txt", "duvar kâğıdı izlenemiyor") }
+    // iş parçacığı açmak dolu bilgisayarda 100 ms'yi aşabiliyor: arayüzde değil, işçide
+    is(|| if std::thread::Builder::new().name("duvar".into()).spawn(|| gozle(HANDLE(ZIL.load(Relaxed) as _))).is_err() { ayar::kaydet_satir("hata.txt", "duvar kâğıdı izlenemiyor") });
 }
 fn yay(d: Duvar) {
     let (d, l) = { let mut y = kilit(&YAYIN); let d = Arc::new(d); y.son = Some(d.clone()); (d, y.dinleyen.clone()) };
-    ui(move || for f in l { f(d.clone()) });
+    ui(move || gecis(d, l, !pencere::canlandirma_kapali()));
+}
+thread_local! { /** dinleyenlere en son verilen renk ve süren geçişin numarası */ static GOSTERILEN: std::cell::Cell<(Option<Renk>, u32)> = const { std::cell::Cell::new((None, 0)) }; }
+const ADIM: u32 = 8;
+/// Renk değiştiyse yenisine sıçramadan, 400 ms'de varılır (gövde rengi bundan türer). Araya yeni kâğıt girerse eski geçiş bırakılır, yenisi o anki renkten başlar.
+fn gecis(d: Arc<Duvar>, l: Vec<Dinleyen>, canli: bool) {
+    let (eski, no) = GOSTERILEN.get();
+    let eski = eski.unwrap_or_else(|| crate::ayarlar::al().duvar);
+    let no = no.wrapping_add(1);
+    fn adim(i: u32, no: u32, eski: Renk, d: Arc<Duvar>, l: Vec<Dinleyen>) {
+        if GOSTERILEN.get().1 != no { return }
+        let y = if i >= ADIM { d.clone() } else { Arc::new(Duvar { renk: eski.karis(d.renk, i as f32 / ADIM as f32), ..(*d).clone() }) };
+        GOSTERILEN.set((Some(y.renk), no));
+        for f in &l { f(y.clone()) }
+        if i < ADIM { sonra(50, move || adim(i + 1, no, eski, d, l)); }
+    }
+    GOSTERILEN.set((Some(eski), no));
+    adim(if canli && eski.yaz() != d.renk.yaz() { 1 } else { ADIM }, no, eski, d, l)
 }
 
 struct Anahtar(HKEY);
@@ -58,7 +77,7 @@ impl Drop for Anahtar { fn drop(&mut self) { unsafe { let _ = RegCloseKey(self.0
 fn gozle(zil: HANDLE) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        dongu::arka_oncelik(); // normalin altına inilmez: dolu bilgisayarda renkler hiç gelmezdi
         let ac = |yol: PCWSTR| { let mut k = HKEY::default(); RegOpenKeyExW(HKEY_CURRENT_USER, yol, None, KEY_NOTIFY, &mut k).is_ok().then_some(Anahtar(k)) };
         let kayit: Vec<(Anahtar, HANDLE)> = [w!(r"Control Panel\Desktop"), w!(r"Control Panel\Colors")].into_iter().filter_map(|y| ac(y).zip(CreateEventW(None, false, false, None).ok())).collect();
         let klasor = FindFirstChangeNotificationW(&HSTRING::from(temalar().as_path()), false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE).ok();
@@ -71,9 +90,14 @@ fn gozle(zil: HANDLE) {
             let k = kaynak();
             let imza = Some((k.dosyalar.iter().map(|y| std::fs::metadata(y).ok().map(|m| (y.clone(), m.len(), m.modified().unwrap_or(SystemTime::UNIX_EPOCH)))).collect::<Vec<_>>(), k.konum, k.zemin.yaz(), k.ekran, k.sanal));
             if imza != son { son = imza; yay(Duvar::yeni(oku_esz(&k))) }
-            WaitForMultipleObjects(&bekle, false, INFINITE);
+            let bas = std::time::Instant::now();
+            // tutamaçlardan biri bozulduysa (izlenen klasör silindi) bekleme hemen döner: dönüp durmak yerine izlemeyi bırak, eldeki renkler kalır
+            if WaitForMultipleObjects(&bekle, false, INFINITE) == WAIT_FAILED { return ayar::kaydet_satir("hata.txt", "duvar kâğıdı artık izlenemiyor") }
             // değişiklikler yığınla gelir (sanal masaüstü geçişi, slayt): durulsun
-            for _ in 0..8 { if let Some(k) = klasor { let _ = FindNextChangeNotification(k); } if WaitForMultipleObjects(&bekle, false, 350) == WAIT_TIMEOUT { break } }
+            let mut n = 0;
+            while n < 8 { if let Some(k) = klasor { let _ = FindNextChangeNotification(k); } if WaitForMultipleObjects(&bekle, false, 350) == WAIT_TIMEOUT { break } n += 1 }
+            // hep imli kalan tutamaç (silinen klasör) saniyede yüzlerce tur attırmasın
+            if n == 8 && bas.elapsed() < Duration::from_millis(200) { std::thread::sleep(Duration::from_secs(5)) }
         }
     }
 }
@@ -89,7 +113,7 @@ fn kayit_yazi(alt: PCWSTR, ad: PCWSTR) -> Option<String> {
 /// Dosya bu bilgisayarda mı? Kopmuş bir ağ sürücüsü beklemeye almasın diye ağ yolları hiç açılmaz.
 fn yerel(y: &Path) -> bool {
     let s = y.to_string_lossy();
-    s.len() > 3 && s.as_bytes()[1] == b':' && unsafe { GetDriveTypeW(&HSTRING::from(&s[..3])) } != 4 // DRIVE_REMOTE
+    s.get(1..2) == Some(":") && s.get(..3).is_some_and(|k| unsafe { GetDriveTypeW(&HSTRING::from(k)) } != 4) // DRIVE_REMOTE
 }
 fn renk(c: u32) -> Renk { Renk::h((c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF) }
 fn kaynak() -> Kaynak {
@@ -237,12 +261,39 @@ mod sinama {
         let y = Duvar::yeni(duz(320, 180, |x, y| if x % 40 < 4 && y % 40 < 4 { 0xE03020 } else { 0x2F6B3A })).renk.oklch();
         assert!((130.0..165.0).contains(&y.2) && y.1 > 0.03, "{y:?}");
     }
+    #[test] fn renk_gecisi() {
+        sinama_baslat();
+        let d = |r: u32| Arc::new(Duvar::yeni(duz(32, 18, |_, _| r)));
+        let gelen = Arc::new(Mutex::new(Vec::<Renk>::new()));
+        let dinle = || -> Vec<Dinleyen> { let g = gelen.clone(); vec![Arc::new(move |d: Arc<Duvar>| kilit(&g).push(d.renk))] };
+        let al = || std::mem::take(&mut *kilit(&gelen));
+        // aynı kâğıt, ayara yazılıp okunan renkle birebir aynı rengi verir: açılışta "değişti" sayılmaz
+        let a = d(0x7A5573); assert_eq!(crate::ayarlar::Ayarlar::coz(&crate::ayarlar::Ayarlar { duvar: a.renk, ..Default::default() }.yaz()).duvar, a.renk);
+        // ilk renk kayıtlı renkten başlar; aynıysa tek bildirim
+        crate::ayarlar::degistir(|x| x.duvar = a.renk); GOSTERILEN.set((None, 0));
+        gecis(a.clone(), dinle(), true); assert_eq!(al(), [a.renk]);
+        // değişince sıçramaz: adım adım, her adım bir öncekine yakın, sonu tam yeni renk; sonra durur
+        let b = d(0x1F6FB0);
+        gecis(b.clone(), dinle(), true);
+        for _ in 0..12 { dongu::zaman_ileri(50.0); dongu::pompala(0) }
+        let l = al(); assert_eq!((l.len(), l.last()), (ADIM as usize, Some(&b.renk)));
+        let fark = |x: Renk, y: Renk| (x.r - y.r).abs().max((x.g - y.g).abs()).max((x.b - y.b).abs());
+        let tam = fark(a.renk, b.renk); let mut once = a.renk; for r in &l { assert!(fark(once, *r) < tam / 4.0, "sıçrama"); once = *r }
+        dongu::zaman_ileri(500.0); dongu::pompala(0); assert!(al().is_empty(), "geçiş biter");
+        // geçiş sürerken yeni kâğıt: eskisi bırakılır, o anki renkten yenisine gidilir
+        gecis(a.clone(), dinle(), true); dongu::zaman_ileri(120.0); dongu::pompala(0); let ara = *al().last().unwrap(); assert!(ara != a.renk && ara != b.renk);
+        gecis(b.clone(), dinle(), true); let ilk = al()[0]; assert!(fark(ara, ilk) < tam / 4.0);
+        for _ in 0..12 { dongu::zaman_ileri(50.0); dongu::pompala(0) } let l = al(); assert_eq!(l.last(), Some(&b.renk)); assert!(l.len() < ADIM as usize + 1, "eski geçişin adımları gelmez: {}", l.len());
+        // canlandırma kapalıyken tek adım
+        gecis(a.clone(), dinle(), false); assert_eq!(al(), [a.renk]); dongu::zaman_ileri(500.0); dongu::pompala(0); assert!(al().is_empty());
+        GOSTERILEN.set((None, 0));
+    }
     #[test] fn bulanik() {
         let b = bulaniklastir(duz(100, 100, |x, _| if x < 50 { 0 } else { 0xFFFFFF }), 7);
         let a = |x: u32| b.veri[((50 * 100 + x) * 4) as usize];
         assert!(a(2) < 5 && a(97) > 245 && (90..170).contains(&a(50)) && (0..99).all(|x| a(x) <= a(x + 1)));
     }
-    #[test] fn yerel_yollar() { assert!(!yerel(Path::new(r"\\sunucu\pay\a.jpg")) && !yerel(Path::new("")) && yerel(Path::new(r"C:\a.jpg"))); }
+    #[test] fn yerel_yollar() { assert!(!yerel(Path::new(r"\\sunucu\pay\a.jpg")) && !yerel(Path::new("")) && yerel(Path::new(r"C:\a.jpg"))); for y in ["C:ğ.jpg", "ğ:a", "C:", "C", "ığ"] { let _ = yerel(Path::new(y)); } }
     /// Salt okuma: bu bilgisayarın kâğıdı gerçekten okunuyor mu (yalnız boyut yazılır).
     #[test] #[ignore] fn canli() { sinama_baslat(); let t = std::time::Instant::now(); let k = kaynak(); let d = Duvar::yeni(oku_esz(&k)); println!("aday {} yerleşim {} küçük {}x{} parlaklık {:.2} süre {:?}", k.dosyalar.len(), k.konum, d.kucuk.en, d.kucuk.boy, d.parlaklik(kutu(0.0, 0.0, 1.0, 1.0)).0, t.elapsed()); }
 }

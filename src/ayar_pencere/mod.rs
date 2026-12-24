@@ -12,10 +12,10 @@ const BOLUMLER: [(Bolum, &str, Simge); 6] = [(Bolum::Gorunum, "Görünüm", simg
 const CUBUK: Simge = simge::Simge("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 16h8");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum S { Ton, Canli, Stil, Konum, Saydam, Gosterge, BarSaat, Cizgi, Parca, SaatStil, SaatBoyut, Hava, HavaEn, Sehir, Acilis, Cubuk, Gezgin, Kisayol, Kaldir, Surum, Klasor, Baglar }
+enum S { Ton, Canli, Stil, Konum, Saydam, Gosterge, BarSaat, Cizgi, Parca, SaatStil, SaatBoyut, Hava, HavaEn, Sehir, Acilis, Cubuk, Gezgin, Kisayol, Sifirla, Kaldir, Surum, Klasor, Baglar }
 use S::*;
 /// (ayar, bölüm, ad, açıklama, aramada bulunacağı başka sözler)
-const L: [(S, Bolum, &str, &str, &str); 22] = [
+const L: [(S, Bolum, &str, &str, &str); 23] = [
     (Ton, Bolum::Gorunum, "Renk", "Barın ve panellerin tonu. Duvar kâğıdından seçilirse kâğıt değişince o da değişir.", "tema palet koyu duvar kâğıdı"),
     (Canli, Bolum::Gorunum, "Canlandırmalar", "Kapalıyken paneller beklemeden açılır; yavaş bilgisayarda ferahlatır.", "animasyon hareket efekt hız"),
     (Stil, Bolum::Bar, "Bar stili", "Cam duvar kâğıdını hafifçe geçirir, buzlu bulanıklaştırır, şeffafta yalnız çizgi ve simgeler kalır.", "cam şeffaf buzlu bulanık"),
@@ -28,12 +28,13 @@ const L: [(S, Bolum, &str, &str, &str); 22] = [
     (SaatStil, Bolum::Saat, "Masaüstü saati", "Hepsi şu anı gösterir. Güneş, rakamların arkasından gerçek yerinde geçer.", "analog saniye halka dikey ufuk kalın gizli"),
     (SaatBoyut, Bolum::Saat, "Saatin boyu", "", "büyük küçük orta"),
     (Hava, Bolum::Hava, "Hava kartı", "Masaüstünün sağ üst köşesinde durur; tıklayınca 14 günlük tahmin açılır.", "sıcaklık derece"),
-    (HavaEn, Bolum::Hava, "Kartın boyu", "Kısa kart yalnız sıcaklığı ve şehri gösterir.", "dar geniş"),
+    (HavaEn, Bolum::Hava, "Kartın boyu", "Kısa kart yalnız şimdiki havayı ve beklenen yağışı söyler.", "dar geniş"),
     (Sehir, Bolum::Hava, "Şehir", "Boş bırakırsan konumu Windows bildirir.", "konum yer il"),
     (Acilis, Bolum::Sistem, "Windows ile başlat", "Oturum açılınca bar kendiliğinden gelir.", "açılış otomatik başlangıç"),
     (Cubuk, Bolum::Sistem, "Windows görev çubuğunu gizle", "Program kapanınca görev çubuğu her durumda geri gelir.", "taskbar çubuk görev"),
     (Gezgin, Bolum::Sistem, "Klasörleri Dosyalar ile aç", "Masaüstünden ve öbür programlardan açılan klasörler Dosyalar'da açılır. Win+E yine Windows Gezgini'ni açar.", "explorer gezgin varsayılan"),
     (Kisayol, Bolum::Sistem, "Kısayollar", "", "klavye tuş ekran görüntüsü başlatıcı"),
+    (Sifirla, Bolum::Sistem, "Ayarları ilk haline döndür", "Renk, bar, saat ve hava ayarları ilk günkü gibi olur. Sabitlediklerin, geçmişin ve yukarıdaki Windows seçimlerin kalır.", "sıfırla varsayılan fabrika"),
     (Kaldir, Bolum::Sistem, "Bilgisayardan kaldır", "Görev çubuğunu, açılış kaydını, klasör ayarını ve PrtScn tuşunu eski haline getirip programı kapatır. Programın klasörünü sonra silebilirsin.", "sil uninstall kur geri al"),
     (Surum, Bolum::Hakkinda, "Win Bar Desktop", "", "sürüm lisans mit hakkında"),
     (Klasor, Bolum::Hakkinda, "Ayar klasörü", "Ayarlar, sabitlenenler ve hesap geçmişi burada düz metin dosyalarında durur; kopyalarsan yedeğin olur.", "yedek dosya"),
@@ -54,8 +55,14 @@ struct AyarGorunum {
     sehir: String, arama: Arama, arama_no: u32, zamanli: usize,
     /// None: Windows'tan okunuyor. `hata`: istenen olmadı.
     acilis: Option<bool>, gezgin: Option<bool>, hata: Option<S>,
-    /// "Kaldır" bir kez tıklandı: emin mi diye soruluyor.
-    kaldir: bool,
+    /// PrtScn Windows'un aracında mı (kayıt defteri: çizimde değil, açılışta işçide okunur).
+    prtsc: Option<bool>,
+    /// "Döndür" ya da "Kaldır" bir kez tıklandı: emin mi diye soruluyor.
+    emin: Option<S>,
+    /// Arama sürerken Enter'a basıldı: bulunan yer hemen kullanılır.
+    enter: bool,
+    /// Görev çubuğunun gizlenmesi en son ne zaman istendi.
+    cubuk_an: f64,
     son_odak: u64,
 }
 
@@ -67,8 +74,8 @@ fn okunur(r: Renk) -> Renk {
 }
 
 impl AyarGorunum {
-    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, kaldir: false, son_odak: 0 } }
-    fn bolume(&mut self, g: &mut Girdi, b: Bolum) { self.bolum = b; self.kaldir = false; self.aranan.clear(); g.kaydir_kur(kimlik("icerik"), 0.0) }
+    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, prtsc: None, emin: None, enter: false, cubuk_an: f64::NEG_INFINITY, son_odak: 0 } }
+    fn bolume(&mut self, g: &mut Girdi, b: Bolum) { self.bolum = b; self.emin = None; self.aranan.clear(); g.kaydir_kur(kimlik("icerik"), 0.0) }
     fn gorunen(&self) -> Vec<S> {
         let a = hesap::kucuk(self.aranan.trim());
         L.iter().filter(|(_, b, ad, ac, ek)| if a.is_empty() { *b == self.bolum } else { let h = hesap::kucuk(&format!("{ad} {ac} {ek}")); a.split_whitespace().all(|s| h.contains(s)) }).map(|x| x.0).collect()
@@ -76,12 +83,13 @@ impl AyarGorunum {
     /// Yazma durunca (yarım saniye) arar; arkadan gelen eski yanıt düşer.
     fn sehir_ara(&mut self, p: &Pencere) {
         self.arama_no += 1;
+        self.enter = false;
         sonra_iptal(self.zamanli);
         let ad = self.sehir.trim().to_string();
         if ad.chars().count() < 2 || ad == ayarlar::al().sehir { self.arama = Arama::Yok; return }
         self.arama = Arama::Suruyor;
         let (no, posta) = (self.arama_no, p.posta::<AyarGorunum>());
-        self.zamanli = sonra(500, move || is(move || { let s = if sinamada() { sahte_sehir(&ad) } else { sehir::ara_esz(&ad) }; posta.gonder(move |v, _| if v.arama_no == no { v.arama = match s { Ok(y) => Arama::Bulundu(y), Err(h) => Arama::Olmadi(h) } }) }));
+        self.zamanli = sonra(500, move || is(move || { let s = std::panic::catch_unwind(move || if sinamada() { sahte_sehir(&ad) } else { sehir::ara_esz(&ad) }).unwrap_or(Err(Hata::Ag)); posta.gonder(move |v, _| if v.arama_no == no { v.arama = match s { Ok(y) if v.enter => return v.sehir_kur(y.ad), Ok(y) => Arama::Bulundu(y), Err(h) => Arama::Olmadi(h) } }) }));
     }
     fn sehir_kur(&mut self, ad: String) { self.sehir = ad.clone(); self.arama_no += 1; self.arama = Arama::Yok; ayarlar::degistir(|a| a.sehir = ad) }
 
@@ -201,10 +209,11 @@ impl AyarGorunum {
         if m.odakta { c.cerceve(d, 8.0, t.vurgu.alfa(0.8), 1.5) }
         // sonuç: aynı yerde, aynı boyda
         let mut s = a.ust(44.0);
-        let not = |c: &mut Ciz, s: Kutu, i: Simge, m: &str| { let mut s = s; c.simge(s.sol(18.0).ortala(18.0, 18.0), i, t.soluk); s.sol(10.0); c.yazi(s, m, yz(13.0).renk(t.soluk)); };
+        let not = |c: &mut Ciz, s: Kutu, i: Simge, m: &str| { let mut s = s; c.simge(s.sol(18.0).ortala(18.0, 18.0), i, t.soluk); s.sol(10.0); c.yazi(s, m, yz(13.0).renk(t.soluk).sar(18.0)); };
+        let g = c.gec(kimlik("ariyor"), self.arama == Arama::Suruyor);
         match self.arama.clone() {
-            Arama::Yok => { let m = if ay.sehir.is_empty() { "Konumu şimdi Windows bildiriyor.".to_string() } else { format!("Hava {} için gösteriliyor.", ay.sehir) }; not(c, s, if ay.sehir.is_empty() { simge::PUSULA } else { simge::ONAY }, &m) }
-            Arama::Suruyor => { let g = c.gec(kimlik("ariyor"), true); if g > 0.9 { not(c, s, simge::ARA, "Aranıyor") } }
+            Arama::Yok => { let m = konum_sozu(&ay.sehir, crate::masaustu::yer()); not(c, s, if ay.sehir.is_empty() { simge::PUSULA } else { simge::ONAY }, &m) }
+            Arama::Suruyor => { if g > 0.9 { not(c, s, simge::ARA, "Aranıyor") } }
             Arama::Bulundu(y) => {
                 let dg = s.sag(118.0).ortala(118.0, 34.0);
                 if c.dugme(dg, None, "Bu yeri kullan", true).tik { self.sehir_kur(y.ad.clone()) }
@@ -230,6 +239,16 @@ impl AyarGorunum {
             if sinamada() { son(y && s == Acilis) } else if s == Acilis { acilis::kur(y, son) } else { acilis::gezgin_kur(y, son) }
         }
         if self.hata == Some(s) { Self::not(c, a, "Windows bu değişikliği kabul etmedi. Yönetilen bir bilgisayarda izin kapalı olabilir.", { let t = t(); t.uyari.karis(t.yazi, 0.45) }) }
+    }
+    /// Geri dönüşü olmayan iş: ilk tıklama sorar, "evet" yapar.
+    fn emin_satiri(&mut self, c: &mut Ciz, a: &mut Kutu, s: S, ilk: &str, evet: &str) -> bool {
+        let sor = self.emin == Some(s);
+        let d = Self::satir(c, a, s, if sor { 232.0 } else { 112.0 }, 34.0);
+        if !sor { if c.dugme(d, None, ilk, false).tik { self.emin = Some(s) } return false }
+        if c.dugme(kutu(d.x, d.y, 112.0, 34.0), None, "Vazgeç", false).tik { self.emin = None }
+        let e = c.dugme(kutu(d.x + 120.0, d.y, 112.0, 34.0), None, evet, true).tik;
+        if e { self.emin = None }
+        e
     }
     fn ayar_ciz(&mut self, c: &mut Ciz, a: &mut Kutu, s: S, ay: &Ayarlar) {
         let t = t();
@@ -267,7 +286,11 @@ impl AyarGorunum {
             HavaEn => if let Some(v) = Self::secim_satiri(c, a, s, &["Tam", "Kısa"], ay.hava_dar as usize) { ayarlar::degistir(|a| a.hava_dar = v == 1) },
             Sehir => self.sehir_ciz(c, a, ay),
             Acilis | Gezgin => self.windows_satiri(c, a, s),
-            Cubuk => if let Some(v) = Self::anahtar_satiri(c, a, s, ay.cubuk_gizle) { ayarlar::degistir(|a| a.cubuk_gizle = v); kabuk::komut(Komut::GorevCubugu(v)) },
+            Cubuk => {
+                if let Some(v) = Self::anahtar_satiri(c, a, s, ay.cubuk_gizle) { self.cubuk_an = c.zaman; ayarlar::degistir(|a| a.cubuk_gizle = v); kabuk::komut(Komut::GorevCubugu(v)) }
+                // anahtar isteği gösterir; çubuk gerçekte duruyorsa söylenir (Explorer yeni açıldıysa gizlemek birkaç saniye sürer)
+                if ay.cubuk_gizle && cubuk_gorunur() { if c.zaman - self.cubuk_an > 6.0 { Self::not(c, a, "Görev çubuğu şu an ekranda. Gizlemek için kapatıp yeniden aç.", t.uyari.karis(t.yazi, 0.45)) } c.sonra(2000) }
+            }
             Kisayol => {
                 let l = [("Başlatıcı", &["Ctrl", "Alt", "Boşluk"][..]), ("Ekran görüntüsü", &["PrtScn"]), ("Son komutu tekrarla", &["Ctrl", "Alt", "R"])];
                 let mut d = Self::satir(c, a, s, a.w, l.len() as f32 * 34.0);
@@ -279,21 +302,20 @@ impl AyarGorunum {
                 // tuş başka programdaysa söyle, Windows'unkiyse almayı öner
                 let uyari = t.uyari.karis(t.yazi, 0.45);
                 if dongu::kisayol_bizde(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0)) == Some(false) {
-                    if prtsc::windowsun() {
+                    if self.prtsc == Some(true) {
                         Self::not(c, a, "PrtScn tuşunu şimdi Windows'un Ekran Alıntısı Aracı kullanıyor.", uyari);
                         let d = a.ust(34.0); a.ust(14.0);
                         if c.dugme(kutu(d.x, d.y, 210.0, 34.0), None, "Bu tuşu bana ver", false).tik { kabuk::prtsc_devral() }
-                    } else { Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari) }
+                    } else if self.prtsc == Some(false) { Self::not(c, a, "PrtScn tuşunu başka bir program tutuyor (çoğu zaman OneDrive ya da Dropbox). Onun ayarından kapatırsan burada çalışır.", uyari) }
                 }
                 for (ad, tus) in [("Ctrl + Alt + Boşluk", VK_SPACE), ("Ctrl + Alt + R", VK_R)] { if dongu::kisayol_bizde(tus, MOD_CONTROL | MOD_ALT) == Some(false) { Self::not(c, a, &format!("{ad} başka bir programda; o program açıkken burada çalışmaz."), uyari) } }
             }
-            Kaldir => {
-                let d = Self::satir(c, a, s, if self.kaldir { 232.0 } else { 112.0 }, 34.0);
-                if self.kaldir {
-                    if c.dugme(kutu(d.x, d.y, 112.0, 34.0), None, "Vazgeç", false).tik { self.kaldir = false }
-                    if c.dugme(kutu(d.x + 120.0, d.y, 112.0, 34.0), None, "Evet, kaldır", true).tik { self.kaldir = false; if !sinamada() { is(|| { let _ = std::env::current_exe().and_then(|e| std::process::Command::new(e).arg("--kaldir").spawn()); }) } }
-                } else if c.dugme(d, None, "Kaldır…", false).tik { self.kaldir = true }
-            }
+            Sifirla => if self.emin_satiri(c, a, s, "Döndür…", "Evet, döndür") {
+                // yeni kurulumun ayarları; görev çubuğu seçimi Windows'la ilgilidir, kalır
+                ayarlar::degistir(|a| *a = Ayarlar { duvar: a.duvar, cubuk_gizle: a.cubuk_gizle, ..Ayarlar::eskiden("", "", olcum::pil().is_some()) });
+                (self.sehir, self.arama, self.renk_acik) = (String::new(), Arama::Yok, false); self.arama_no += 1
+            },
+            Kaldir => if self.emin_satiri(c, a, s, "Kaldır…", "Evet, kaldır") && !sinamada() { is(|| { let _ = std::env::current_exe().and_then(|e| std::process::Command::new(e).arg("--kaldir").spawn()); }) },
             Surum => {
                 a.ust(8.0);
                 let mut d = a.ust(64.0);
@@ -313,6 +335,21 @@ impl AyarGorunum {
             }
         }
     }
+}
+/// Şehir kutusunun altındaki söz. `yer`: havanın gösterdiği yer ve onu Windows'un bildirip bildirmediği.
+fn konum_sozu(sehir: &str, yer: Option<(String, bool)>) -> String {
+    match yer {
+        _ if !sehir.is_empty() => format!("Hava {sehir} için gösteriliyor."),
+        Some((ad, true)) if ad != "Konumum" => format!("Windows'un bildirdiği yer: {ad}."),
+        Some((ad, false)) => format!("Windows konum bildirmiyor, {ad} gösteriliyor. Kendi şehrini yazabilirsin."),
+        _ => "Konumu Windows bildirir.".into(),
+    }
+}
+#[cfg(test)] thread_local! { static CUBUK_DENEY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+/// Windows'un görev çubuğu gerçekten ekranda mı: yalnız bakılır, Explorer beklenmez.
+fn cubuk_gorunur() -> bool {
+    #[cfg(test)] { CUBUK_DENEY.get() }
+    #[cfg(not(test))] { use windows::Win32::UI::WindowsAndMessaging::*; unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None).is_ok_and(|h| IsWindowVisible(h).as_bool()) } }
 }
 /// Bir sonraki tam saniyeye / dakikaya kaç ms var.
 fn saniye_sonu(adim: u64) -> u32 { let m = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64); (adim * 1000 - m % (adim * 1000)) as u32 + 15 }
@@ -398,7 +435,7 @@ impl Gorunum for AyarGorunum {
         match VIRTUAL_KEY(*tus) {
             VK_ESCAPE => { if self.aranan.is_empty() { p.kapat() } else { self.aranan.clear() } true }
             VK_F if *ctrl => { p.girdi(|g| g.metin_sec(kimlik("ara"))); true }
-            VK_RETURN if odak == kimlik("sehir") => { match self.arama.clone() { Arama::Bulundu(y) => self.sehir_kur(y.ad), _ if self.sehir.trim().is_empty() => self.sehir_kur(String::new()), _ => {} } true }
+            VK_RETURN if odak == kimlik("sehir") => { match self.arama.clone() { Arama::Bulundu(y) => self.sehir_kur(y.ad), Arama::Suruyor => self.enter = true, _ if self.sehir.trim().is_empty() => self.sehir_kur(String::new()), _ => {} } true }
             _ if ok == (0.0, 0.0) || *ctrl => false,
             _ if kay("Saydamlık") => { ayarlar::degistir(|a| a.saydam = (a.saydam + (ok.0 + ok.1) * 0.05).clamp(0.0, 0.9)); true }
             _ if kay("Açıklık") || odak == kimlik("renk-alani") => {
@@ -416,15 +453,20 @@ impl Gorunum for AyarGorunum {
 
 /// Açar ya da öne getirir.
 pub fn ac() {
-    if let Some(p) = bul_tur::<AyarGorunum>() { p.one_getir(); return }
+    if let Some(p) = bul_tur::<AyarGorunum>() { p.one_getir(); return oku(&p) }
     masa::duvar_izle();
     let p = match Pencere::ac(Ayar { en_az: (460.0, 400.0), ..Ayar::yeni(Tur::Normal, "Ayarlar", 900.0, 680.0) }, AyarGorunum::yeni()) { Ok(p) => p, Err(h) => return ayar::kaydet_satir("hata.txt", &format!("ayarlar penceresi: {h}")) };
     baslik::sigdir(&p);
     p.goster();
     p.one_getir();
+    oku(&p)
+}
+/// Windows'taki gerçek durumlar: pencere açılırken ve yeniden çağrılınca (arada bardan ya da Windows'tan değişmiş olabilir).
+fn oku(p: &Pencere) {
     let posta = p.posta::<AyarGorunum>();
-    if sinamada() { posta.gonder(|v, _| (v.acilis, v.gezgin) = (Some(false), Some(false))); return }
-    acilis::oku(move |a| posta.gonder(move |v, _| v.acilis = Some(a)));
+    if sinamada() { posta.gonder(|v, _| (v.acilis, v.gezgin, v.prtsc) = (Some(false), Some(false), Some(false))); return }
+    let p2 = posta.clone(); is_sonra(prtsc::windowsun, move |w| p2.gonder(move |v, _| v.prtsc = Some(w)));
+    let p2 = posta.clone(); acilis::oku(move |a| p2.gonder(move |v, _| v.acilis = Some(a)));
     acilis::gezgin_oku(move |a| posta.gonder(move |v, _| v.gezgin = Some(a)));
 }
 
@@ -464,6 +506,13 @@ mod sinama {
         s.tikla("Windows ile başlat"); assert_eq!(s.p.ile::<AyarGorunum, _>(|v, _| (v.acilis, v.hata)), Some((Some(true), None)));
         s.tikla("Klasörleri Dosyalar ile aç"); assert_eq!(s.p.ile::<AyarGorunum, _>(|v, _| (v.gezgin, v.hata)), Some((Some(false), Some(Gezgin))), "olmayınca geri döner ve söyler");
         s.kaydet(Path::new("target/ayar-sistem-hata.png"), None);
+        // çubuk istendiği halde ekrandaysa söylenir, gizlenince söz kalkar
+        s.tikla("Windows görev çubuğunu gizle"); CUBUK_DENEY.set(true); let boy = |s: &Sahne| { s.p.yenile(); s.durul(); s.p.ile::<AyarGorunum, _>(|v, _| v.boy).unwrap() };
+        let once = boy(&s); s.zaman_ileri(7000.0); assert!(boy(&s) > once + 15.0, "görev çubuğu hâlâ ekranda"); s.kaydet(Path::new("target/ayar-cubuk.png"), None); CUBUK_DENEY.set(false); assert!((boy(&s) - once).abs() < 1.0);
+        // ilk haline döndürme sorar; vazgeçilince dokunmaz; Windows'la ilgili seçimlere dokunmaz
+        ayarlar::degistir(|a| (a.cubuk_gizle, a.sehir) = (false, "İzmir".into())); let e = al();
+        s.tikla("Döndür…"); assert_eq!(al(), e); s.tikla("Vazgeç"); assert_eq!(al(), e); s.tikla("Döndür…"); s.kaydet(Path::new("target/ayar-sifirla.png"), None); s.tikla("Evet, döndür");
+        let y = al(); assert_eq!(y, Ayarlar { duvar: e.duvar, cubuk_gizle: false, gosterge: y.gosterge, ..Default::default() }); assert!(s.var("Döndür…")); s.tikla("Hava"); assert!(!s.var("Şehri sil"), "kutu da boşalır");
         kapat(s);
     }
     #[test] fn sehir_aramasi() {
@@ -475,6 +524,27 @@ mod sinama {
         dene(&s, "yok"); s.kaydet(Path::new("target/ayar-sehir-yok.png"), None); assert!(!s.var("Bu yeri kullan")); s.t(VK_RETURN); assert_eq!(ayarlar::al().sehir, "Ankara");
         dene(&s, "ağ"); s.tikla("Yine de kullan"); assert_eq!(ayarlar::al().sehir, "ağ"); s.tikla("Şehri sil"); assert_eq!(ayarlar::al().sehir, "");
         dene(&s, "anka"); s.t(VK_RETURN); assert_eq!(ayarlar::al().sehir, "Ankara", "Enter uygular");
+        // yazıp hemen Enter: sonuç gelince uygulanır; bulunamayınca eskisi kalır
+        ayarlar::degistir(|a| a.sehir = "İzmir".into());
+        let hemen = |ad: &str| { s.tikla("Şehir ya da ilçe"); s.tus(VK_A, true, false, false); s.yaz(ad); s.t(VK_RETURN); s.zaman_ileri(600.0); s.bekle(2000, || s.p.ile::<AyarGorunum, _>(|v, _| v.arama != Arama::Suruyor).unwrap()); ayarlar::al().sehir };
+        assert_eq!(hemen("anka"), "Ankara"); assert_eq!(hemen("yok"), "Ankara");
+        // konum bildirilmiyorsa İstanbul "Windows bildirdi" diye gösterilmez
+        assert!(konum_sozu("", Some(("İstanbul".into(), false))).contains("bildirmiyor") && konum_sozu("", Some(("Bursa".into(), true))).contains("Bursa") && konum_sozu("Van", Some(("Bursa".into(), true))).contains("Van") && !konum_sozu("", None).is_empty());
+        kapat(s);
+    }
+    /// Her bölüm, her durumda (açık, imleç üstünde, yazarken, aranırken, hata gösterirken) kısa sürede durulur: boşta kare çizilmez.
+    #[test] fn her_hal_durulur() {
+        sinama_baslat(); sifirla(0x3A4A6B);
+        let s = sahne(900.0, 680.0);
+        let dur = |ne: &str| { let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ne}: {d:?}") };
+        dur("açılış");
+        for b in ["Görünüm", "Bar", "Saat", "Hava", "Sistem", "Hakkında"] { s.tikla(b); dur(b); let k = s.bul(b).unwrap(); s.fare(k.mx() + 300.0, k.my() + 40.0); dur(b); s.tekerle(500.0, 300.0, -3.0); dur(b); s.fare(-50.0, -50.0); dur(b) }
+        s.tikla("Görünüm"); s.tikla("Kendi rengin"); dur("renk alanı"); s.tikla("#RRGGBB"); s.yaz("#12"); dur("yarım renk kodu");
+        s.tikla("Hava"); s.tikla("Şehir ya da ilçe"); s.tus(VK_A, true, false, false); s.yaz("Ank"); dur("şehir aranırken");
+        for ad in ["Ank", "yok", "ağ"] { s.tus(VK_A, true, false, false); s.yaz(ad); s.zaman_ileri(600.0); s.bekle(2000, || s.p.ile::<AyarGorunum, _>(|v, _| v.arama != Arama::Suruyor).unwrap()); dur(ad) }
+        s.tikla("Sistem"); s.tikla("Klasörleri Dosyalar ile aç"); assert!(s.p.ile::<AyarGorunum, _>(|v, _| v.hata.is_some()).unwrap()); dur("hata gösterilirken");
+        s.tus(VK_F, true, false, false); s.yaz("saat"); dur("arama"); s.tus(VK_A, true, false, false); s.yaz("zzz"); dur("boş arama");
+        s.boyutla(460.0, 400.0); dur("en küçük boy"); s.boyutla(1366.0, 728.0); dur("1366x768");
         kapat(s);
     }
     #[test] fn arama_ve_klavye() {
