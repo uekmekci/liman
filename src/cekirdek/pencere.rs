@@ -75,6 +75,8 @@ pub(super) struct Ic {
     izleniyor: Cell<bool>, vekil: Cell<u16>, son_fare: Cell<isize>,
     /// Simge durumunda; son başarılı sunum anı; `kaybol` sürüyor.
     simge: Cell<bool>, son_sunum: Cell<f64>, kapaniyor: Cell<bool>,
+    /// Kare çizildi ama ekran meşguldü: yeniden çizmeden sunulacak.
+    sunulacak: Cell<bool>,
     buyut: Cell<Kutu>,
     bolge_px: RefCell<Vec<(i32, i32, i32, i32, i32)>>,
     yerlesim: Cell<(i32, i32)>,
@@ -107,6 +109,13 @@ pub fn bul_tur<V: Gorunum>() -> Option<Pencere> { pencereler().into_iter().find(
 /// Tema değişti gibi: hepsini yeniden çiz.
 pub fn hepsini_yenile() { for p in pencereler() { p.yenile() } }
 
+/// Pencere başka sanal masaüstünden geri geldi: o sırada değişmişse eski görüntüsü kalmasın (Windows bunu iletiyle bildirmez).
+fn gorunme_kancasi() {
+    use windows::Win32::UI::Accessibility::*;
+    extern "system" fn geldi(_: HWINEVENTHOOK, _: u32, h: HWND, nesne: i32, _: i32, _: u32, _: u32) { if nesne == 0 { let h = h.0 as isize; birazdan(move || if let Some(p) = bul(h) { p.yenile() }) } }
+    static BIR: std::sync::Once = std::sync::Once::new();
+    BIR.call_once(|| unsafe { SetWinEventHook(EVENT_OBJECT_UNCLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(geldi), std::process::id(), 0, WINEVENT_OUTOFCONTEXT); });
+}
 fn sinif() -> PCWSTR {
     static BIR: std::sync::Once = std::sync::Once::new();
     let ad = w!("WinBarDesktop.Pencere");
@@ -140,13 +149,14 @@ impl Pencere {
                 if a.gecirgen { ust |= WS_EX_TRANSPARENT | WS_EX_LAYERED }
                 let (x, y) = a.yer.unwrap_or((CW_USEDEFAULT, 0));
                 let h = CreateWindowExW(ust, sinif(), &HSTRING::from(&a.baslik), stil, if a.tur == Tur::Normal { x } else { a.yer.map_or(0, |y| y.0) }, y, 100, 100, None, None, Some(i), None)?;
-                let o = GetDpiForWindow(h) as f32 / 96.0;
+                let o = GetDpiForWindow(h) as f32 / 96.0 * yazi_olcegi();
                 if a.gecirgen { let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA); }
                 (h.0 as isize, o, (a.en * o).round() as i32, (a.boy * o).round() as i32)
             }
         };
-        let p = Pencere(Rc::new(Ic { h, tur: a.tur, kagit, olcek: Cell::new(olcek), w: Cell::new(w), hh: Cell::new(hh), kirli: Cell::new(true), surer: Cell::new(false), gorunur: Cell::new(false), boyutlaniyor: Cell::new(false), en_az: a.en_az, boyutlanir: a.boyutlanir, imlec: Cell::new(Imlec::Ok), tuval: RefCell::new(None), kagit_bit: RefCell::new(None), girdi: RefCell::new(Girdi::yeni(canlandirma_kapali())), gorunum: RefCell::new(Some(Box::new(v))), son_kare: Cell::new(0.0), dinlenen: Default::default(), izleniyor: Cell::new(false), vekil: Cell::new(0), son_fare: Cell::new(-1), simge: Cell::new(false), son_sunum: Cell::new(-1.0), kapaniyor: Cell::new(false), buyut: Cell::new(Kutu::default()), bolge_px: Default::default(), yerlesim: Cell::new(a.yer.unwrap_or((0, 0))) }));
+        let p = Pencere(Rc::new(Ic { h, tur: a.tur, kagit, olcek: Cell::new(olcek), w: Cell::new(w), hh: Cell::new(hh), kirli: Cell::new(true), surer: Cell::new(false), gorunur: Cell::new(false), boyutlaniyor: Cell::new(false), en_az: a.en_az, boyutlanir: a.boyutlanir, imlec: Cell::new(Imlec::Ok), tuval: RefCell::new(None), kagit_bit: RefCell::new(None), girdi: RefCell::new(Girdi::yeni(canlandirma_kapali())), gorunum: RefCell::new(Some(Box::new(v))), son_kare: Cell::new(0.0), dinlenen: Default::default(), izleniyor: Cell::new(false), vekil: Cell::new(0), son_fare: Cell::new(-1), simge: Cell::new(false), son_sunum: Cell::new(-1.0), kapaniyor: Cell::new(false), sunulacak: Cell::new(false), buyut: Cell::new(Kutu::default()), bolge_px: Default::default(), yerlesim: Cell::new(a.yer.unwrap_or((0, 0))) }));
         PENCERELER.with(|m| m.borrow_mut().insert(h, p.clone()));
+        if !kagit && a.tur == Tur::Normal { gorunme_kancasi() }
         if !kagit {
             unsafe {
                 let hw = p.hwnd();
@@ -199,6 +209,7 @@ impl Pencere {
     pub fn goster(&self) {
         if self.0.gorunur.replace(true) { self.yenile(); return }
         self.0.son_kare.set(0.0);
+        if !aygit_gecerli() { aygit_yenile() } // gizliyken aygıt ölmüş olabilir
         self.ciz_kare();
         if self.0.kagit { return }
         unsafe {
@@ -378,10 +389,11 @@ impl Pencere {
         i.kirli.set(true);
         if !self.cizilir() || i.girdi.try_borrow_mut().is_err() || i.gorunum.try_borrow_mut().is_err() { return }
         i.kirli.set(false);
+        i.sunulacak.set(false);
         let bas = std::time::Instant::now();
         match self.ciz_dene() {
             Ok(()) => {}
-            Err(h) if h.code() == DXGI_ERROR_WAS_STILL_DRAWING => { i.kirli.set(true); i.son_sunum.set(dongu::zaman()); kare_iste(); return } // hemen değil, sıradaki karede
+            Err(h) if h.code() == DXGI_ERROR_WAS_STILL_DRAWING => { i.sunulacak.set(true); BEKLETILEN.set(BEKLETILEN.get() + 1); i.son_sunum.set(dongu::zaman()); kare_iste(); return } // sıradaki karede
             Err(h) if kayip(h.code()) => return aygit_kaybi(h.code()),
             Err(h) => {
                 // bozuk bir görünüm aygıt kaybı değildir: bir kez yaz, aygıtı tut
@@ -399,6 +411,9 @@ impl Pencere {
         if (i.surer.get() || i.kirli.get()) && !i.kagit { kare_iste() }
         super::ipucu::guncelle(self, ip);
     }
+
+    /// Hazır kareyi sunar (çizmeden).
+    fn sun(&self) { let i = &self.0; let s = i.tuval.borrow().as_ref().map(|t| unsafe { t.sc.Present(0, DXGI_PRESENT_DO_NOT_WAIT) }); i.son_sunum.set(dongu::zaman()); if s == Some(DXGI_ERROR_WAS_STILL_DRAWING) { kare_iste() } else { i.sunulacak.set(false); if i.surer.get() { kare_iste() } } }
 
     fn ciz_dene(&self) -> Result<()> {
         let i = &self.0;
@@ -448,6 +463,12 @@ impl Pencere {
             let mut v = vec![0u8; (*w * *h * 4) as usize];
             for y in 0..*h as usize { std::ptr::copy_nonoverlapping(m.bits.add(y * m.pitch as usize), v.as_mut_ptr().add(y * *w as usize * 4), *w as usize * 4) }
             let _ = o.Unmap();
+            // Windows bölge dışını göstermez: sınama görüntüsü de göstermesin
+            let bolge = self.0.bolge_px.borrow();
+            if !bolge.is_empty() {
+                let icinde = |x: i32, y: i32| bolge.iter().any(|&(a, b, s, l, c)| { if x < a || y < b || x >= s || y >= l { return false } let r = c / 2; let (dx, dy) = ((a + r - x - 1).max(x - (s - r)).max(0) as f32, (b + r - y - 1).max(y - (l - r)).max(0) as f32); dx * dx + dy * dy <= (r * r) as f32 });
+                for y in 0..*h { for x in 0..*w { if !icinde(x, y) { let i = ((y * *w + x) * 4) as usize; v[i..i + 4].fill(0) } } }
+            }
             Some(Resim::yeni(*w as u32, *h as u32, v))
         }
     }
@@ -508,7 +529,9 @@ impl Pencere {
             Olay::Boyut => { self.gorunum_olay(&o); self.yenile() }
             Olay::Zaman(_) => { if self.gorunum_olay(&o) { self.yenile() } }
             Olay::Odak(v) => { if let Ok(mut g) = i.girdi.try_borrow_mut() { g.pencere_odakta = *v; if !v { g.birak_iptal() } } self.gorunum_olay(&o); self.yenile() }
-            Olay::Sistem(SistemOlay::Ayar) => { if let Ok(mut g) = i.girdi.try_borrow_mut() { g.sakin = canlandirma_kapali() } self.gorunum_olay(&o); self.yenile() }
+            Olay::Sistem(SistemOlay::Ayar | SistemOlay::Ekran | SistemOlay::Uyandi) => {
+                if !i.kagit { i.olcek.set(unsafe { GetDpiForWindow(self.hwnd()) } as f32 / 96.0 * yazi_olcegi()) } // araç pencereleri WM_DPICHANGED kaçırabilir
+                if let Ok(mut g) = i.girdi.try_borrow_mut() { g.sakin = canlandirma_kapali() } self.gorunum_olay(&o); self.yenile() }
             _ => { self.gorunum_olay(&o); self.yenile() }
         }
     }
@@ -524,12 +547,22 @@ fn kare_suresi(us: u64) {
     thread_local! { static ORT: Cell<u64> = const { Cell::new(2000) }; }
     let o = (ORT.get() * 7 + us) / 8;
     ORT.set(o);
-    KARE_ARALIK.store((o * 2).clamp(8_000, 50_000), Relaxed);
+    KARE_ARALIK.store((o * 2).clamp(if hafif_kip() { 33_000 } else { 8_000 }, 50_000), Relaxed);
 }
 
-/// Windows'ta animasyon efektleri kapalıysa canlandırma yapma.
-pub fn canlandirma_kapali() -> bool { if super::sinamada() { return true } let mut v = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut v as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } !v.as_bool() }
+thread_local! { static CANLI: Cell<bool> = const { Cell::new(true) }; }
+/// Kullanıcının kendi "canlandırmalar" ayarı.
+pub fn canli_kur(acik: bool) { if CANLI.replace(acik) != acik { sistem_olayi(SistemOlay::Ayar) } }
+/// Windows'ta animasyon efektleri kapalıysa, kullanıcı istemediyse ya da ekran kartı yoksa canlandırma yapma.
+pub fn canlandirma_kapali() -> bool { if super::sinamada() || !CANLI.get() || hafif_kip() { return true } let mut v = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut v as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } !v.as_bool() }
 
+/// Windows'un "metin boyutu" ayarı (1-1,5): bütün arayüz birlikte büyür.
+pub fn yazi_olcegi() -> f32 {
+    use windows::Win32::System::Registry::*;
+    let (mut v, mut n) = (100u32, 4u32);
+    unsafe { let _ = RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Accessibility"), w!("TextScaleFactor"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)); }
+    v.clamp(100, 150) as f32 / 100.0
+}
 /// Pencerenin (boş tutamaçta birincil) ekranı ve çalışma alanı: (x, y, en, boy).
 pub fn ekran(h: HWND) -> ((i32, i32, i32, i32), (i32, i32, i32, i32)) {
     if super::sinamada() { return ((0, 0, 1920, 1080), (0, 0, 1920, 1080)) }
@@ -554,10 +587,11 @@ pub(super) fn kirlileri_ciz(kapi: bool) {
     let sinama = super::sinamada();
     let aralik = KARE_ARALIK.load(std::sync::atomic::Ordering::Relaxed) as f64 / 1e6;
     for _ in 0..if sinama { 3 } else { 1 } {
-        for p in pencereler() {
-            if !p.0.kirli.get() || !p.cizilir() { continue }
+        let mut l: Vec<_> = pencereler().into_iter().filter(|p| (p.0.kirli.get() || p.0.sunulacak.get()) && p.cizilir()).collect();
+        l.sort_by(|a, b| a.0.son_sunum.get().total_cmp(&b.0.son_sunum.get())); // en uzun bekleyen önce
+        for p in l {
             if kapi && !sinama && dongu::zaman() - p.0.son_sunum.get() < aralik - 0.001 { kare_iste(); continue }
-            p.ciz_kare();
+            if p.0.kirli.get() { p.ciz_kare() } else { p.sun() }
         }
     }
 }
@@ -566,6 +600,14 @@ pub(super) fn canlananlari_isaretle() { for p in pencereler() { if p.0.surer.get
 pub(super) fn sistem_olayi(o: SistemOlay) { for p in pencereler() { kuyruga(p.0.h, Olay::Sistem(o)) } }
 
 fn kayip(k: HRESULT) -> bool { matches!(k, DXGI_ERROR_DEVICE_REMOVED | DXGI_ERROR_DEVICE_RESET | DXGI_ERROR_DEVICE_HUNG | DXGI_ERROR_DRIVER_INTERNAL_ERROR | D2DERR_RECREATE_TARGET) }
+/// Çizim aygıtı hâlâ geçerli mi? (WARP'ta kayıp hiçbir hata koduyla bildirilmez.)
+fn aygit_gecerli() -> bool { super::sinamada() || aygit().is_ok_and(|a| unsafe { a.dc.CheckDeviceState() }.is_ok_and(|b| b.as_bool())) }
+pub(super) fn aygit_denetle() { if aygit_gecerli() { hepsini_yenile() } else { aygit_yenile() } }
+/// Aygıtı beklemeden baştan kurar (uykudan dönüş, DWM yeniden başladı): 5-9 ms, kuşkulu her durumda ucuz sigorta.
+pub(super) fn aygit_yenile() { if super::sinamada() { return } for p in pencereler() { *p.0.tuval.borrow_mut() = None; p.0.kirli.set(true); } aygit_birak(); if aygit().is_err() { aygit_kaybi(DXGI_ERROR_DEVICE_REMOVED) } }
+thread_local! { static BEKLETILEN: Cell<u32> = const { Cell::new(0) }; }
+/// Tanı: ekran meşgul olduğu için sıradaki kareye kalan sunum sayısı.
+pub fn bekletilen() -> u32 { BEKLETILEN.get() }
 /// Tanı: aygıt kaybını taklit eder.
 pub fn aygit_kaybi_dene() { birazdan(|| aygit_kaybi(DXGI_ERROR_DEVICE_REMOVED)) }
 /// Çizim aygıtı gitti (DWM yeniden başladı, oturum değişti): her şeyi bırak, artan aralarla yeniden kur, bütün pencereleri çiz.
@@ -700,7 +742,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             WM_EXITSIZEMOVE => { i.boyutlaniyor.set(false); at(Olay::Tasindi) }
             WM_TIMER => if w.0 >= 100 { at(Olay::Zaman(w.0 as u32 - 100)) } else { let _ = KillTimer(Some(h), w.0); at(Olay::IcZaman(w.0)) },
             WM_DPICHANGED => {
-                i.olcek.set((w.0 & 0xFFFF) as f32 / 96.0);
+                i.olcek.set((w.0 & 0xFFFF) as f32 / 96.0 * yazi_olcegi());
                 let r = &*(l.0 as *const RECT);
                 if normal { let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE); }
                 at(Olay::Sistem(SistemOlay::Ekran));

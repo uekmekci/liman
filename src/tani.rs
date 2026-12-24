@@ -5,10 +5,11 @@ use std::time::{Duration, Instant};
 use windows::Win32::{Foundation::{LPARAM, WPARAM}, Graphics::Gdi::*, System::{Registry::*, SystemInformation::*}, UI::WindowsAndMessaging::*};
 
 #[derive(Default)]
-struct Olcu { kare: u32, tik: Option<Instant>, cok: bool, satir: usize }
+struct Olcu { kare: u32, tik: Option<Instant>, cok: bool, satir: usize, oyna: bool }
 impl Gorunum for Olcu {
     fn ciz(&mut self, c: &mut Ciz) {
         self.kare += 1;
+        if self.oyna { c.surdur() }
         c.fareyi_izle();
         c.dolgu(c.alan, 20.0, t().panel);
         c.isik(c.alan, 20.0, n(200.0, 0.0), 300.0, 120.0, &[(0.0, Renk::BEYAZ.alfa(0.2)), (1.0, Renk::BEYAZ.alfa(0.0))]);
@@ -51,6 +52,18 @@ fn olc() -> Vec<(String, String, bool)> {
     for i in 0..1000i32 { unsafe { let _ = PostMessageW(Some(p.hwnd()), WM_MOUSEMOVE, WPARAM(0), LPARAM(((i % 300 + 100) | (i % 200 + 60) << 16) as isize)); } if i % 10 == 9 { dongu::pompala(1) } }
     let (sure, n) = (ms(b.elapsed()), kare(&p) - k0);
     yaz("Fare fırtınası", format!("1000 harekette {n} kare, {sure:.0} ms"), (n as f64) < sure / 7.0 + 8.0);
+    dongu::pompala(60);
+
+    // bar ile panel gibi birlikte oynayan üç pencere: hiçbiri öbürünü bekletmemeli
+    let l: Vec<Pencere> = (0..3).filter_map(|i| { let mut a = Ayar::yeni(Tur::Katman, "tanı", 500.0, 300.0); a.yer = Some((-30_000, -25_000 + i * 1000)); Pencere::ac(a, Olcu { oyna: true, ..Default::default() }).ok() }).collect();
+    for p in &l { p.goster() }
+    dongu::pompala(100);
+    let (b0, k0): (u32, Vec<u32>) = (pencere::bekletilen(), l.iter().map(&kare).collect());
+    dongu::pompala(700);
+    let n: Vec<u32> = l.iter().zip(&k0).map(|(p, k)| kare(p) - k).collect();
+    let (az, cok, bek) = (n.iter().min().copied().unwrap_or(0), n.iter().max().copied().unwrap_or(0), pencere::bekletilen() - b0);
+    yaz("Birlikte oynayan üç pencere", format!("{:.0} kare/sn, {bek} bekletme", az as f64 / 0.7), az * 10 >= cok * 8 && bek * 20 <= cok * 3);
+    for p in l { p.kapat() }
     dongu::pompala(60);
 
     // yük altında tıklama: arka plandan 3000 sonuç yağarken tıklama ne kadar beklenir
@@ -97,7 +110,7 @@ pub fn calistir() -> ! {
     let olcek = unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } * 100 / 96;
     m += &format!("Sürüm {} · Windows yapısı {} · {} · {} çekirdek · {:.0} GB bellek (%{} dolu)\r\nEkran {}×{}, %{olcek}, {hz} Hz{}\r\n\r\n", env!("CARGO_PKG_VERSION"), surum(), islemci, si.dwNumberOfProcessors, b.ullTotalPhys as f64 / (1u64 << 30) as f64, b.dwMemoryLoad, e.2, e.3, if unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 { ", uzak oturum" } else { "" });
     let l = olc();
-    for (ad, d, tamam) in &l { m += &format!("{}  {ad:<24} {d}\r\n", if *tamam { "TAMAM" } else { "SORUN" }) }
+    for (ad, d, tamam) in &l { m += &format!("{}  {ad:<28} {d}\r\n", if *tamam { "TAMAM" } else { "SORUN" }) }
     m += &match ayar::oku("takilma.txt") { Some(t) => format!("\r\nKayıtlı takılmalar (son 20):\r\n{}\r\n", t.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\r\n")), None => "\r\nKayıtlı takılma yok.\r\n".into() };
     ayar::yaz("tani.txt", &m);
     println!("{m}");

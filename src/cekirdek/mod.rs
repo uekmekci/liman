@@ -30,3 +30,9 @@ pub fn surum() -> u32 {
         v.dwBuildNumber
     })
 }
+/// Gecikmeli yüklenen kitaplık bu Windows'ta var mı (N sürümlerinde mf.dll yok)? Yoksa çağırmak süreci düşürürdü: özelliği kapat.
+pub fn kitaplik_var(ad: &str) -> bool {
+    use std::{collections::HashMap, sync::Mutex};
+    static B: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+    *kilit(&B).get_or_insert_default().entry(ad.to_string()).or_insert_with(|| unsafe { windows::Win32::System::LibraryLoader::LoadLibraryExW(&windows::core::HSTRING::from(ad), None, windows::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_ok())
+}

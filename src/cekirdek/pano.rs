@@ -1,8 +1,19 @@
-//! Pano: yazı alma / koyma. (Dosya listesi gezginde, resim ekran görüntüsünde.)
-use windows::Win32::{Foundation::*, System::{DataExchange::*, Memory::*, Ole::CF_UNICODETEXT}};
+//! Pano: yalnız kendi iş parçacığında açılır (kopyalayan program yavaşsa arayüz beklemez), sahibi oranın gizli penceresidir.
+use super::Sta;
+use std::sync::OnceLock;
+use windows::{Win32::{Foundation::*, System::{DataExchange::*, Memory::*, Ole::CF_UNICODETEXT}, UI::WindowsAndMessaging::*}, core::w};
 
-/// Pano başka programca tutuluyorsa birkaç kez dener (en çok ~40 ms).
-pub fn ac(h: HWND) -> bool { for _ in 0..8 { if unsafe { OpenClipboard(Some(h)) }.is_ok() { return true } std::thread::sleep(std::time::Duration::from_millis(5)); } false }
+thread_local! { static SAHIP: std::cell::Cell<isize> = const { std::cell::Cell::new(0) }; }
+/// Pano iş parçacığında çalıştırır.
+pub fn calistir(f: impl FnOnce() + Send + 'static) { static S: OnceLock<Sta> = OnceLock::new(); S.get_or_init(|| Sta::yeni("pano")).calistir(f) }
+/// Bu iş parçacığının pano sahibi penceresi (sahipsiz panoya veri konamaz).
+pub fn sahip() -> HWND {
+    if SAHIP.get() == 0 { if let Ok(h) = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) } { SAHIP.set(h.0 as isize) } }
+    HWND(SAHIP.get() as _)
+}
+/// Pano başka programca tutuluyorsa ~1 sn dener. Yalnız pano iş parçacığında.
+pub fn ac() -> bool { for _ in 0..60 { if unsafe { OpenClipboard(Some(sahip())) }.is_ok() { return true } std::thread::sleep(std::time::Duration::from_millis(16)); } false }
+pub fn kapat() { unsafe { let _ = CloseClipboard(); } }
 
 /// Verilen biçimde bayt koyar (pano açık ve boşaltılmış olmalı).
 pub fn koy(bicim: u32, v: &[u8]) -> bool {
@@ -29,25 +40,24 @@ pub fn al(bicim: u32) -> Option<Vec<u8>> {
 }
 thread_local! { static SAHTE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) }; }
 
-pub fn yazi_koy(s: &str) {
-    if super::sinamada() { SAHTE.with(|p| *p.borrow_mut() = Some(s.into())); return } // sınama kullanıcının panosuna dokunmaz
-    if !ac(HWND::default()) { return }
+pub fn yazi_koy(s: &str) { yazi_koy_sonra(s, |_| {}) }
+/// Kopyalar; sonuç (kopyalandı mı) arayüz iş parçacığında.
+pub fn yazi_koy_sonra(s: &str, f: impl FnOnce(bool) + Send + 'static) {
+    if super::sinamada() { SAHTE.with(|p| *p.borrow_mut() = Some(s.into())); return super::birazdan(move || f(true)) } // sınama kullanıcının panosuna dokunmaz
     let u: Vec<u8> = s.encode_utf16().chain([0]).flat_map(|x| x.to_le_bytes()).collect();
-    unsafe { let _ = EmptyClipboard(); }
-    koy(CF_UNICODETEXT.0 as u32, &u);
-    unsafe { let _ = CloseClipboard(); }
+    calistir(move || { let t = ac() && { unsafe { let _ = EmptyClipboard(); } let t = koy(CF_UNICODETEXT.0 as u32, &u); kapat(); t }; super::ui(move || f(t)) })
 }
-/// Panodaki yazıyı arka planda okur, sonucu arayüzde verir: kopyalayan program yavaşsa bile pencere donmaz.
+/// Panodaki yazı; sonuç arayüz iş parçacığında.
 pub fn yazi_iste(f: impl FnOnce(Option<String>) + Send + 'static) {
     if super::sinamada() { let y = yazi_al(); return super::birazdan(move || f(y)) }
-    super::is_sonra(yazi_al, f)
+    calistir(move || { let y = yazi_al(); super::ui(move || f(y)) })
 }
-/// Bekletebilir: arayüzde değil, arka planda çağır.
-pub fn yazi_al() -> Option<String> {
+/// Yalnız pano iş parçacığında.
+fn yazi_al() -> Option<String> {
     if super::sinamada() { return SAHTE.with(|p| p.borrow().clone()) }
-    if !ac(HWND::default()) { return None }
+    if !ac() { return None }
     let v = al(CF_UNICODETEXT.0 as u32);
-    unsafe { let _ = CloseClipboard(); }
+    kapat();
     let u: Vec<u16> = v?.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).take_while(|x| *x != 0).collect();
     Some(String::from_utf16_lossy(&u))
 }

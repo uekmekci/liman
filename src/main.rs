@@ -9,6 +9,12 @@ use std::path::PathBuf;
 fn kimlik(ad: &str) { unsafe { let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(format!("uekmekci.WinBarDesktop{ad}"))); } }
 
 fn main() {
+    // gecikmeli yüklenenler de yalnız System32'den (konak hariç: eklentiler kendi klasörünü ister)
+    let konak = std::env::args().any(|x| x == "--konak");
+    if !konak { unsafe { let _ = windows::Win32::System::LibraryLoader::SetDefaultDllDirectories(windows::Win32::System::LibraryLoader::LOAD_LIBRARY_SEARCH_SYSTEM32); } }
+    let bulundugu = std::env::current_dir().unwrap_or_default();
+    // çalışma klasörümüz bir USB'yi ya da klasörü tutmasın
+    if let Some(w) = std::env::var_os("SystemRoot") { let _ = std::env::set_current_dir(w); }
     let a: Vec<String> = std::env::args().skip(1).collect();
     let var = |s: &str| a.iter().position(|x| x == s);
     let deger = |s: &str| var(s).and_then(|i| a.get(i + 1)).filter(|v| !v.starts_with("--")).cloned();
@@ -18,7 +24,7 @@ fn main() {
     if var("--medya").is_some() { sistem::medya::calistir() }
     if var("--dosya").is_some() {
         // "C:\" kaydı `C:"` olarak gelir: Windows'un tırnak kuralı
-        let yol = deger("--dosya").map(|y| PathBuf::from(if y.ends_with('"') { format!("{}\\", y.trim_end_matches('"')) } else { y }));
+        let yol = deger("--dosya").map(|y| PathBuf::from(if y.ends_with('"') { format!("{}\\", y.trim_end_matches('"')) } else { y })).map(|y| if y.is_relative() && !y.to_string_lossy().contains("://") && !y.starts_with("wbd:") { bulundugu.join(y) } else { y });
         kimlik(".Dosyalar");
         dosya::calistir(yol)
     }

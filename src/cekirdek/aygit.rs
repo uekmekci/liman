@@ -43,12 +43,15 @@ static YAZI_TIPLERI: &[&[u8]] = &[include_bytes!("../../varlik/Outfit.ttf")];
 pub const BASLIK_AILE: PCWSTR = w!("Outfit");
 
 thread_local! {
-    static FABRIKA: Rc<Fabrika> = Rc::new(Fabrika::kur().expect("Direct2D / DirectWrite açılamadı"));
+    static FABRIKA: RefCell<Option<Rc<Fabrika>>> = const { RefCell::new(None) };
     static AYGIT: RefCell<Option<Rc<Aygit>>> = const { RefCell::new(None) };
     static NESIL: Cell<u32> = const { Cell::new(0) };
 }
 
-pub fn fabrika() -> Rc<Fabrika> { FABRIKA.with(|f| f.clone()) }
+pub fn fabrika() -> Rc<Fabrika> { fabrika_dene().expect("Direct2D / DirectWrite açılamadı") }
+fn fabrika_dene() -> Result<Rc<Fabrika>> { FABRIKA.with(|f| { if let Some(v) = &*f.borrow() { return Ok(v.clone()) } let v = Rc::new(Fabrika::kur()?); *f.borrow_mut() = Some(v.clone()); Ok(v) }) }
+/// Çizim açılabiliyor mu? Süreç başında bir kez: açılamıyorsa nedeni kullanıcıya söylenir.
+pub fn dene() -> Result<()> { fabrika_dene()?; aygit().map(|_| ()) }
 /// Aygıtın kaçıncı kez kurulduğu: önbellekler eski aygıtın nesnesini kullanmasın.
 pub fn nesil() -> u32 { NESIL.get() }
 
@@ -118,7 +121,8 @@ impl Aygit {
             let gpu = std::env::args().any(|a| a == "--gpu") || warp_cokuyor();
             let (d3d, d3c) = if gpu { dene(D3D_DRIVER_TYPE_HARDWARE).or_else(|| dene(D3D_DRIVER_TYPE_WARP)) } else { dene(D3D_DRIVER_TYPE_WARP).or_else(|| dene(D3D_DRIVER_TYPE_HARDWARE)) }.ok_or_else(Error::from_thread)?;
             let dxgi: IDXGIDevice1 = d3d.cast()?;
-            let _ = dxgi.SetMaximumFrameLatency(1);
+            // sınır aygıtın tamamı içindir: 1 olursa aynı anda oynayan iki pencereden (bar + panel) biri hep bekler
+            let _ = dxgi.SetMaximumFrameLatency(16);
             let fab: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
             let g: ID2D1DeviceContext1 = fabrika().d2.CreateDevice(&dxgi)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?.cast()?;
             g.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); // saydam zeminde ClearType çizilemez
@@ -144,18 +148,34 @@ impl Aygit {
     }
 }
 
-// Yazılımsal çizici bir Windows sürümünde ilk karede çökerse program hiç açılamaz: ilk kareden önce işaret bırakılır, başarılı karede
-// silinir. İki açılış üst üste işaretli kaldıysa ekran kartına geçilir.
+// Yazılımsal çizici bir Windows sürümünde ilk karede çökerse program hiç açılamazdı. Kabuk süreci ilk aygıtın çevresinde işaret bırakır,
+// başarılı karede siler; iki açılış üst üste çöktüyse "bu Windows yapısında ekran kartını kullan" kararı yazılır. Araçlar kararı yalnız okur.
 const ISARET: &str = "ilk-kare.txt";
+const KARAR: &str = "cizici.txt";
+thread_local! { static KABUK: Cell<bool> = const { Cell::new(false) }; }
+/// Bu süreç kabuktur: çizici kararını o verir. `baslat`tan önce çağrılır.
+pub fn kabuk_sureci() { KABUK.set(true) }
 fn warp_cokuyor() -> bool {
+    use super::ayar;
     if super::sinamada() { return false }
-    let n: u32 = super::ayar::oku(ISARET).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-    super::ayar::yaz(ISARET, &(n + 1).to_string());
-    if n >= 2 { super::ayar::kaydet_satir("hata.txt", "yazılımsal çizim ilk karede çöküyor, ekran kartı kullanılıyor") }
-    n >= 2
+    let yapi = super::surum().to_string();
+    if ayar::yerel_oku(KARAR).is_some_and(|k| k.trim() == yapi) { return true }
+    if !KABUK.get() || nesil() > 0 { return false }
+    let n: u32 = ayar::yerel_oku(ISARET).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    if n >= 2 { ayar::yerel_yaz(KARAR, &yapi); ayar::yerel_sil(ISARET); ayar::kaydet_satir("hata.txt", "yazılımsal çizim ilk karede çöküyor, ekran kartı kullanılıyor"); return true }
+    ayar::yerel_yaz(ISARET, &(n + 1).to_string());
+    false
 }
 /// İlk başarılı kareden sonra çağrılır.
-pub(super) fn acildi() { thread_local! { static ILK: Cell<bool> = const { Cell::new(true) }; } if ILK.replace(false) { super::dongu::is(|| { let _ = std::fs::remove_file(super::ayar::yol(ISARET)); }) } }
+pub(super) fn acildi() { if KABUK.replace(false) { super::dongu::is(|| super::ayar::yerel_sil(ISARET)) } }
+
+/// Windows'un kendisi de işlemciyle mi birleştiriyor (ekran kartı sürücüsü yok) ya da uzak masaüstünde miyiz? O zaman hareket ve saydamlık pahalıdır.
+pub fn hafif_kip() -> bool {
+    thread_local! { static B: Cell<Option<bool>> = const { Cell::new(None) }; }
+    if super::sinamada() { return false }
+    if unsafe { windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows::Win32::UI::WindowsAndMessaging::SM_REMOTESESSION) } != 0 { return true }
+    B.get().unwrap_or_else(|| { let v = unsafe { CreateDXGIFactory2::<IDXGIFactory2>(DXGI_CREATE_FACTORY_FLAGS(0)).and_then(|f| f.EnumAdapters1(0)).and_then(|a| a.GetDesc1()) }.is_ok_and(|d| d.VendorId == 0x1414); B.set(Some(v)); v })
+}
 
 /// Windows'un resim çözücüsü. Her iş parçacığı kendi örneğini açar (COM açık olmalı).
 pub fn wic() -> Result<IWICImagingFactory> { unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) } }

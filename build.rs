@@ -67,5 +67,10 @@ fn main() {
     // yalnız gerektiğinde yüklenen kitaplıklar: her süreç hepsini açılışta yüklemesin
     for d in ["winhttp", "wlanapi", "mpr", "netapi32", "setupapi", "cfgmgr32", "mf", "mfplat", "propsys", "wtsapi32", "powrprof", "imm32", "crypt32", "secur32", "bluetoothapis", "dxva2", "uiautomationcore"] { println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{d}.dll") }
     println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
+    // DLL yalnız System32'den: exe İndirilenler'deyken yanına düşmüş bir dxgi.dll yüklenmesin
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    // ağdan / USB'den çalışırken bağlantı koparsa süreç çökmesin: exe belleğe alınır
+    println!("cargo:rustc-link-arg-bins=/SWAPRUN:NET");
+    println!("cargo:rustc-link-arg-bins=/SWAPRUN:CD");
     println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }

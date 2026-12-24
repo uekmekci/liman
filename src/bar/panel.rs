@@ -29,9 +29,9 @@ thread_local! {
 pub fn acik() -> Option<(f32, f32, f32)> { ACIK.get().map(|a| (a.1, a.2, a.3)) }
 
 pub trait Icerik: 'static {
-    /// Panelin gövde boyutu (DIP).
+    /// Panelin istediği gövde boyutu (DIP).
     fn boyut(&self) -> (f32, f32);
-    /// İçeriği `k`ye çizer (gövdenin tamamı; iç boşluk içeriğin işi).
+    /// İçeriği `k`ye çizer (gövdenin tamamı; iç boşluk içeriğin işi). Küçük ekranda `k` istenenden küçük olabilir: taşan kısım kaydırılmalı.
     fn ciz(&mut self, c: &mut Ciz, k: Kutu);
     fn olay(&mut self, _o: &Olay, _p: &Pencere) -> bool { false }
     /// Panel açıldı / kapandı.
@@ -46,6 +46,8 @@ pub struct Panel<I: Icerik> {
     yer: BarYeri,
     /// Çizgide panelin açıldığı yer (u) ve panelin başı.
     capa: f32, bas: f32,
+    /// Ekranda panele kalan yer (çizgi boyunca, çizgiden dışarı).
+    sinir: (f32, f32),
     acik: bool,
     /// Panel kendi kendine kapanmaya başladı (Esc, başka pencereye geçiş).
     pub kapandiginda: Option<std::rc::Rc<dyn Fn()>>,
@@ -53,9 +55,9 @@ pub struct Panel<I: Icerik> {
 }
 
 impl<I: Icerik> Panel<I> {
-    pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon::yeni(0), kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, bas: 0.0, acik: false, kapandiginda: None, yenilenen: None } }
+    pub fn yeni(i: I) -> Panel<I> { Panel { i, yer: BarYeri { yon: Yon::yeni(0), kok: (0, 0), uzun: 0.0, olcek: 1.0 }, capa: 0.0, bas: 0.0, sinir: (9999.0, 9999.0), acik: false, kapandiginda: None, yenilenen: None } }
     /// Panelin çizgi boyunca eni ve çizgiden uzaklığı.
-    fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); if self.yer.yon.dikey() { (h, w) } else { (w, h) } }
+    fn olcu(&self) -> (f32, f32) { let (w, h) = self.i.boyut(); let (en, d) = if self.yer.yon.dikey() { (h, w) } else { (w, h) }; (en.min(self.sinir.0), d.min(self.sinir.1)) }
     pub fn acik_mi(&self) -> bool { self.acik }
 }
 /// Panelin eteğiyle birlikte oturabilmesi için gereken çizgi uzunluğu.
@@ -64,6 +66,10 @@ pub fn gereken<I: Icerik>(p: &Pencere, yon: Yon) -> f32 { p.ile::<Panel<I>, _>(|
 pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
     let b = p.ile::<Panel<I>, _>(|v, p| {
         (v.yer, v.capa, v.acik) = (yer, capa, true);
+        // 1366×768 %150'de ekran 911×512 DIP'tir: panel çizgiden ekranın öbür kenarına kadar olan yere sığar
+        let (e, o) = (p.ekran_px(), yer.olcek);
+        let kalan = match yer.yon.konum { 0 => yer.kok.1 - e.1, 1 => e.1 + e.3 - yer.kok.1, 2 => e.0 + e.2 - yer.kok.0, _ => yer.kok.0 - e.0 } as f32 / o;
+        v.sinir = ((if yer.yon.dikey() { e.3 } else { e.2 }) as f32 / o - 2.0 * PAY, kalan - 12.0);
         let (en, d) = v.olcu();
         // eteği çizgiye otursun: köşe yaylarına taşma; bar panelden kısaysa ortala
         let (enaz, encok) = (20.0 + ETEK, yer.uzun - 20.0 - ETEK - en);
@@ -75,6 +81,13 @@ pub fn ac<I: Icerik>(p: &Pencere, yer: BarYeri, capa: f32, hiza: f32) {
     });
     let Some((en, d)) = b else { return };
     let bas = p.ile::<Panel<I>, _>(|v, _| v.bas).unwrap_or(0.0);
+    // tıklama bölgesi açık biçim için bir kez kurulur: her karede değişmesin, gölge kesilmesin
+    {
+        let (u, q) = (PAY - ETEK - 4.0, en + 2.0 * (ETEK + 4.0));
+        let (gv, et) = ((PAY - 10.0, en + 20.0, PAY - 10.0, d + 10.0), ETEK + 4.0);
+        let yer_ = |u: f32, v: f32, du: f32, dv: f32| match yer.yon.konum { 0 => kutu(u, v, du, dv), 1 => kutu(u, d + PAY - v - dv, du, dv), 2 => kutu(d + PAY - v - dv, u, dv, du), _ => kutu(v, u, dv, du) };
+        p.govde(&[(yer_(gv.0, gv.2, gv.1, gv.3), KOSE + 8.0), (yer_(u, d + PAY - et, q, et), 0.0)]);
+    }
     let o = yer.olcek;
     let px = |v: f32| (v * o).round() as i32;
     // pencere: gövde + çevresinde gölge payı; çizgi kenarı tam barın çizgisinde biter
@@ -153,8 +166,6 @@ impl<I: Icerik> Gorunum for Panel<I> {
             let i = &mut self.i;
             if op >= 1.0 { c.icinde(kirp, |c| i.ciz(c, k)) } else { c.icinde(kirp, |c| c.katman(k, 0.0, op, |c| i.ciz(c, k))) }
         }
-        let gv = kut(sol, 0.0, sag - sol, y);
-        c.p.govde(&[(gv.ic(-1.0), kose), (kut(sol - etek, 0.0, sag - sol + 2.0 * etek, etek), 0.0)]);
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         if self.i.olay(o, p) { return true }

@@ -6,15 +6,37 @@ use windows::{
     core::*,
 };
 
+/// İlk baytlardan Microsoft'un kendi çözücüsü. Başka biçimler (HEIC, ham kamera…) üçüncü taraf kod yükler: onlar konakta küçük resim olarak istenir.
+fn cozucu(w: &IWICImagingFactory, b: &[u8]) -> Result<IWICBitmapDecoder> {
+    let k = match b { [0x89, b'P', b'N', b'G', ..] => GUID_ContainerFormatPng, [0xFF, 0xD8, 0xFF, ..] => GUID_ContainerFormatJpeg, [b'G', b'I', b'F', b'8', ..] => GUID_ContainerFormatGif, [b'B', b'M', ..] => GUID_ContainerFormatBmp, [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] => GUID_ContainerFormatTiff, [0, 0, 1, 0, ..] => GUID_ContainerFormatIco, _ => return Err(windows::Win32::Foundation::WINCODEC_ERR_COMPONENTNOTFOUND.into()) };
+    unsafe { w.CreateDecoder(&k, &GUID_VendorMicrosoftBuiltIn) }
+}
+/// Çözülebilen biçim mi (yalnız ilk baytlara bakar)?
+pub fn taninir(b: &[u8]) -> bool { matches!(b, [0x89, b'P', b'N', b'G', ..] | [0xFF, 0xD8, 0xFF, ..] | [b'G', b'I', b'F', b'8', ..] | [b'B', b'M', ..] | [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] | [0, 0, 1, 0, ..]) }
+/// 64 megapikselden büyüğü çözülmez: yarıda kesilemeyen bir iş olurdu.
+const EN_COK_PIKSEL: u64 = 64_000_000;
+
 /// Dosyayı en çok `en_cok` piksellik kenara küçülterek çözer. (resim, özgün en, özgün boy)
-pub fn coz(yol: &Path, en_cok: u32) -> Result<(Resim, u32, u32)> { unsafe { let w = wic()?; let d = w.CreateDecoderFromFilename(&HSTRING::from(yol), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?; kare(&w, &d.GetFrame(0)?, en_cok) } }
+pub fn coz(yol: &Path, en_cok: u32) -> Result<(Resim, u32, u32)> {
+    let mut b = [0u8; 16];
+    std::io::Read::read(&mut std::fs::File::open(yol)?, &mut b)?;
+    unsafe {
+        let w = wic()?;
+        let a = w.CreateStream()?;
+        a.InitializeFromFilename(&HSTRING::from(yol), GENERIC_READ.0)?;
+        let d = cozucu(&w, &b)?;
+        d.Initialize(&a, WICDecodeMetadataCacheOnDemand)?;
+        kare(&w, &d.GetFrame(0)?, en_cok)
+    }
+}
 /// Bellekteki PNG / JPEG… verisini çözer.
 pub fn coz_bellek(v: &[u8], en_cok: u32) -> Result<(Resim, u32, u32)> {
     unsafe {
         let w = wic()?;
         let a = w.CreateStream()?;
         a.InitializeFromMemory(v)?;
-        let d = w.CreateDecoderFromStream(&a, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+        let d = cozucu(&w, v)?;
+        d.Initialize(&a, WICDecodeMetadataCacheOnDemand)?;
         kare(&w, &d.GetFrame(0)?, en_cok) // akış v'ye bakar; v burada yaşıyor
     }
 }
@@ -22,6 +44,7 @@ unsafe fn kare(w: &IWICImagingFactory, k: &IWICBitmapFrameDecode, en_cok: u32) -
     unsafe {
         let (mut en, mut boy) = (0, 0);
         k.GetSize(&mut en, &mut boy)?;
+        if en as u64 * boy as u64 > EN_COK_PIKSEL { return Err(windows::Win32::Foundation::WINCODEC_ERR_IMAGESIZEOUTOFRANGE.into()) }
         // EXIF yönü: telefon fotoğrafı yan durmasın
         let yon = k.GetMetadataQueryReader().ok().and_then(|m| { let mut v = PROPVARIANT::default(); m.GetMetadataByName(w!("/app1/ifd/{ushort=274}"), &mut v).ok()?; PropVariantToUInt16(&v).ok() }).unwrap_or(1);
         let o = (en_cok as f64 / en.max(boy) as f64).min(1.0);

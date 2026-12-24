@@ -33,6 +33,7 @@ static MESGUL_BAS: AtomicU64 = AtomicU64::new(0);
 static ETIKET: Mutex<String> = Mutex::new(String::new());
 static EKRAN_ACIK: AtomicBool = AtomicBool::new(true);
 static KILITLI: AtomicBool = AtomicBool::new(false);
+static KOPUK: AtomicBool = AtomicBool::new(false);
 static TASARRUF: AtomicBool = AtomicBool::new(false);
 
 /// Zehirlenmiş kilidi de açar: bir işçinin çökmesi arayüzü kilitlemesin.
@@ -40,6 +41,7 @@ pub fn kilit<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|z|
 
 struct Zamanli { no: usize, vakit: f64, f: Yerel }
 type Dinleyen = Rc<RefCell<dyn FnMut(SistemOlay)>>;
+struct Kisayol { f: Rc<RefCell<dyn FnMut()>>, tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS, bizde: bool }
 thread_local! {
     static ISLENIYOR: Cell<bool> = const { Cell::new(false) };
     static YEREL: RefCell<VecDeque<Yerel>> = const { RefCell::new(VecDeque::new()) };
@@ -48,7 +50,7 @@ thread_local! {
     static ZAMAN_NO: Cell<usize> = const { Cell::new(1000) };
     static SANAL_MS: Cell<f64> = const { Cell::new(0.0) };
     static DINLEYEN: RefCell<Vec<Dinleyen>> = const { RefCell::new(Vec::new()) };
-    static KISAYOL: RefCell<HashMap<i32, Rc<RefCell<dyn FnMut()>>>> = Default::default();
+    static KISAYOL: RefCell<HashMap<i32, Kisayol>> = Default::default();
 }
 
 static BASLANGIC: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
@@ -59,7 +61,8 @@ pub fn zaman_ileri(ms: f64) { SANAL_MS.set(SANAL_MS.get() + ms) }
 
 /// Ekran açık mı (bu oturumunki, uzak masaüstünde de)? Kapalıyken hiçbir şey çizilmez.
 pub fn ekran_acik() -> bool { EKRAN_ACIK.load(Relaxed) }
-pub fn oturum_kilitli() -> bool { KILITLI.load(Relaxed) }
+/// Oturum kilitli ya da başka kullanıcıya geçilmiş / uzak bağlantı kopmuş: kimse bakmıyor.
+pub fn oturum_kilitli() -> bool { KILITLI.load(Relaxed) || KOPUK.load(Relaxed) }
 /// Windows'un pil tasarrufu açık.
 pub fn pil_tasarrufu() -> bool { TASARRUF.load(Relaxed) }
 
@@ -122,13 +125,17 @@ pub(super) fn sistem_yay(o: SistemOlay) {
     for f in l { korumali("sistem olayı", || if let Ok(mut f) = f.try_borrow_mut() { f(o) }); }
     pencere::sistem_olayi(o);
 }
-/// Genel kısayol (her programda çalışır). Başka program almışsa false.
+/// Genel kısayol (her programda çalışır). Başka program almışsa kilit açılınca / uykudan dönünce yeniden denenir. Dönen: bizde mi.
 pub fn kisayol(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS, f: impl FnMut() + 'static) -> bool {
     let no = KISAYOL.with(|k| k.borrow().len() as i32) + 1;
-    if super::sinamada() || unsafe { RegisterHotKey(Some(ana()), no, ek | MOD_NOREPEAT, tus.0 as u32) }.is_err() { return false }
-    KISAYOL.with(|k| k.borrow_mut().insert(no, Rc::new(RefCell::new(f))));
-    true
+    let bizde = !super::sinamada() && unsafe { RegisterHotKey(Some(ana()), no, ek | MOD_NOREPEAT, tus.0 as u32) }.is_ok();
+    KISAYOL.with(|k| k.borrow_mut().insert(no, Kisayol { f: Rc::new(RefCell::new(f)), tus, ek, bizde }));
+    bizde
 }
+/// Tuş bileşimi şu an bizde mi (ayarlar penceresi).
+pub fn kisayol_bizde(tus: VIRTUAL_KEY, ek: HOT_KEY_MODIFIERS) -> bool { KISAYOL.with(|k| k.borrow().values().any(|x| x.tus == tus && x.ek == ek && x.bizde)) }
+/// Kayıtları yeniler: aynı tuşu ikinci kez kaydetmek de "dolu" der, o yüzden önce bırakılır.
+pub fn kisayol_tazele() { if !super::sinamada() { KISAYOL.with(|k| for (no, x) in k.borrow_mut().iter_mut() { unsafe { if x.bizde { let _ = UnregisterHotKey(Some(ana()), *no); } x.bizde = RegisterHotKey(Some(ana()), *no, x.ek | MOD_NOREPEAT, x.tus.0 as u32).is_ok(); } }) } }
 
 // ---------- arka plan havuzu
 struct Havuz { isler: VecDeque<Is>, bosta: usize, toplam: usize }
@@ -227,7 +234,7 @@ pub(super) fn kare_iste() { *kilit(&KARE_ISTEK) = true; KARE_ZIL.notify_one(); }
 type BilesimSaati = unsafe extern "system" fn(u32, *const HANDLE, u32) -> u32;
 fn kare_dongusu() {
     // Windows 11'in birleştirici saati değişken yenileme hızını izler; yoksa DwmFlush
-    let saat: Option<BilesimSaati> = unsafe { LoadLibraryW(w!("dcomp.dll")).ok().and_then(|m| GetProcAddress(m, s!("DCompositionWaitForCompositorClock"))).map(|f| std::mem::transmute(f)) };
+    let saat: Option<BilesimSaati> = unsafe { LoadLibraryExW(w!("dcomp.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok().and_then(|m| GetProcAddress(m, s!("DCompositionWaitForCompositorClock"))).map(|f| std::mem::transmute(f)) };
     let mut son = Instant::now();
     loop {
         let mut i = kilit(&KARE_ISTEK);
@@ -249,31 +256,36 @@ fn kare_dongusu() {
 // ---------- takılma gözcüsü
 /// Arayüz iş parçacığında uzun sürebilecek işin adı (takılma kaydına yazılır).
 pub fn etiket(s: &str) { let mut e = kilit(&ETIKET); e.clear(); e.push_str(s); }
+static GOZCU_UYKU: Mutex<bool> = Mutex::new(false);
+static GOZCU_UYUYOR: AtomicBool = AtomicBool::new(false);
+static GOZCU_ZIL: Condvar = Condvar::new();
 /// 250 ms'den uzun süren her arayüz işini takilma.txt'ye yazar: başladığında bir satır (program o an kapatılsa da kanıt kalır), bitince süresi.
+/// Arayüz boştayken gözcü de uyur: bilgisayarı uyandırmaz.
 fn gozcu() {
     let ms = || (gecen() * 1e3) as u64;
-    let mut yazilan = 0u64;
-    let mut son = ms();
     loop {
-        std::thread::sleep(Duration::from_millis(200));
-        let (b, simdi) = (MESGUL_BAS.load(Relaxed), ms());
-        let uyku = simdi - son > 2_000; // bilgisayar uyumuş
-        son = simdi;
-        if b == 0 || b == yazilan || uyku || simdi.saturating_sub(b) < 250 { continue }
-        yazilan = b;
+        if MESGUL_BAS.load(SeqCst) == 0 {
+            let mut u = kilit(&GOZCU_UYKU);
+            GOZCU_UYUYOR.store(true, SeqCst);
+            while MESGUL_BAS.load(SeqCst) == 0 && !std::mem::take(&mut *u) { u = GOZCU_ZIL.wait(u).unwrap_or_else(|z| z.into_inner()) }
+            GOZCU_UYUYOR.store(false, SeqCst);
+        }
+        let b = MESGUL_BAS.load(SeqCst);
+        std::thread::sleep(Duration::from_millis(260));
+        if b == 0 || MESGUL_BAS.load(SeqCst) != b || ms().saturating_sub(b) > 5_000 { continue } // 5 sn'lik sıçrama: bilgisayar uyumuş
         let e = kilit(&ETIKET).clone();
         ayar::kaydet_satir("takilma.txt", &format!("başladı: {e}"));
-        while MESGUL_BAS.load(Relaxed) == b { std::thread::sleep(Duration::from_millis(25)); son = ms(); }
+        while MESGUL_BAS.load(SeqCst) == b { std::thread::sleep(Duration::from_millis(25)) }
         ayar::kaydet_satir("takilma.txt", &format!("bitti: {} ms: {e}", ms() - b));
     }
 }
 struct Mesgul(bool);
 fn mesgul() -> Mesgul {
     let ilk = MESGUL_BAS.load(Relaxed) == 0;
-    if ilk { MESGUL_BAS.store((gecen() * 1e3) as u64 | 1, Relaxed) }
+    if ilk { MESGUL_BAS.store((gecen() * 1e3) as u64 | 1, SeqCst); if GOZCU_UYUYOR.load(SeqCst) { *kilit(&GOZCU_UYKU) = true; GOZCU_ZIL.notify_one() } }
     Mesgul(ilk)
 }
-impl Drop for Mesgul { fn drop(&mut self) { if self.0 { MESGUL_BAS.store(0, Relaxed) } } }
+impl Drop for Mesgul { fn drop(&mut self) { if self.0 { MESGUL_BAS.store(0, SeqCst) } } }
 
 // ---------- döngü
 extern "system" fn islem(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { catch_unwind(AssertUnwindSafe(|| islem_ic(h, m, w, l))).unwrap_or(LRESULT(0)) }
@@ -285,7 +297,7 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_ISLE => { UI_BEKLEYEN.store(false, Release); isle() }
         WM_KARE => { pencere::canlananlari_isaretle(); isle_kapi(false) }
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), w.0); } uyandir() }
-        WM_HOTKEY => if let Some(f) = KISAYOL.with(|k| k.borrow().get(&(w.0 as i32)).cloned()) { birazdan(move || if let Ok(mut f) = f.try_borrow_mut() { f() }) },
+        WM_HOTKEY => if let Some(f) = KISAYOL.with(|k| k.borrow().get(&(w.0 as i32)).map(|x| x.f.clone())) { birazdan(move || if let Ok(mut f) = f.try_borrow_mut() { f() }) },
         WM_CLOSE => {} // "bütün pencereleri kapat" kuyruğumuzu yok etmesin
         WM_QUERYENDSESSION => return LRESULT(1),
         WM_ENDSESSION => if w.0 != 0 { sistem_yay(SistemOlay::Kapaniyor) },
@@ -293,17 +305,22 @@ fn islem_ic(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         WM_SETTINGCHANGE => yay(SistemOlay::Ayar),
         WM_THEMECHANGED | WM_SYSCOLORCHANGE => yay(SistemOlay::Tema),
         WM_TIMECHANGE => yay(SistemOlay::Saat),
-        WM_WTSSESSION_CHANGE => { match w.0 as u32 { WTS_SESSION_LOCK => KILITLI.store(true, Relaxed), WTS_SESSION_UNLOCK => KILITLI.store(false, Relaxed), _ => {} } yay(SistemOlay::Gorunurluk) }
+        WM_WTSSESSION_CHANGE => {
+            let geldi = match w.0 as u32 { WTS_SESSION_LOCK => { KILITLI.store(true, Relaxed); false } WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => { KOPUK.store(true, Relaxed); false } WTS_SESSION_UNLOCK => { KILITLI.store(false, Relaxed); true } WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => { KOPUK.store(false, Relaxed); true } _ => return LRESULT(0) };
+            yay(SistemOlay::Gorunurluk);
+            if geldi { donus() }
+        }
+        WM_DWMCOMPOSITIONCHANGED => birazdan(pencere::aygit_yenile),
         WM_POWERBROADCAST => {
             match w.0 as u32 {
                 PBT_POWERSETTINGCHANGE => unsafe {
                     let s = &*(l.0 as *const POWERBROADCAST_SETTING);
                     let v = s.Data[0];
-                    if s.PowerSetting == GUID_SESSION_DISPLAY_STATUS { let _k = kilit(&KARE_ISTEK); EKRAN_ACIK.store(v != 0, Relaxed); drop(_k); KARE_ZIL.notify_one(); if v != 0 { birazdan(pencere::hepsini_yenile) } }
+                    if s.PowerSetting == GUID_SESSION_DISPLAY_STATUS { let _k = kilit(&KARE_ISTEK); EKRAN_ACIK.store(v != 0, Relaxed); drop(_k); KARE_ZIL.notify_one(); if v != 0 { birazdan(pencere::aygit_denetle) } }
                     if s.PowerSetting == GUID_POWER_SAVING_STATUS { TASARRUF.store(v != 0, Relaxed) }
                     yay(SistemOlay::Gorunurluk)
                 },
-                PBT_APMRESUMEAUTOMATIC => yay(SistemOlay::Uyandi),
+                PBT_APMRESUMEAUTOMATIC => donus(),
                 _ => yay(SistemOlay::Guc),
             }
             return LRESULT(1);
@@ -318,6 +335,8 @@ fn ayar_iletisi() -> u32 { unsafe { RegisterWindowMessageW(w!("WinBarDesktop.Aya
 /// Ayar dosyası yazıldı: açık öbür süreçlerimiz yeniden okusun.
 pub fn ayar_duyur() { if !super::sinamada() { unsafe { let _ = PostMessageW(Some(HWND_BROADCAST), ayar_iletisi(), WPARAM(std::process::id() as usize), LPARAM(0)); } } }
 
+/// Uykudan, kilitten ya da başka kullanıcıdan dönüldü: çizim aygıtı sessizce ölmüş olabilir (kurmak 5-9 ms), kısayollar düşmüş olabilir.
+fn donus() { birazdan(|| { pencere::aygit_yenile(); kisayol_tazele(); sistem_yay(SistemOlay::Uyandi) }) }
 /// Bekleyen işleri çalıştırır, kirlenen pencereleri çizer. İç içe girmez.
 pub(super) fn isle() { isle_kapi(true) }
 fn isle_kapi(kapi: bool) {
@@ -372,7 +391,7 @@ pub fn baslat() {
             if !sinama {
                 let _ = RegisterPowerSettingNotification(HANDLE(h.0), &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
                 let _ = RegisterPowerSettingNotification(HANDLE(h.0), &GUID_POWER_SAVING_STATUS, DEVICE_NOTIFY_WINDOW_HANDLE);
-                let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
+                oturum_kaydi(24);
             }
         }
     }
@@ -382,6 +401,9 @@ pub fn baslat() {
     }
     uyandir();
 }
+
+/// Oturum açılırken hizmet henüz hazır olmayabilir: iki dakika boyunca 5 sn'de bir denenir.
+fn oturum_kaydi(kalan: u32) { if unsafe { WTSRegisterSessionNotification(ana(), NOTIFY_FOR_THIS_SESSION) }.is_err() && kalan > 0 { sonra(5000, move || oturum_kaydi(kalan - 1)); } }
 
 /// Program kapanana kadar iletileri işler.
 pub fn calistir() {
@@ -405,7 +427,7 @@ pub fn surec_ms() -> f64 {
     }
 }
 /// Süreci hemen bitirir: çizim aygıtının yıkıcıları kapanışta kilitlenmesin / çökmesin (bellek zaten işletim sistemine döner).
-pub fn bitir(kod: u32) -> ! { use std::io::Write; let _ = std::io::stdout().flush(); unsafe { let _ = TerminateProcess(GetCurrentProcess(), kod); } std::process::exit(kod as i32) }
+pub fn bitir(kod: u32) -> ! { use std::io::Write; ayar::kayit_bosalt(); let _ = std::io::stdout().flush(); unsafe { let _ = TerminateProcess(GetCurrentProcess(), kod); } std::process::exit(kod as i32) }
 
 /// Sınama: arka plan işleri bitene ya da süre dolana kadar döngüyü elle yürütür.
 pub fn pompala(ms: u64) {

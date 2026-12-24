@@ -431,7 +431,9 @@ impl Gorunum for BarGorunum {
             if e.tik {
                 self.onizlenen = None; self.bekleyen = None;
                 self.yap(Eylem::OnizleBirak, &p);
-                if self.ogeler[i].u.klasor() { self.yap(Eylem::Klasor(i, u), &p) } else {
+                if self.ogeler[i].u.klasor() { self.yap(Eylem::Klasor(i, u), &p) }
+                else if self.ogeler[i].pencereler.is_empty() && self.ogeler[i].aciliyor.is_some_and(|t| z - t < 10.0) {} // hâlâ açılıyor: sabırsız ikinci tık ikinci kez açmasın
+                else {
                     self.ogeler[i].dikkat = None;
                     if self.ogeler[i].pencereler.is_empty() && !self.ogeler[i].u.yol.starts_with("wbd:") { self.ogeler[i].aciliyor = Some(z); c.surdur() }
                     self.yap(Eylem::Ac(i), &p)
@@ -527,8 +529,9 @@ impl Gorunum for BarGorunum {
         // klasör olmayan bir öğeyle birleşme için yarım saniye beklemek gerekir; o ana kadar araya girme sayılır
         if birakilan { if let Some(mut s) = self.surukle.take() { if s.birles.is_some_and(|(a, t0)| !self.ogeler[a].u.klasor() && z - t0 < 0.5) { s.birles = None } if yon.uv(tk, s.yer).1 > -60.0 { self.birak(s, &p) } } }
 
-        // ---------- tıklama geçirgenliği: gövde + gölge payı; sürüklerken pencerenin tamamı
-        if self.surukle.is_some() || self.ogeler.iter().any(|o| o.aciliyor.is_some_and(|t| z - t < 0.8)) || cek > 0.001 { p.govde(&[]) } else { p.govde(&[(yon.kutu(tk, -9.0, -10.0, uz + 18.0, tk + KENAR + 10.0), 18.0)]) }
+        // ---------- tıklama geçirgenliği: gövde + gölge payı; simge sıçrarken, sürüklenirken üstünde de yer bırak (şeridin tamamı hiç kapanmaz)
+        let ust = if self.surukle.is_some() || self.ogeler.iter().any(|o| o.aciliyor.is_some_and(|t| z - t < 0.8)) || cek > 0.001 { PAY } else { 10.0 };
+        p.govde(&[(yon.kutu(tk, -10.0, -ust, y.uzun.max(uz) + 20.0, tk + KENAR + ust), 18.0)]);
     }
     fn olay(&mut self, o: &Olay, p: &Pencere) -> bool {
         if let Olay::FareCikti = o { self.bekleyen = None; self.yap(Eylem::Cekil, p) }
