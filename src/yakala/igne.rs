@@ -92,7 +92,7 @@ impl Gorunum for Igne {
             Olay::Teker { x, y, dikey, ctrl, .. } => { if *ctrl { self.opak = (self.opak + 0.1 * dikey.signum()).clamp(0.2, 1.0) } else { self.olcekle(self.zum * 1.1f32.powf(*dikey), ekranda(*x, *y), p) } true }
             Olay::Tus { tus, ctrl, shift, .. } => {
                 let k = if *shift { 10 } else { 1 };
-                let mut git = |dx: i32, dy: i32| { let ((x, y), (w, h)) = (p.yer(), p.boyut_px()); p.yerlestir(x + dx, y + dy, w, h) };
+                let git = |dx: i32, dy: i32| { let ((x, y), (w, h)) = (p.yer(), p.boyut_px()); p.yerlestir(x + dx, y + dy, w, h) };
                 match VIRTUAL_KEY(*tus) {
                     VK_ESCAPE => p.kapat(),
                     VK_C if *ctrl => super::kopyala(self.k.clone()), VK_S if *ctrl => super::kaydet(self.k.clone()),

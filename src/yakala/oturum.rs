@@ -120,6 +120,8 @@ impl Oturum {
         }
         if let Some(r) = renk { *self.renk_no() = r; let y = Renk::h(RENKLER[r].0); if let Some(d) = &mut self.yazi { d.i.renk = y } }
         if let Some(k) = kalin { self.tercih.kalin = k; let o = self.olcek(); if let Some(d) = &mut self.yazi { d.i.kalin = Tip::Yazi.kalinlik(k) * o } }
+        // düğmeye basınca klavye odağı ona geçti: yazı kaldığı yerden sürsün
+        if let Some(d) = &mut self.yazi { d.odakla = true }
     }
 
     // ---------- yazı

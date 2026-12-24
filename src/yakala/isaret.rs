@@ -89,8 +89,8 @@ impl Isaret {
         }
     }
     pub fn kaydir(&mut self, dx: f32, dy: f32) { for p in &mut self.n { *p = n(p.x + dx, p.y + dy) } }
-    /// Görünmeyecek kadar küçük kutu / boş yazı: listeye girmesin.
-    pub fn bos(&self) -> bool { match self.tip { Tip::Yazi => self.yazi.trim().is_empty(), Tip::Mozaik | Tip::Kapat => self.iki().w < 3.0 || self.iki().h < 3.0, _ => false } }
+    /// Yanlışlıkla tıklanmış (sürüklenmemiş) şekil ya da boş yazı: listeye girmesin.
+    pub fn bos(&self) -> bool { match self.tip { Tip::Yazi => self.yazi.trim().is_empty(), Tip::Mozaik | Tip::Kapat => self.iki().w < 3.0 || self.iki().h < 3.0, Tip::Ok | Tip::Kutu | Tip::Daire | Tip::Cizgi => uzak(self.n[0], self.son()) < 3.0, _ => false } }
     /// Mozaiği dondurulmuş resimden (öteki çizimler karışmadan) yeniden hesaplar.
     pub fn mozaikle(&mut self, e: &[Ekran]) { if self.tip == Tip::Mozaik { let k = self.iki(); self.mozaik = mozaik(e, px(k.x.floor() as i32, k.y.floor() as i32, k.w.ceil() as i32, k.h.ceil() as i32), self.kalin.round() as i32) } }
 }

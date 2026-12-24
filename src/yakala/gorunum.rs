@@ -1,6 +1,6 @@
 //! Ekranı kaplayan katman: dondurulmuş resim, karartma, seçim çizgisi, büyüteç ve araç çubuğu. Ekran başına bir pencere, ortak oturum.
 use super::{ekran::*, isaret::*, oturum::*};
-use crate::{bar::gorunum::isik_huzmesi, cekirdek::{aygit::nesil, bilesen::halka, *}, gok};
+use crate::{bar::gorunum::isik_huzmesi, cekirdek::{aygit::nesil, bilesen::halka, pencere::hepsini_yenile, *}, gok};
 use std::{cell::RefCell, rc::Rc};
 use windows::Win32::{Graphics::{Direct2D::{Common::*, *}, Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM}, UI::Input::KeyboardAndMouse::*};
 use windows_numerics::{Matrix3x2, Vector2};
@@ -110,7 +110,7 @@ impl Yuzey {
                     .ac_altinda(&p, k));
             }
         }
-        yenile_hepsi();
+        hepsini_yenile();
     }
 
     fn resim(&mut self, c: &Ciz, e: &Ekran) {
@@ -124,8 +124,6 @@ impl Yuzey {
         if let Some((_, b)) = &self.bit { unsafe { c.g.DrawBitmap(b, Some(&k), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) } }
     }
 }
-/// Bütün katmanları yeniden çiz (seçim birden çok ekrana yayılabilir).
-fn yenile_hepsi() { for p in pencereler() { if p.ile::<Yuzey, _>(|_, _| ()).is_some() || p.gorunur() { p.yenile() } } }
 
 /// Seçim çizgisi: beyaz ince çizgi, üstünde ışık. `m` ışığın yeri.
 fn cizgi(c: &Ciz, k: Kutu, m: Vector2, g: &gok::Gok) {
@@ -303,11 +301,11 @@ impl Gorunum for Yuzey {
         match ol {
             Olay::FareGit { x, y } => {
                 o.fare = px(*x, *y);
-                if !matches!(o.islem, Islem::Yok) { o.kaydi(); drop(o); yenile_hepsi(); return true }
+                if !matches!(o.islem, Islem::Yok) { o.kaydi(); drop(o); hepsini_yenile(); return true }
                 let u = if o.secim.is_some_and(|s| s.icinde(o.fare.0, o.fare.1)) && matches!(o.arac, Arac::Tasi | Arac::Silgi) && o.yazi.is_none() { o.uzerindeki() } else { None };
                 let izle = o.secim.is_none() || matches!(o.arac, Arac::Ciz(Tip::Kalem | Tip::Fosfor | Tip::Numara));
                 let cok = o.ekranlar.len() > 1 && o.secim.is_none();
-                if std::mem::replace(&mut self.uzerinde, u) != u || izle { drop(o); if cok { yenile_hepsi() } else { p.yenile() } }
+                if std::mem::replace(&mut self.uzerinde, u) != u || izle { drop(o); if cok { hepsini_yenile() } else { p.yenile() } }
                 false
             }
             Olay::Bas { d, x, y, adet } => {
@@ -320,14 +318,14 @@ impl Gorunum for Yuzey {
                     _ => {}
                 }
                 self.uzerinde = None;
-                drop(o); yenile_hepsi();
+                drop(o); hepsini_yenile();
                 true
             }
             Olay::Birak { x, y, .. } => {
                 if matches!(o.islem, Islem::Yok) { return false }
                 o.fare = px(*x, *y);
                 o.kaydi(); o.birakti();
-                drop(o); yenile_hepsi();
+                drop(o); hepsini_yenile();
                 true
             }
             // Alt+Tab, bildirim: süren hareket olduğu yerde biter, çizim kaybolmaz
@@ -340,7 +338,7 @@ impl Gorunum for Yuzey {
             }
             Olay::TusBirak { tus } => {
                 match VIRTUAL_KEY(*tus) {
-                    VK_SHIFT => { o.shift = false; if !matches!(o.islem, Islem::Yok) { o.kaydi(); drop(o); yenile_hepsi() } }
+                    VK_SHIFT => { o.shift = false; if !matches!(o.islem, Islem::Yok) { o.kaydi(); drop(o); hepsini_yenile() } }
                     // boş satırda geri silme bir üst satıra çıkar (tuşun kendisi metin kutusunundur, buraya yalnız bırakılışı gelir)
                     VK_BACK => if let Some(d) = &mut o.yazi { let bos = d.satirlar[d.s].is_empty(); if bos && d.bostu && d.s > 0 { d.satirlar.remove(d.s); d.s -= 1; d.odakla = true } d.bostu = bos; p.yenile() },
                     _ => {}
@@ -380,7 +378,7 @@ impl Yuzey {
                 VK_RETURN if o.yazi.is_some() => o.yazi_bitir(),
                 _ => return false,
             }
-            yenile_hepsi();
+            hepsini_yenile();
             return true;
         }
         if let Some(d) = &mut o.yazi {
@@ -395,14 +393,14 @@ impl Yuzey {
             return true;
         }
         if matches!(v, VK_RETURN | VK_SPACE) && self.sekme { return false }
-        if v == VK_RETURN { if !tekrar { if o.secim.is_some() { self.cik(Cikis::Kopyala) } else { let e = o.ekranlar[o.ekran_no(o.fare)].yer; o.sec(e); yenile_hepsi() } } return true }
+        if v == VK_RETURN { if !tekrar { if o.secim.is_some() { self.cik(Cikis::Kopyala) } else { let e = o.ekranlar[o.ekran_no(o.fare)].yer; o.sec(e); hepsini_yenile() } } return true }
         if o.secim.is_none() {
             match v {
                 VK_R => if let Some(a) = o.son_alan() { o.sec(a) },
                 VK_C => { let r = o.ekranlar[o.ekran_no(o.fare)].renk(o.fare.0, o.fare.1); if let Some([b, g, r]) = r { self.cik(Cikis::RenkKopyala(format!("#{r:02X}{g:02X}{b:02X}"))) } }
                 _ => return false,
             }
-            yenile_hepsi();
+            hepsini_yenile();
             return true;
         }
         let k = if shift { 10 } else { 1 };
@@ -412,7 +410,7 @@ impl Yuzey {
             _ => match ARACLAR.iter().find(|a| a.3 == v) { Some(a) if !shift => { o.arac = a.0; o.secili = None } _ => return false },
         }
         self.uzerinde = None;
-        yenile_hepsi();
+        hepsini_yenile();
         true
     }
 
@@ -555,28 +553,28 @@ fn buyutec(c: &mut Ciz, o: &Oturum, f: Vector2, alan: Kutu) {
     let k = c.px_kutu(kutu(x0.max(8.0), y0.max(8.0), w, y));
     c.golge(k, 10.0, 8.0, Renk::SIYAH.alfa(0.45));
     c.katman(k, 10.0, 1.0, |c| {
-    c.dolgu(k, 0.0, t().panel);
-    let renk = |dx: i32, dy: i32| { let (x, y) = (o.fare.0 + dx, o.fare.1 + dy); o.ekranlar.iter().find_map(|e| e.renk(x, y)).map_or(Renk::SIYAH, |[b, g, r]| Renk::h((r as u32) << 16 | (g as u32) << 8 | b as u32)) };
-    for j in 0..ADET { for i in 0..ADET { c.dolgu(kutu(k.x + i as f32 * h, k.y + j as f32 * h, h, h), 0.0, renk(i - ADET / 2, j - ADET / 2)) } }
-    // ortadaki pikselin sırası ve sütunu
-    let o0 = (ADET / 2) as f32 * h;
-    for q in [kutu(k.x, k.y + o0, o0, h), kutu(k.x + o0 + h, k.y + o0, o0, h), kutu(k.x + o0, k.y, h, o0), kutu(k.x + o0, k.y + o0 + h, h, o0)] { c.dolgu(q, 0.0, Renk::BEYAZ.alfa(0.16)) }
-    let m = kutu(k.x + o0, k.y + o0, h, h);
-    c.cerceve(m.ic(-2.5), 0.0, Renk::SIYAH.alfa(0.55), 1.0);
-    c.cerceve(m.ic(-1.5), 0.0, Renk::BEYAZ, 1.5);
-    let g = gok::simdi();
-    c.ayrac_y(k.x, k.y + b, k.w, g.isik.alfa(0.9));
-    let orta = renk(0, 0);
-    let mut alt = kutu(k.x, k.y + b + 4.0, k.w, 40.0).ic2(10.0, 0.0);
-    let ust = alt.ust(20.0);
-    c.yazi(ust, &format!("{}, {}", o.fare.0, o.fare.1), yz(12.0).esit().renk(t().soluk));
-    let mut s = alt.ust(18.0);
-    let kare = s.sol(11.0).ortala(11.0, 11.0);
-    c.dolgu(kare, 3.0, orta);
-    c.cerceve(kare, 3.0, Renk::BEYAZ.alfa(0.35), 1.0);
-    s.sol(7.0);
-    c.yazi(s, &orta.yaz(), yz(12.5).kalin(600).esit().renk(t().yazi));
-    if o.secim.is_none() { c.yazi(ust, "C: kopyala", yz(11.0).sona().renk(t().soluk)); }
+        c.dolgu(k, 0.0, t().panel);
+        let renk = |dx: i32, dy: i32| { let (x, y) = (o.fare.0 + dx, o.fare.1 + dy); o.ekranlar.iter().find_map(|e| e.renk(x, y)).map_or(Renk::SIYAH, |[b, g, r]| Renk::h((r as u32) << 16 | (g as u32) << 8 | b as u32)) };
+        for j in 0..ADET { for i in 0..ADET { c.dolgu(kutu(k.x + i as f32 * h, k.y + j as f32 * h, h, h), 0.0, renk(i - ADET / 2, j - ADET / 2)) } }
+        // ortadaki pikselin sırası ve sütunu
+        let o0 = (ADET / 2) as f32 * h;
+        for q in [kutu(k.x, k.y + o0, o0, h), kutu(k.x + o0 + h, k.y + o0, o0, h), kutu(k.x + o0, k.y, h, o0), kutu(k.x + o0, k.y + o0 + h, h, o0)] { c.dolgu(q, 0.0, Renk::BEYAZ.alfa(0.16)) }
+        let m = kutu(k.x + o0, k.y + o0, h, h);
+        c.cerceve(m.ic(-2.5), 0.0, Renk::SIYAH.alfa(0.55), 1.0);
+        c.cerceve(m.ic(-1.5), 0.0, Renk::BEYAZ, 1.5);
+        let g = gok::simdi();
+        c.ayrac_y(k.x, k.y + b, k.w, g.isik.alfa(0.9));
+        let orta = renk(0, 0);
+        let mut alt = kutu(k.x, k.y + b + 4.0, k.w, 40.0).ic2(10.0, 0.0);
+        let ust = alt.ust(20.0);
+        c.yazi(ust, &format!("{}, {}", o.fare.0, o.fare.1), yz(12.0).esit().renk(t().soluk));
+        let mut s = alt.ust(18.0);
+        let kare = s.sol(11.0).ortala(11.0, 11.0);
+        c.dolgu(kare, 3.0, orta);
+        c.cerceve(kare, 3.0, Renk::BEYAZ.alfa(0.35), 1.0);
+        s.sol(7.0);
+        c.yazi(s, &orta.yaz(), yz(12.5).kalin(600).esit().renk(t().yazi));
+        if o.secim.is_none() { c.yazi(ust, "C: kopyala", yz(11.0).sona().renk(t().soluk)); }
     });
 }
 
@@ -696,8 +694,8 @@ pub mod sinama {
         s.tikla("Numara"); s.tikla("Kırmızı"); s.tikla_yer(652.0, 312.0); s.surukle((900.0, 480.0), (960.0, 440.0));
         s.t(VK_K); s.tikla("Siyah"); s.surukle((735.0, 384.0), (925.0, 402.0));
         assert_eq!(say(), 10, "{:?}", d.o.borrow().l.iter().map(|i| i.tip).collect::<Vec<_>>());
-        s.t(VK_T); s.tikla("Kırmızı"); s.tikla("Kalın"); s.tikla_yer(470.0, 440.0);
-        s.yaz("Burayı düzelt"); s.t(VK_RETURN); s.yaz("önemli"); kaydet(s, "yazarken");
+        s.t(VK_T); s.tikla("Mavi"); s.tikla("Kalın"); s.tikla_yer(470.0, 440.0);
+        s.yaz("Burayı "); s.tikla("Kırmızı"); s.yaz("düzelt"); s.t(VK_RETURN); s.yaz("önemli"); kaydet(s, "yazarken");
         // boş satırda geri silme üst satıra döner
         s.t(VK_RETURN); assert_eq!(d.o.borrow().yazi.as_ref().unwrap().satirlar.len(), 3); s.t(VK_BACK); assert_eq!(d.o.borrow().yazi.as_ref().unwrap().satirlar.len(), 2);
         s.tus(VK_RETURN, true, false, false);

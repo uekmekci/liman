@@ -40,6 +40,7 @@ pub fn calistir() -> ! {
     al(false); // her şeyden önce: açık menüler ve ipuçları kaçmasın
     dongu::baslat();
     ayarlar::yukle();
+    let _ = aygit::aygit(); // ekranlar kopyalanırken çizici de hazırlansın
     tek::dinle(KANAL, |_| ui(istek));
     dongu::calistir();
     dongu::bitir(0)
@@ -49,7 +50,7 @@ pub fn calistir() -> ! {
 fn istek() {
     if bildirim::hemen() || D.with(|d| d.borrow().aliniyor.is_some()) { return }
     let p = D.with(|d| d.borrow().acik.as_ref().map(|a| a.p.clone()));
-    match p { Some(l) => if let Some(p) = l.iter().find(|p| p.gorunur()) { p.one_getir() }, None => al(true) }
+    match p { Some(l) => if let Some(p) = l.iter().find(|p| p.gorunur()) { p.one_getir() }, None => { bildirim::kapat(); al(true) } }
 }
 /// Ekranları arka planda dondurur. `bekle`: kendi penceremiz az önce gizlendi, ekrandan silinmesini bekle.
 fn al(bekle: bool) {
@@ -114,7 +115,7 @@ fn cikis(c: Cikis) {
         Cikis::Vazgec => return kapat(),
         Cikis::DuzenDegisti => { kapat(); return hata("Ekran düzeni değişti", "Görüntü artık ekrana uymuyor, yeniden çek.", vec![("Yeniden çek", Rc::new(|| al(true)))]) }
         Cikis::Gecikme(sn) => { kapat(); let canli = Canli::yeni(); return bildirim::say(sn, move |cek| { if cek { al(true) } drop(canli) }) }
-        Cikis::RenkKopyala(r) => { kapat(); let k = r.clone(); return arkada(move || pano::yazi_koy(&k), move |_| tamam("Renk kopyalandı", &r, None, vec![])) }
+        Cikis::RenkKopyala(r) => { kapat(); return yazi_kopyala(r, "Renk kopyalandı") }
         _ => {}
     }
     let Some(secim) = secim else { return };
@@ -165,7 +166,10 @@ fn kaydet(k: Arc<Kirpik>) {
 fn kaydedildi(y: PathBuf, baslik: &str, r: Option<Resim>) {
     let ad = y.file_name().map(|a| a.to_string_lossy().into_owned()).unwrap_or_default();
     let (a, b) = (y.clone(), y.to_string_lossy().into_owned());
-    tamam(baslik, &ad, r, vec![("Klasörde göster", Rc::new(move || cikti::klasorde_goster(a.clone()))), ("Yolu kopyala", Rc::new(move || { let b = b.clone(); arkada(move || pano::yazi_koy(&b), |_| {}) }))])
+    tamam(baslik, &ad, r, vec![("Klasörde göster", Rc::new(move || cikti::klasorde_goster(a.clone()))), ("Yolu kopyala", Rc::new(move || yazi_kopyala(b.clone(), "Dosya yolu kopyalandı")))])
+}
+fn yazi_kopyala(m: String, baslik: &'static str) {
+    arkada(move || (cikti::yaziyi_panoya_esz(&m), m), move |(oldu, m)| if oldu { tamam(baslik, &m.split_whitespace().collect::<Vec<_>>().join(" "), None, vec![]) } else { hata("Kopyalanamadı", "Panoyu başka bir program kullanıyor.", vec![("Yeniden dene", Rc::new(move || yazi_kopyala(m.clone(), baslik)))]) })
 }
 /// Yer sorar. Vazgeçilirse katman çizimleriyle geri gelir.
 fn farkli(k: Arc<Kirpik>) {
@@ -190,9 +194,9 @@ fn farkli(k: Arc<Kirpik>) {
     })
 }
 fn oku(k: Arc<Kirpik>) {
-    arkada(move || cikti::oku_esz(&k.r).inspect(|m| if !m.trim().is_empty() { pano::yazi_koy(m) }), |s| match s {
+    arkada(move || cikti::oku_esz(&k.r), |s| match s {
         Ok(m) if m.trim().is_empty() => hata("Yazı bulunamadı", "Yazıyı tam içine alan bir alan seç.", vec![]),
-        Ok(m) => tamam("Metin kopyalandı", &m.split_whitespace().collect::<Vec<_>>().join(" "), None, vec![]),
+        Ok(m) => yazi_kopyala(m, "Metin kopyalandı"),
         Err(OkuHata::DilYok) => hata("Metin tanıma yüklü değil", "Windows'un dil ayarlarından Türkçe için metin tanımayı ekle.", vec![("Dil ayarlarını aç", Rc::new(|| if !sinamada() { is(|| unsafe { ShellExecuteW(None, w!("open"), w!("ms-settings:regionlanguage"), None, None, SW_SHOWNORMAL); }) }))]),
         Err(OkuHata::Olmadi) => hata("Metin okunamadı", "Daha küçük bir alan seçip yeniden dene.", vec![]),
     })

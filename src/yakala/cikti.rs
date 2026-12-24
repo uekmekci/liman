@@ -136,6 +136,8 @@ pub fn panoya_esz(k: &Kirpik, png: &[u8]) -> std::result::Result<(), String> {
         s
     }
 }
+/// Yazıyı panoya koyar ve gerçekten konduğunu okuyarak doğrular.
+pub fn yaziyi_panoya_esz(s: &str) -> bool { [0, 50, 150, 400, 900].into_iter().any(|ms| { std::thread::sleep(Duration::from_millis(ms)); pano::yazi_koy(s); pano::yazi_al().as_deref() == Some(s) }) }
 /// Panoyu açık tutan programın adı.
 fn tutan() -> Option<String> {
     unsafe {
