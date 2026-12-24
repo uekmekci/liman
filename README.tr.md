@@ -6,68 +6,87 @@
 
 ### [⬇ WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe)
 
-Windows 10/11, 64 bit · tek dosya, yaklaşık 71 MB · kurulum ve .NET gerekmez
+Windows 10 (1809 ve sonrası) ve 11, 64 bit · tek dosya, yaklaşık ⟦BOY⟧ MB · kurulum, çalışma zamanı ve ekran kartı sürücüsü gerekmez
 
-Win Bar Desktop, Windows 10/11 için bir masaüstü kabuğu katmanıdır: görev çubuğunun yerini alan bir rıhtım, bir başlatıcı, bir denetim merkezi ve masaüstü araçları; hepsi tek, küçük bir WPF programında.
+Windows için bir masaüstü kabuğu katmanı: görev çubuğunun yerini alan bir bar, başlatıcı, denetim merkezi, hava durumlu masaüstü saati, dosya yöneticisi, hesap makinesi ve ekran görüntüsü aracı. Hepsi Rust ile yazılmış tek, küçük bir programda.
 
-![Masaüstü: saat, hava kartı ve rıhtım](docs/desktop.png)
+![Saat, hava kartı ve barla masaüstü](docs/desktop.png)
+
+**Bar bir ufuk çizgisidir.** Üstündeki ışık, bulunduğun şehirde güneş (gece ay) nasıl ilerliyorsa öyle ilerler. Paneller bu çizginin yükselmesiyle açılır. Masaüstü saatinin rakamları çizginin üstünde durur, güneş arkalarından geçer. Işığı tutup çekersen bütün masaüstü, hava durumu da içinde, o saati gösterir; bırakınca şimdiye döner.
 
 | Başlatıcı | Denetim merkezi |
 |---|---|
 | ![Başlatıcı](docs/launcher.png) | ![Denetim merkezi](docs/control-center.png) |
 
-| Hesap makinesi | 14 günlük tahmin |
+| Dosya yöneticisi | 14 günlük tahmin |
 |---|---|
-| ![Hesap makinesi](docs/calculator.png) | ![Tahmin](docs/forecast.png) |
+| ![Dosya yöneticisi](docs/files.png) | ![14 günlük tahmin](docs/forecast.png) |
+
+| Hesap makinesi | Ekran görüntüsü aracı |
+|---|---|
+| ![Hesap makinesi](docs/calculator.png) | ![Ekran görüntüsü aracı](docs/screenshot.png) |
+
+## Donmasın diye kuruldu
+
+3. sürüm, programın Rust ile baştan yazılmış halidir. Eski .NET sürümü yavaş bilgisayarlarda takılabiliyordu; yenisi tek bir kurala uyar: arayüz hiçbir şeyi beklemez.
+
+- **Yavaş iş arkada yapılır.** Dosyalar, kayıt defteri, ağ, simgeler ve öbür programların pencereleri arka planda, her biri süre sınırıyla ele alınır.
+- **Başkalarının kodu dışarıda kalır.** Sağ tık menüsü eklentileri ve simge sağlayıcılar ayrı bir yardımcı süreçte çalışır. Biri takılırsa yardımcı kapatılıp yeniden açılır; bar bunu fark etmez.
+- **Ekran kartı sürücüsü gerekmez.** Her şey işlemcide, kendi iş parçacığında çizilir; eksik ya da bozuk bir sürücü programı durduramaz.
+- **Boşta gerçekten boştadır.** Bir şey değişmiyorsa hiçbir şey çizilmez.
+- **Görev çubuğu her durumda geri gelir.** Program zorla kapatılırsa küçük bir bekçi süreç Windows görev çubuğunu geri getirir ve barı yeniden açar.
+
+⟦OLCUM_TR⟧
+
+Aynı denetimi kendi bilgisayarında da yapabilirsin: `WinBarDesktop.exe --tani` sonuçları `tani.txt` dosyasına yazar.
 
 ## Özellikler
 
-- **Rıhtım** – ince kenarlı üç cam ada (uygulamalar düğmesi · uygulamalar · durum): sabitlenmiş ve açık uygulamalar (sürükleyerek sırala, sağ tıkla sabitle; denetim merkezi kısayolları da sabitlenir), çalan parça kartı, pil / RAM / işlemci halkası. Altta, üstte, solda ya da sağda; cam, tam şeffaf ya da bulanık.
-- **Bar klasörleri** – sabitli uygulamaları barda bir klasöre koy (simgeye sağ tıkla ya da klasörün üstüne bırak); klasöre tıklayınca açılır.
-- **Ayarlar penceresi** – bütün seçenekler tek yerde (bara sağ tık → Ayarlar): renk, saydamlık, bar stili ve konumu, gösterge, saat, hava şehri, açılışta başlat.
-- **Dosya gezgini** – modern cam tasarımlı kendi gezgini: başlık çubuğunda sekmeler, doluluk çubuklu sürücüler, komut çubuğu, çift bölme (F6), önizleme bölmesi (resim, metin, ses/video, PDF küçük resmi), dev klasörlerde de hızlı karo görünümü, alt klasörlerde ada ya da dosya içeriğine göre arama, dosya işlemlerinde geri al / yinele (Ctrl+Z / Ctrl+Y), ağ konumları (\\bilgisayar paylaşımları, ağ sürücüleri) ve yerleşik FTP / FTPS istemcisi, Windows eklenti komutları (WinRAR, antivirüs, Gönder…) kendi koyu menüsünün içinde, sık kullanılanlar, anında süzme, sürükle-bırak, zip, toplu yeniden adlandırma; klasörleri Windows Gezgini yerine açabilir (Ayarlar, varsayılan kapalı).
-- **Saat tasarımları** – ince, kalın, saniyeli, analog, dikey, saniye halkası (Ayarlar → Saat).
+- **Bar** – sabitlenen ve açık uygulamalar (sürükleyerek sırala), klasörler, düğmeleriyle çalan parça; pil, bellek ya da işlemci göstergesi. Göstergenin üstüne gelince en çok tüketen beş program listelenir. Altta, üstte, solda ya da sağda; cam, buzlu ya da tam şeffaf. Bir pencere ekranı kaplayınca bar ince bir ışık çizgisine çekilir.
+- **Pencere önizlemesi** – açık bir uygulamanın simgesine gelince pencereleri yan yana görünür; tarayıcı ve Dosya Gezgini sekmeleri adlarıyla listelenir.
+- **Başlatıcı** – uygulamaları, dosyaları ve Windows ayarlarını bulan, hesap da yapan tek kutu. Sabitlenenler, gruplar, son dosyalar ve bütün listede harfe atlayan bir şerit. Ctrl+Alt+Boşluk her yerden açar.
+- **Denetim merkezi** – Wi-Fi ağları, Bluetooth aygıtları, çıkış ve uygulama başına ses, dahili ve harici ekranların parlaklığı, güç modu, gece ışığı, medya.
+- **Masaüstü** – üç boyda altı saat tasarımı; canlı göğü, saatlik değerleri ve 14 günlük tahmini olan bir hava kartı.
 
   ![Saat tasarımları](docs/clocks.png)
-- **Pencere önizlemesi** – açık bir uygulamanın simgesine gelince pencerelerinin canlı görüntüleri yan yana dizilir; tarayıcılarda ve Dosya Gezgini'nde sekmeler de adlarıyla listelenir.
-- **Başlatıcı** – arama, tüm uygulamalar, sabitlenenler, uygulama grupları (klasörler), son dosyalar, güç menüsü.
-- **Denetim merkezi** – Wi-Fi ağları, Bluetooth cihazları, parlaklık, ses, medya düğmeleri, tema rengi ve saydamlık.
-- **Masaüstü araçları** – büyük bir saat (ince ya da kalın, üç boyut) ve havaya göre animasyonlu, saatlik değerli, 14 günlük tahminli bir hava kartı. Kart daraltılabilir.
-- **Çalan parça barı** – ekranın üstünde, yalnız bir şey çalarken görünen ince bir bar.
-- **Hesap makinesi** – yazarken sonucu gösteren, klavyeyle kullanılan, geçmişli sade bir hesap makinesi.
-- **Son komutu tekrarla** – Ctrl+Alt+R (ya da bara da sabitlenebilen denetim merkezi düğmesi) en son açtığın uygulamayı, dosyayı ya da kısayolu yeniden çalıştırır. Yeniden başlatmada unutulmaz.
-- **Ekran görüntüsü aracı** – alan seç, üzerine çiz (kalem, fosforlu, kutu, ok), kopyala ya da kaydet. PrtSc ile ya da denetim merkezinden açılır.
+- **Dosya yöneticisi** – sekmeler, çift bölme (F6), resim, metin, ses, video ve PDF önizlemesi, alt klasörlerde ada ya da içeriğe göre arama, geri al ve yinele, zip, toplu yeniden adlandırma, ağ yerleri, yerleşik FTP / FTPS istemcisi ve bilgisayarındaki sağ tık eklentilerinin komutları. İstersen klasörler Windows Gezgini yerine bununla açılır (Ayarlar → Sistem, başta kapalı).
+- **Hesap makinesi** – klavye için yapıldı; geçmişi, birim çevirisi ve tam ondalık hesabı var.
+- **Ekran görüntüsü aracı** (PrtScn) – alan ya da pencere seç, üstüne çiz, özel yerleri kapat, adımları numarala, resimdeki yazıyı al; sonra kopyala, kaydet ya da ekrana sabitle.
+- **Son komutu tekrarla** – Ctrl+Alt+R en son açtığın uygulamayı, dosyayı ya da kısayolu yeniden açar.
+- **Ayarlar** – bütün seçenekler, içinde arama yapılabilen tek pencerede (bara sağ tık → Ayarlar).
+
+Her şeye klavyeyle ulaşılır ve her öğenin ekran okuyucu için bir adı vardır.
 
 ## Kurulum
 
-1. [WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe) (eski sürümler [Sürümler](../../releases) sayfasında). .NET kurmak gerekmez.
-2. Kalıcı bir klasöre koy (ayarlar exe'nin yanına yazılır) ve çalıştır.
-3. Windows ile birlikte açılması için rıhtıma sağ tıkla → **Açılışta başlat**.
+1. [WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe) ve kalıcı bir klasöre koy; ayarlar exe'nin yanında durur.
+2. Çalıştır. Windows görev çubuğunu gizler ve böyle kalsın mı diye sorar; yanıt vermezsen görev çubuğu geri gelir.
+3. Windows ile birlikte açılsın istersen: bara sağ tık → Ayarlar → Sistem → **Windows ile başlat**.
 
-Program çalışırken Windows görev çubuğu gizlenir; geri getirmek ya da çıkmak için rıhtıma sağ tıkla. Görev çubuğu gizli kalırsa `WinBarDesktop.exe --geri` komutunu çalıştır.
+**2.x'ten geçiş:** yeni exe'yi aynı klasörde eskisinin yerine koy. Ayarların, sabitlediklerin, klasörlerin ve grupların korunur.
+
+Exe henüz imzalı değil; Windows ilk açılışta uyarı gösterebilir. Her sürümün SHA-256 değeri [sürüm sayfasında](../../releases) yazar; istersen programı kendin de derleyebilirsin.
+
+**Kaldırmak için:** Ayarlar → Hakkında → **Bilgisayardan kaldır** (ya da `WinBarDesktop.exe --kaldir`) Windows'ta değiştirilen her şeyi eski haline getirir; sonra klasörü sil. Görev çubuğu bir gün gizli kalırsa `WinBarDesktop.exe --geri` komutunu çalıştır.
 
 ## Derleme
 
-Windows'ta .NET 11 SDK gerekir.
+[Rust](https://rustup.rs) ve Visual Studio C++ derleme araçları gerekir. Tek bağımlılık Microsoft'un kendi `windows` paketidir.
 
 ```
-dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o yayin
-yayin\WinBarDesktop.exe --test
+cargo build --release
+cargo test --profile hizli
 ```
 
-Taşınabilir tek dosya (çalışma zamanı gerektirmez):
-
-```
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeAllContentForSelfExtract=true -p:EnableCompressionInSingleFile=true -o tasinabilir
-```
-
-## Geliştirici
-
-[uekmekci](https://uekmekci.github.io) — diğer uygulama ve oyunlar sitede.
+Program `target\release\WinBarDesktop.exe` olarak çıkar. [MIMARI.md](MIMARI.md) programın nasıl kurulduğunu ve kodun hangi kurallara uyduğunu anlatır.
 
 ## Gizlilik
 
-Hava durumu [Open-Meteo](https://open-meteo.com)'dan, şehir adı BigDataCloud'un ters coğrafi kodlamasından gelir. Program bu servislere yalnızca yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) gönderir. Sabit bir şehir kullanmak için exe'nin yanına içinde şehir adı yazan bir `sehir.txt` dosyası koy.
+Hesap, kullanım ölçümü ve güncelleme denetimi yok. Programın kendi ağ kullanımı yalnız hava durumudur: [Open-Meteo](https://open-meteo.com) yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) ya da yazdığın şehri alır, BigDataCloud konumu şehir adına çevirir. Sabit bir şehir kullanmak istersen Ayarlar → Hava bölümüne yaz.
+
+## Geliştirici
+
+[uekmekci](https://uekmekci.github.io); diğer uygulama ve oyunlar sitede.
 
 ## Lisans
 

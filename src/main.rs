@@ -2,6 +2,7 @@
 //! süreçlerinde çalışır; kabuk eklentilerini yükleyen işler yardımcı süreçtedir. Biri takılırsa öbürleri etkilenmez.
 #![windows_subsystem = "windows"]
 #![allow(non_upper_case_globals)] // Windows sabitlerinin adları (UIA_…TypeId) örüntülerde böyle geçer
+#[cfg(test)] mod tanitim;
 mod ayar_pencere; mod ayarlar; mod bar; mod baslatici; mod cekirdek; mod denetim; mod dosya; mod gok; mod hesap; mod kabuk; mod masaustu; mod sistem; mod tani; mod yakala;
 use std::path::PathBuf;
 

@@ -195,7 +195,8 @@ pub mod sinama {
     pub const KOYU: ([u32; 3], u32) = ([0x2A2E5E, 0x7A5573, 0xB87468], 0x2A2340);
     pub const GECE: ([u32; 3], u32) = ([0x070916, 0x0E1330, 0x141B40], 0x0A0F22);
     /// Bütün masaüstü pencerelerini duvar kâğıdının üstünde birleştirir.
-    pub fn resimle(mut m: sahne::Masa, ad: &str) { let p = pencereler().unwrap(); for x in [&p.golge, &p.kart, &p.saat, &p.tutamak, &p.tahmin_golge, &p.tahmin, &p.parca] { if x.gorunur() { for _ in 0..3 { x.ciz_kare() } m.koy(x); } } m.kaydet(Path::new(&format!("target/masaustu/{ad}.png"))) }
+    pub fn koy(m: &mut sahne::Masa) { let p = pencereler().unwrap(); for x in [&p.golge, &p.kart, &p.saat, &p.tutamak, &p.tahmin_golge, &p.tahmin, &p.parca] { if x.gorunur() { for _ in 0..3 { x.ciz_kare() } m.koy(x); } } }
+    pub fn resimle(mut m: sahne::Masa, ad: &str) { koy(&mut m); m.kaydet(Path::new(&format!("target/masaustu/{ad}.png"))) }
 
     #[test] fn gorunumler() {
         for (ad, saat, w, h) in [("sabah", 8.85, KOYU, ornek(2, 40, 7.4)), ("ogle", 13.0, AYDINLIK, ornek(1, 25, 12.6)), ("aksam", 17.2, KOYU, ornek(3, 80, 9.8)), ("gece", 22.0, GECE, ornek(0, 5, 6.1))] { resimle(kur_(saat, Some(h), w, |_| {}), ad) }
