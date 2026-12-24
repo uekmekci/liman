@@ -420,7 +420,7 @@ const PRTSC_SORULDU: &str = "prtsc-sorusu.txt";
 /// Windows'un evet / hayır kutusu: kendi penceremiz henüz yokken.
 fn sor(m: &str) -> bool { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &windows::core::HSTRING::from(m), windows::core::w!("Win Bar Desktop"), windows::Win32::UI::WindowsAndMessaging::MB_YESNO | windows::Win32::UI::WindowsAndMessaging::MB_ICONQUESTION | windows::Win32::UI::WindowsAndMessaging::MB_SETFOREGROUND) == windows::Win32::UI::WindowsAndMessaging::IDYES } }
 /// Kendi pencerelerimiz çizilemiyorsa Windows'un ileti kutusu.
-fn soyle(m: &str) { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &windows::core::HSTRING::from(m), windows::core::w!("Win Bar Desktop"), windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION); } }
+pub fn soyle(m: &str) { unsafe { windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &windows::core::HSTRING::from(m), windows::core::w!("Win Bar Desktop"), windows::Win32::UI::WindowsAndMessaging::MB_ICONINFORMATION); } }
 /// Pencere bu sürecin mi?
 fn bizim(h: isize) -> bool { let mut p = 0; unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(HWND(h as _), Some(&mut p)); } p == std::process::id() }
 /// 2.x sürümleri her güncellemede %TEMP%\.net altına ~145 MB açardı ve silmezdi; o klasörler yalnız bizimdir.
