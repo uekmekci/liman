@@ -42,10 +42,10 @@ pub fn tara() {
     iste(Istek::AglariTara);
     sureli(12_000, |d| d.ag.araniyor = false);
 }
-/// Kaydırılan bölge: levhalar içeriğin 8 dışına taşar, çubuk sağdaki paya düşer.
+/// Kaydırılan bölge: levhalar içeriğin 8 dışına taşar, çubuk sağdaki paya düşer; üstte odak halkasına yer kalır.
 fn liste(v: &mut DenetimIcerik, c: &mut Ciz, a: Kutu, boy: f32, f: impl FnOnce(&mut DenetimIcerik, &mut Ciz, Kutu)) {
     let g = kutu(a.x - 12.0, a.y, a.w + 24.0, a.h);
-    c.kaydir(kimlik("alt-liste"), g, boy, |c, o| { v.icerik_y = a.y - o; f(v, c, kutu(a.x, a.y - o, a.w, boy)) });
+    c.kaydir(kimlik("alt-liste"), g, boy + 12.0, |c, o| { v.icerik_y = a.y - o; f(v, c, kutu(a.x, a.y + 4.0 - o, a.w, boy)) });
 }
 /// Liste satırı: simge, ad, sağda not. Yukarı / aşağı tuşları bunlar arasında gezer. `sag`: satırın sağında kendi düğmesi olan pay.
 fn satir(v: &mut DenetimIcerik, c: &mut Ciz, id: u64, k: Kutu, s: Simge, ad: &str, not: &str, bagli: bool, sag: f32) -> Etki {
@@ -58,7 +58,7 @@ fn satir(v: &mut DenetimIcerik, c: &mut Ciz, id: u64, k: Kutu, s: Simge, ad: &st
     c.simge(kutu(k.x, k.y, 20.0, k.h).ortala(19.0, 19.0), s, if bagli { t.yazi } else { t.soluk });
     let w = if not.is_empty() { 0.0 } else { olc(not, yz(13.0)).0 + 1.0 };
     c.yazi(kutu(k.x + 32.0, k.y, k.w - 32.0 - w - 10.0 - sag, k.h), ad, yz(14.0).kalin(if bagli { 600 } else { 400 }).renk(t.yazi));
-    c.yazi(kutu(k.sag_x() - w - sag, k.y, w + 1.0, k.h), not, yz(13.0).sona().renk(t.soluk));
+    c.yazi(kutu(k.sag_x() - w - sag, k.y, w, k.h), not, yz(13.0).sona().renk(t.soluk));
     if bagli { cizgi::olcek(c, k.x, k.alt_y() - 2.0, k.w, 1.0, t.vurgu) }
     bilesen::halka(c, &e, 8.0);
     e
@@ -104,10 +104,10 @@ fn wifi(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu, d: &Durum) {
         AgListe::Okunamadi if ag.liste.is_empty() => { if bos(c, a, simge::UYARI, "Ağlar okunamadı.", "Yeniden dene") { tara() } return }
         _ => {}
     }
-    if ag.liste.is_empty() { if !ag.araniyor { bos(c, a, simge::WIFI_AZ, "Yakında ağ bulunamadı.", ""); } else if gecikti(c, "ag-bekle") { bos(c, a, simge::WIFI, "Ağlar aranıyor…", ""); } return }
-    let ek = |v: &DenetimIcerik, o: &AgOge| if v.acilan.as_ref() == Some(&o.ad) { 74.0 } else if ag.hata.as_ref().is_some_and(|h| h.0 == o.ad) { 20.0 } else { 0.0 };
+    if ag.liste.is_empty() { if !ag.araniyor { bos(c, a, simge::WIFI, "Yakında ağ bulunamadı.", ""); } else if gecikti(c, "ag-bekle") { bos(c, a, simge::WIFI, "Ağlar aranıyor…", ""); } return }
+    let ek = |v: &DenetimIcerik, o: &AgOge| if v.acilan.as_ref() == Some(&o.ad) { if o.guvenlik == Guvenlik::Acik { 52.0 } else { 74.0 } } else if ag.hata.as_ref().is_some_and(|h| h.0 == o.ad) { 20.0 } else { 0.0 };
     let boy: f32 = ag.liste.iter().map(|o| SATIR + ek(v, o)).sum();
-    liste(v, c, a, boy + 8.0, |v, c, mut k| for o in &ag.liste { let mut b = k.ust(SATIR + ek(v, o)); if b.alt_y() > a.y && b.y < a.alt_y() || v.acilan.as_ref() == Some(&o.ad) { ag_satiri(v, c, &mut b, ag, o) } });
+    liste(v, c, a, boy, |v, c, mut k| for o in &ag.liste { let mut b = k.ust(SATIR + ek(v, o)); if b.alt_y() > a.y && b.y < a.alt_y() || v.acilan.as_ref() == Some(&o.ad) { ag_satiri(v, c, &mut b, ag, o) } });
 }
 /// Yükleme yazısı ancak 300 ms sonra görünür: çabuk gelen liste titremesin.
 fn gecikti(c: &mut Ciz, ne: &str) -> bool {
@@ -134,7 +134,7 @@ fn ag_satiri(v: &mut DenetimIcerik, c: &mut Ciz, b: &mut Kutu, ag: &Ag, o: &AgOg
         else if v.acilan.as_ref() == Some(&o.ad) { v.satiri_kapat(); yerinde_degistir(|d| d.ag.hata = None) }
         else if o.profil.is_some() { v.satiri_kapat(); baglan(o.clone(), None) }
         else if o.guvenlik == Guvenlik::Kurumsal { v.windows_ayari("ms-availablenetworks:") }
-        else { v.satiri_kapat(); v.acilan = Some(o.ad.clone()); if o.guvenlik == Guvenlik::Parola { c.gi.odakla(kimlik(PAROLA)) } c.surdur() }
+        else { v.satiri_kapat(); yerinde_degistir(|d| d.ag.hata = None); v.acilan = Some(o.ad.clone()); if o.guvenlik == Guvenlik::Parola { c.gi.odakla(kimlik(PAROLA)) } c.surdur() }
     }
     if let Some(yer) = menu {
         let (o1, prf) = (o.clone(), o.profil.clone().unwrap_or_default());
@@ -153,7 +153,7 @@ fn ag_satiri(v: &mut DenetimIcerik, c: &mut Ciz, b: &mut Kutu, ag: &Ag, o: &AgOg
     s.sag(12.0);
     let uygun = acik || parola_uygun(&v.parola);
     let mut gonder = c.dugme(kutu(dg.x, dg.y + 1.0, dg.w, 34.0), None, "Bağlan", uygun).tik;
-    if acik { c.yazi(s, "Parola istemiyor.", yz(13.0).renk(t.soluk)); }
+    if acik { c.yazi(s, "Şifresiz ağ: gönderdiklerin çevreden izlenebilir.", yz(12.0).sar(17.0).renk(t.soluk)); }
     else {
         // yazı da bir çizginin üstünde durur; yazılırken çizgi yanar
         let g = s.sag(30.0);
@@ -164,7 +164,7 @@ fn ag_satiri(v: &mut DenetimIcerik, c: &mut Ciz, b: &mut Kutu, ag: &Ag, o: &AgOg
         gonder |= std::mem::take(&mut v.gonder) && m.odakta;
     }
     n.ust(6.0);
-    let (not, r) = if acik { ("Bu ağda gönderdiklerin çevreden izlenebilir.", t.soluk) } else if let Some(h) = hata { (h, t.uyari) } else if v.kisa && !uygun { ("Parola en az 8 karakter olmalı.", t.uyari) } else { ("", t.soluk) };
+    let (not, r) = if let Some(h) = hata { (h, t.uyari) } else if v.kisa && !uygun { ("Parola en az 8 karakter olmalı.", t.uyari) } else { ("", t.soluk) };
     c.yazi(n.ust(18.0), not, yz(12.0).renk(r));
     if gonder { if uygun { let pr = (!acik).then(|| Parola(std::mem::take(&mut v.parola))); v.satiri_kapat(); c.gi.odakla(id); baglan(o.clone(), pr) } else { v.kisa = true; c.surdur() } }
 }
@@ -191,7 +191,7 @@ fn mavi(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu, d: &Durum) {
     a.alt(4.0);
     if yazi_dugme(c, f, "Yeni aygıt ekle", Some(simge::EKLE), false).tik { v.windows_ayari("ms-settings:bluetooth") }
     let ek = |x: &Cihaz| if m.hata.as_ref() == Some(&x.id) { 20.0 } else { 0.0 };
-    liste(v, c, a, l.iter().map(|x| SATIR + ek(x)).sum::<f32>() + 8.0, |v, c, mut k| for x in l {
+    liste(v, c, a, l.iter().map(|x| SATIR + ek(x)).sum::<f32>(), |v, c, mut k| for x in l {
         let mut b = k.ust(SATIR + ek(x));
         if b.alt_y() <= a.y || b.y >= a.alt_y() { continue }
         let s = b.ust(SATIR);
@@ -218,10 +218,9 @@ fn ses(v: &mut DenetimIcerik, c: &mut Ciz, a: Kutu, d: &Durum) {
     let s = &d.ses;
     if s.cikislar.is_empty() && s.uygulamalar.is_empty() { if s.var == Some(false) { bos(c, a, simge::SES_KAPALI, "Ses çıkış aygıtı bulunamadı. Bir hoparlör ya da kulaklık bağla.", ""); } return }
     let uy = &s.uygulamalar;
-    let boy = 28.0 + s.cikislar.len() as f32 * SATIR + 12.0 + 28.0 + if uy.is_empty() { 28.0 } else { uy.len() as f32 * 56.0 } + 8.0;
+    let boy = 28.0 + s.cikislar.len() as f32 * SATIR + 12.0 + 28.0 + if uy.is_empty() { 28.0 } else { uy.len() as f32 * 56.0 };
     liste(v, c, a, boy, |v, c, mut k| {
-        k.ust(4.0);
-        baslik(c, k.ust(24.0), "Çıkış");
+        baslik(c, k.ust(28.0), "Çıkış");
         for x in &s.cikislar {
             let e = satir(v, c, kimlik(("cikis", &x.id)), k.ust(SATIR), x.tur.simge(), if x.ad.is_empty() { &x.aygit } else { &x.ad }, if x.ad.is_empty() { "" } else { &x.aygit }, x.secili, 0.0);
             if e.tik && !x.secili { let id = x.id.clone(); yerinde_degistir(move |d| for y in &mut d.ses.cikislar { y.secili = y.id == id }); iste(Istek::Cikis(x.id.clone())) }
@@ -266,8 +265,8 @@ fn ekran(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu, d: &Durum) {
     let pr = &d.parlaklik;
     if pr.ic.is_none() && pr.dis.is_empty() { bos(c, a, simge::GUNES, "Bu ekranın parlaklığı buradan ayarlanamıyor. Ekranın kendi düğmelerini kullan.", ""); return }
     let n = pr.dis.len() + pr.ic.is_some() as usize;
-    liste(v, c, a, n as f32 * 64.0 + 8.0, |v, c, mut k| {
-        k.ust(8.0);
+    liste(v, c, a, n as f32 * 64.0 + 4.0, |v, c, mut k| {
+        k.ust(4.0);
         if let Some(x) = pr.ic {
             let b = k.ust(64.0);
             c.simge(kutu(b.x, b.y + 3.0, 20.0, 26.0).ortala(19.0, 19.0), simge::DIZUSTU, t().yazi);
@@ -307,8 +306,8 @@ fn gorunum(v: &mut DenetimIcerik, c: &mut Ciz, mut a: Kutu) {
     let f = a.alt(34.0);
     a.alt(4.0);
     if yazi_dugme(c, f, "Tüm ayarlar", Some(simge::SURGU), true).tik { kabuk::komut(Komut::PanelKapat); kabuk::komut(Komut::Ayarlar) }
-    liste(v, c, a, 104.0 + 60.0 + 5.0 * 36.0, |v, c, mut k| {
-        k.ust(8.0);
+    liste(v, c, a, 100.0 + 60.0 + 5.0 * 36.0, |v, c, mut k| {
+        k.ust(4.0);
         let b = k.ust(28.0);
         c.yazi(b, "Renk", yz(14.0).kalin(500).renk(t.yazi));
         let secili = h.renk.map_or("Duvar kâğıdından", |r| ayarlar::RENKLER.iter().position(|x| Renk::h(*x) == r).map_or("Özel", |i| RENK_ADLARI[i]));

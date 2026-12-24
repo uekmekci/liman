@@ -186,3 +186,28 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     k.v(|v| v.tavan_kur(400.0)); degistir(|_| {}); k.s.durul(); assert_eq!(k.s.p.ile::<Panel<DenetimIcerik>, _>(|v, _| panel::Icerik::boyut(&v.i).1), Some(400.0)); k.png("kucuk-ekran");
     k.s.tekerle(k.s.p.boyut().0 / 2.0, 60.0, -3.0); k.s.tikla("Tüm ayarlar"); k.png("kucuk-ekran-alt");
 }
+/// Geçiş: çizgi bardan yükselir, üstünden geçtiği yer yeni sayfadır; hareket durulur. Klavye odağı görünür.
+#[test] fn gecis_ve_odak() {
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    k.s.p.girdi(|g| g.sakin = false);
+    k.s.tikla("Ağları göster"); degistir(|d| d.ag.araniyor = false);
+    for i in 0..40 { dongu::zaman_ileri(12.0); k.s.p.ciz_kare(); if i == 4 { k.png("gecis") } }
+    k.s.t(VK_ESCAPE); for i in 0..60 { dongu::zaman_ileri(12.0); k.s.p.ciz_kare(); if i == 3 { k.png("gecis-geri") } }
+    k.s.durul(); assert!(!k.s.var("Geri") && k.s.var("Sesi kapat"));
+    k.s.p.girdi(|g| g.sakin = true);
+    for _ in 0..4 { k.s.t(VK_TAB) } k.png("ana-odak-karo"); k.s.t(VK_SPACE); assert!(matches!(istekler().last(), Some(Istek::Wifi(false) | Istek::MedyaGit(_) | Istek::Medya(_) | Istek::Wifi(true))));
+    k.s.tikla("Ses çıkışları"); k.s.t(VK_ESCAPE); for _ in 0..12 { k.s.t(VK_TAB) } k.png("ana-odak");
+}
+/// Gerçek işçiler yalnız okur (en son koşar: aygıt haberleri sahte durumu bozmasın). Ağ listesi istenmez, ekranlara sorulmaz.
+#[test] fn zz_gercek_aygitlar() {
+    use super::isci::*;
+    sinama_baslat();
+    degistir(|d| *d = Durum::default());
+    for x in [&SES, &AG, &RADYO, &MAVI, &PARLAKLIK, &EKRAN, &GUC] { x.gonder(Mesaj::Olay(TAZELE)) }
+    let b = std::time::Instant::now();
+    assert!(dongu::bekle(15_000, || { let d = durum(); d.ses.var.is_some() && d.mavi.liste.is_some() && d.ag.radyo != Radyo::Bilinmiyor && (d.pil.is_some() || crate::sistem::olcum::pil().is_none()) }), "işçiler yanıt vermedi");
+    dongu::bekle(2_500, || durum().parlaklik.ic.is_some());
+    let d = durum();
+    eprintln!("{} ms; ses {:?}, çıkış {}, wifi {:?}, bağlı {}, bluetooth {:?}, parlaklık {}, harici {}, pil {}, güç {}, gece {}", b.elapsed().as_millis(), d.ses.var, d.ses.cikislar.len(), d.ag.radyo, d.ag.bagli.is_some(), d.mavi.radyo, d.parlaklik.ic.is_some(), d.parlaklik.dis.len(), d.pil.is_some(), d.guc.is_some(), d.gece.is_some());
+    assert!(d.ag.liste.is_empty() && !d.ag.araniyor);
+}

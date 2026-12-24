@@ -139,7 +139,7 @@ pub fn ses_simgesi(s: &Ses) -> Simge { if s.var.is_none() { simge::SES } else if
 pub fn sinyal_simgesi(yuzde: u8) -> Simge { match yuzde { 0..=39 => simge::WIFI_AZ, 40..=69 => simge::WIFI_ORTA, _ => simge::WIFI } }
 /// Bardaki ağ simgesi: internete nereden bağlıysa o.
 pub fn ag_simgesi(a: &Ag) -> Simge {
-    if a.kablo == Kablo::Internet || a.kablo == Kablo::Takili && a.bagli.is_none() { simge::AG }
+    if a.kablo == Kablo::Internet { simge::AG } // yalnız takılı olan sanal bağdaştırıcı da olabilir
     else if a.bagli.is_some() { sinyal_simgesi(a.sinyal) }
     else if a.ucak { simge::UCAK }
     else { match a.radyo { Radyo::Acik | Radyo::Bilinmiyor => simge::WIFI, Radyo::Yok => simge::AG, _ => simge::WIFI_KAPALI } }
@@ -165,7 +165,7 @@ pub fn wifi_yazisi(a: &Ag) -> String {
     match a.radyo {
         Radyo::Bilinmiyor => String::new(), Radyo::Yok => "Yok".into(), Radyo::Engelli => "Donanımdan kapalı".into(),
         Radyo::Kapali => if a.ucak { "Uçak modu" } else { "Kapalı" }.into(),
-        Radyo::Acik => if a.deneniyor.is_some() { "Bağlanıyor…".into() } else { match &a.bagli { Some(b) if a.internet => b.clone(), Some(b) => format!("{b}, internet yok"), None => "Bağlı değil".into() } },
+        Radyo::Acik => if a.deneniyor.is_some() { "Bağlanıyor…".into() } else { match &a.bagli { Some(b) if a.internet => b.clone(), Some(b) => format!("{b}, internet yok"), None if a.kablo == Kablo::Internet => "Kabloyla bağlı".into(), None => "Bağlı değil".into() } },
     }
 }
 /// Bluetooth karosunun ikinci satırı: bağlı aygıt (piliyle) ya da sayısı.

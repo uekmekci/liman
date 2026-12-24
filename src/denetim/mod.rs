@@ -9,4 +9,4 @@ pub use durum::ozet_izle;
 pub use ekran::calistir as ekran_calistir;
 pub use gorunum::DenetimIcerik;
 /// Gizli panel penceresini kurar (açılıştan sonra, boşta); `panel::ac::<DenetimIcerik>` ile açılır.
-pub fn kur() -> Pencere { durum::kur(); panel::pencere(DenetimIcerik::yeni()) }
+pub fn kur() -> Pencere { durum::kur(); isci::isin(); panel::pencere(DenetimIcerik::yeni()) }

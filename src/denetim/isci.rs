@@ -123,7 +123,7 @@ pub fn baslat() {
     });
 }
 /// Boşta, panel daha açılmadan: ilk açılış da son bilinen değerlerle olsun.
-pub fn isin() { for x in [&MAVI, &PARLAKLIK, &EKRAN, &GUC] { x.gonder(Mesaj::Olay(TAZELE)) } }
+pub fn isin() { if sinamada() { return } for x in [&MAVI, &PARLAKLIK, &EKRAN, &GUC] { x.gonder(Mesaj::Olay(TAZELE)) } }
 /// Bütün işçilerin anladığı bildirimler: değerleri yeniden oku; nesneleri baştan kur (uyku sonrası).
 pub const TAZELE: u64 = 1;
 pub const YENIDEN: u64 = 2;

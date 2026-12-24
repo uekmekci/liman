@@ -41,6 +41,6 @@ pub fn kaydirici(c: &mut Ciz, id: u64, k: Kutu, y: f32, ad: &str, deger: &mut f3
         let t = c.px(y + KALIN / 2.0);
         c.yol_doldur(&Yol::kur(|p| { p.git(m - YARI, t); p.egri(m - YARI * 0.42, t, m - YARI * 0.46, t - h - KALIN, m, t - h - KALIN); p.egri(m + YARI * 0.46, t - h - KALIN, m + YARI * 0.42, t, m + YARI, t); p.kapat() }), dolu);
     }
-    bilesen::halka(c, &e, 8.0);
+    bilesen::halka(c, &Etki { kutu: kutu(k.x, y - 12.0, k.w, 16.0), ..e }, 6.0);
     Kaydir { etki: e, degisti: *deger != eski, tutuluyor }
 }

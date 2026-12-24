@@ -137,7 +137,8 @@ impl DenetimIcerik {
                 match b { Bolum::Medya => self.medya(c, k, &d), Bolum::Radyo => self.radyolar(c, k, &d), Bolum::Parlaklik => self.parlaklik(c, k, &d), Bolum::Ses => self.ses(c, k, &d), Bolum::Pil => self.pil(c, k, &d), Bolum::Kisayol => self.kisayollar(c, k, &d), Bolum::Alt => self.altlik(c, k) }
             }
         };
-        if boy > k.h + 0.5 { c.kaydir(kimlik("ana-liste"), k, boy, |c, o| ciz(c, o)) } else { ciz(c, 0.0) }
+        if boy > k.h + 0.5 { c.kaydir(kimlik("ana-liste"), kutu(k.x, k.y + 10.0, k.w - 6.0, k.h - 20.0), boy - 20.0, |c, o| ciz(c, o)) } // çubuk yuvarlak köşeye girmesin
+        else { ciz(c, 0.0) }
     }
     /// Bara bakan yanda boşluk azdır: panel oradan bara akar.
     pub fn ust_pay(&self) -> f32 { if ayarlar::al().konum == 1 { PAY_BAR + 4.0 } else { PAY } }
@@ -177,7 +178,7 @@ impl DenetimIcerik {
         let mavi = !matches!(d.mavi.radyo, Radyo::Yok);
         let (a, b) = if mavi { (k.sutun(0, 2, 20.0), k.sutun(1, 2, 20.0)) } else { (k, k) };
         if wifi {
-            let s = if d.ag.radyo == Radyo::Acik { if d.ag.bagli.is_some() { sinyal_simgesi(d.ag.sinyal) } else { simge::WIFI } } else if d.ag.ucak { simge::UCAK } else { simge::WIFI_KAPALI };
+            let s = if matches!(d.ag.radyo, Radyo::Acik | Radyo::Bilinmiyor) { if d.ag.bagli.is_some() { sinyal_simgesi(d.ag.sinyal) } else { simge::WIFI } } else if d.ag.ucak { simge::UCAK } else { simge::WIFI_KAPALI };
             match karo(c, a, s, "Wi-Fi", &wifi_yazisi(&d.ag), d.ag.radyo, "Ağları göster") {
                 KaroEtki::Tik => sayfa::radyo_degis(true, d.ag.radyo != Radyo::Acik),
                 KaroEtki::Ok => self.git(Sayfa::Wifi, &p), KaroEtki::Yok => {}
@@ -188,7 +189,7 @@ impl DenetimIcerik {
             if karo(c, a, simge::AG, "Kablolu ağ", y, if bagli { Radyo::Acik } else { Radyo::Kapali }, "") == KaroEtki::Tik { self.windows_ayari("ms-settings:network-status") }
         }
         if mavi {
-            match karo(c, b, if d.mavi.radyo == Radyo::Acik { simge::BLUETOOTH } else { simge::BLUETOOTH_KAPALI }, "Bluetooth", &mavi_yazisi(&d.mavi), d.mavi.radyo, "Aygıtları göster") {
+            match karo(c, b, if matches!(d.mavi.radyo, Radyo::Acik | Radyo::Bilinmiyor) { simge::BLUETOOTH } else { simge::BLUETOOTH_KAPALI }, "Bluetooth", &mavi_yazisi(&d.mavi), d.mavi.radyo, "Aygıtları göster") {
                 KaroEtki::Tik => sayfa::radyo_degis(false, d.mavi.radyo != Radyo::Acik),
                 KaroEtki::Ok => self.git(Sayfa::Bluetooth, &p), KaroEtki::Yok => {}
             }
@@ -218,6 +219,7 @@ impl DenetimIcerik {
         let cikis = s.cikislar.iter().find(|x| x.secili).map_or("", |x| if x.tur == CikisTuru::Bluetooth { &x.aygit } else { &x.ad });
         if satir_basi(c, k, "Ses", cikis, Some("Ses çıkışları ve uygulamalar")) { let p = c.p.clone(); self.git(Sayfa::Ses, &p) }
         if simgecik(c, kimlik("sessiz"), kutu(k.x - 6.0, k.y - 4.0, 32.0, 32.0), ses_simgesi(s), if s.sessiz { "Sesi aç" } else { "Sesi kapat" }, 20.0, if s.sessiz { t.soluk } else { t.yazi }).tik { let y = !s.sessiz; yerinde_degistir(|d| d.ses.sessiz = y); iste(Istek::Sessiz(y)) }
+        if s.var.is_none() { return cizgi::olcek(c, k.x, k.y + 37.0, k.w, 0.0, Renk::YOK) } // ilk okuma bitmedi
         if s.sessiz { c.yazi(kutu(k.sag_x() - 90.0, k.y, 90.0, 26.0), "Sessiz", yz(13.0).sona().renk(t.soluk)); } else { rakam(c, k, &yuzde(s.duzey), t.yazi) }
         self.cizgili(c, Ayarlanan::Ses, kutu(k.x, k.y + 22.0, k.w, 28.0), k.y + 37.0, &format!("Ses düzeyi, yüzde {}{}", yuzde(s.duzey), if s.sessiz { ", sessiz" } else { "" }), if s.sessiz { cizgi::sonuk() } else { t.vurgu });
     }
@@ -311,13 +313,13 @@ enum KaroEtki { Yok, Tik, Ok }
 fn karo(c: &mut Ciz, k: Kutu, s: Simge, ad: &str, hal: &str, r: Radyo, ok: &str) -> KaroEtki {
     let t = t();
     let acik = r == Radyo::Acik;
-    let etkin = r != Radyo::Engelli;
+    let etkin = !matches!(r, Radyo::Engelli | Radyo::Bilinmiyor);
     let lv = kutu(k.x - 8.0, k.y - 6.0, k.w + 16.0, 52.0);
     let e = c.bolge_ayrinti(kimlik(("karo", ad)), lv, if etkin { Imlec::El } else { Imlec::Ok }, etkin, &format!("{ad}, {hal}"), Rol::Anahtar);
     let g = c.gec(kimlik(("karo-g", ad)), e.uzerinde && etkin);
     c.dolgu(lv, 12.0, t.uzeri.alfa(g));
     let q = c.gec(kimlik(("karo-a", ad)), acik);
-    let r1 = t.yazi.alfa(0.55 + 0.45 * q);
+    let r1 = t.soluk.karis(t.yazi, q);
     c.simge(kutu(k.x, k.y, 22.0, 40.0), s, r1);
     let mut a = kutu(k.x + 34.0, k.y, k.w - 34.0, 40.0);
     let mut sonuc = if e.tik { KaroEtki::Tik } else { KaroEtki::Yok };

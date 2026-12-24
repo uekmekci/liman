@@ -199,12 +199,15 @@ pub fn calis(k: &'static Isci) {
         match m {
             Some(Mesaj::Istek(Istek::Acildi)) => acik = true,
             Some(Mesaj::Istek(Istek::Kapandi)) => { (acik, sayfa) = (false, false); continue }
+            Some(Mesaj::Istek(Istek::AglariTara)) if !acik => continue, // izin panel kapandıktan sonra verildi
             Some(Mesaj::Istek(Istek::AglariTara)) => {
                 sayfa = true;
                 ham = listele(&w, false); // bilinenler hemen
                 if let Some((x, (kart, _))) = w.as_ref().and_then(|x| x.kart().map(|k| (x, k))) {
                     k.at(|m| olay(m, wlan_notification_acm_scan_complete).or(olay(m, wlan_notification_acm_scan_fail)).is_some());
-                    if unsafe { WlanScan(x.0, &kart, None, None, None) } == 0 { k.bekle(4_500, |m| olay(m, wlan_notification_acm_scan_complete).or(olay(m, wlan_notification_acm_scan_fail))); ham = listele(&w, true) } else { listele(&w, true); }
+                    // radyo yeni açıldıysa kart birkaç saniye hazır değildir
+                    let tarandi = (0..5).any(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(800)) } unsafe { WlanScan(x.0, &kart, None, None, None) == 0 } });
+                    if tarandi { k.bekle(4_500, |m| olay(m, wlan_notification_acm_scan_complete).or(olay(m, wlan_notification_acm_scan_fail))); ham = listele(&w, true) } else { listele(&w, true); }
                 } else { listele(&w, true); }
             }
             Some(Mesaj::Istek(Istek::AgaBaglan(o, p))) => {

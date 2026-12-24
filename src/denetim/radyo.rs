@@ -7,7 +7,6 @@ struct R { r: Radio, tur: RadioKind, abone: i64 }
 impl Drop for R { fn drop(&mut self) { let _ = self.r.RemoveStateChanged(self.abone); } }
 
 fn listele() -> Result<Vec<R>> {
-    let _ = sinirli!(Radio::RequestAccessAsync(), 3_000); // masaüstü programına sormadan verilir
     let l = sinirli!(Radio::GetRadiosAsync(), 6_000)?;
     let mut c = vec![];
     for r in &l {
@@ -27,6 +26,7 @@ fn sistem_ucak() -> bool {
     unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!("SYSTEM\\CurrentControlSet\\Control\\RadioManagement\\SystemRadioState"), None, RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as _), Some(&mut n)) == ERROR_SUCCESS && v == 1 }
 }
 fn ayarla(l: &[R], tur: RadioKind, acik: bool) {
+    let _ = sinirli!(Radio::RequestAccessAsync(), 3_000); // yalnız değiştirmek için gerekir; masaüstü programına sormadan verilir
     for r in l.iter().filter(|r| r.tur == tur) { if let Err(e) = sinirli!(r.r.SetStateAsync(if acik { RadioState::On } else { RadioState::Off }), 8_000) { hata("radyo", &e) } }
 }
 pub fn calis(k: &'static Isci) {
