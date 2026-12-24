@@ -26,14 +26,14 @@ impl Px {
     pub fn icine_al(&self, o: &Px) -> Px { px(self.x.min(o.sag() - self.w).max(o.x), self.y.min(o.alt() - self.h).max(o.y), self.w.min(o.w), self.h.min(o.h)) }
 }
 
-enum Sahip { Dib(isize), Bellek(#[allow(dead_code)] Vec<u8>) }
+enum Sahip { Dib(isize), #[cfg(test)] Bellek(#[allow(dead_code)] Vec<u8>) }
 /// Bir ekranın pikselleri (BGRX, üstten alta). GDI'nin kendi belleği tutulur: 4K'da 33 MB'lık fazladan kopya olmaz.
 pub struct Goruntu { pub en: i32, pub boy: i32, bit: *const u8, sahip: Sahip }
 // pikseller GdiFlush'tan sonra bir daha yazılmaz
 unsafe impl Send for Goruntu {}
 unsafe impl Sync for Goruntu {}
 impl Goruntu {
-    pub fn bellekten(en: i32, boy: i32, v: Vec<u8>) -> Arc<Goruntu> { assert_eq!(v.len(), (en * boy * 4) as usize); Arc::new(Goruntu { en, boy, bit: v.as_ptr(), sahip: Sahip::Bellek(v) }) }
+    #[cfg(test)] pub fn bellekten(en: i32, boy: i32, v: Vec<u8>) -> Arc<Goruntu> { assert_eq!(v.len(), (en * boy * 4) as usize); Arc::new(Goruntu { en, boy, bit: v.as_ptr(), sahip: Sahip::Bellek(v) }) }
     pub fn veri(&self) -> &[u8] { unsafe { std::slice::from_raw_parts(self.bit, (self.en * self.boy * 4) as usize) } }
 }
 impl Drop for Goruntu { fn drop(&mut self) { if let Sahip::Dib(h) = self.sahip { unsafe { let _ = DeleteObject(HBITMAP(h as _).into()); } } } }

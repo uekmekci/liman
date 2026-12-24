@@ -24,7 +24,7 @@ impl Tercih {
         for (k, d) in m.lines().filter_map(|s| s.split_once('=')) {
             let say = |en: usize, y: usize| d.trim().parse::<usize>().ok().filter(|v| *v < en).unwrap_or(y);
             match k.trim() {
-                "alan" => { let s: Vec<i32> = d.split(',').filter_map(|x| x.trim().parse().ok()).collect(); if let [x, y, w, h] = s[..] { if (EN_AZ..=100_000).contains(&w) && (EN_AZ..=100_000).contains(&h) && x.abs() < 1_000_000 && y.abs() < 1_000_000 { t.alan = Some(px(x, y, w, h)) } } }
+                "alan" => { let s: Vec<i32> = d.split(',').filter_map(|x| x.trim().parse().ok()).collect(); if let [x, y, w, h] = s[..] { if (EN_AZ..=100_000).contains(&w) && (EN_AZ..=100_000).contains(&h) && x.unsigned_abs() < 1_000_000 && y.unsigned_abs() < 1_000_000 { t.alan = Some(px(x, y, w, h)) } } }
                 "renk" => t.renk = say(RENKLER.len(), t.renk), "fosfor" => t.fosfor = say(RENKLER.len(), t.fosfor), "kalin" => t.kalin = say(4, t.kalin),
                 _ => {}
             }
@@ -97,7 +97,8 @@ impl Oturum {
     pub fn geri_var(&self) -> bool { !self.geri.is_empty() }
     pub fn ileri_var(&self) -> bool { !self.ileri.is_empty() }
     pub fn geri_al(&mut self) { if let Some(e) = self.geri.pop() { self.ileri.push(std::mem::replace(&mut self.l, e)); self.secili = None } }
-    pub fn yinele(&mut self) { if let Some(y) = self.ileri.pop() { self.geri.push(std::mem::replace(&mut self.l, y)); self.secili = None } }
+    /// Yazılmakta olan yazı önce biter: listedeki yeri, liste değişince geçersiz kalırdı.
+    pub fn yinele(&mut self) { self.yazi_bitir(); if let Some(y) = self.ileri.pop() { self.geri.push(std::mem::replace(&mut self.l, y)); self.secili = None } }
     pub fn ekle(&mut self, i: Isaret) { if !i.bos() { self.adim(); self.l.push(Rc::new(i)) } }
     pub fn sil(&mut self, i: usize) { self.adim(); self.l.remove(i); self.secili = None }
     /// Noktadaki en üst çizim. Fosforlular altta durur, en son bakılır.
@@ -274,7 +275,18 @@ pub mod sinama {
         let mut o = iki(); o.secim = Some(px(0, 0, 200, 200)); o.arac = Arac::Ciz(Tip::Kalem);
         assert!(!o.vazgec()); assert_eq!(o.arac, Arac::Tasi); assert!(!o.vazgec()); assert!(o.secim.is_none()); assert!(o.vazgec());
     }
+    /// Silinip geri alınan yazı düzenlenirken "Yinele": liste kısalır, yazının dizini boşa düşer.
+    #[test] fn yazi_duzenlerken_yinele() {
+        let mut o = iki(); o.secim = Some(px(0, 0, 300, 250));
+        let mut y = Isaret::yeni(Tip::Yazi, n(20.0, 20.0), Renk::BEYAZ, 14.0); y.yazi = "a".into(); o.ekle(y);
+        o.sil(0); o.geri_al(); assert_eq!(o.l.len(), 1);
+        o.yazi_basla(Some(0)); o.yinele(); o.yazi_bitir();
+        assert!(o.yazi.is_none() && o.l.is_empty());
+        // düzenlenen yazı değiştiyse yinelenecek gelecek kalmaz: yazı korunur
+        o.geri_al(); o.yazi_basla(Some(0)); o.yazi.as_mut().unwrap().satirlar[0] = "b".into(); o.yinele(); assert_eq!(o.l[0].yazi, "b");
+    }
     #[test] fn tercih_dosyasi() {
+        assert_eq!(Tercih::coz("alan=-2147483648,-2147483648,100,100"), Tercih::default());
         let t = Tercih { alan: Some(px(-100, 20, 640, 480)), renk: 3, fosfor: 2, kalin: 0 };
         assert_eq!(Tercih::coz(&t.yaz()), t);
         assert_eq!(Tercih::coz("alan=1,2,3\nrenk=99\nkalin=x\n\u{0}bozuk"), Tercih::default());

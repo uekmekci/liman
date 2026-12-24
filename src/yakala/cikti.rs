@@ -152,7 +152,8 @@ pub fn kaydet_esz(png: std::sync::Arc<Vec<u8>>, ad: String) -> std::result::Resu
     let ev = PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default());
     let mut son = "Klasör yanıt vermiyor.".to_string();
     let mut denenen: Vec<PathBuf> = Vec::new();
-    for k in [sureli(3000, resimler).flatten().map(|k| k.join("Ekran Görüntüleri")), Some(ev.join("Pictures").join("Ekran Görüntüleri")), Some(ev.join("Desktop"))].into_iter().flatten() {
+    // sınamada yalnız sınama klasörü: yük altında süre dolsa da kullanıcının Resimler'ine, Masaüstü'ne düşülmez
+    for k in [sureli(3000, resimler).flatten().map(|k| k.join("Ekran Görüntüleri")), Some(ev.join("Pictures").join("Ekran Görüntüleri")), Some(ev.join("Desktop"))].into_iter().take(if sinamada() { 1 } else { 3 }).flatten() {
         if denenen.contains(&k) { continue }
         denenen.push(k.clone());
         let (p, a) = (png.clone(), ad.clone());

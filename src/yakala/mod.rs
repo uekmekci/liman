@@ -9,7 +9,7 @@ use cikti::{Kirpik, OkuHata};
 use ekran::Px;
 use gorunum::Yuzey;
 use oturum::{Cikis, Oturum, Tercih};
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::{Arc, atomic::{AtomicU32, Ordering::SeqCst}}};
+use std::{cell::{Cell, RefCell}, path::PathBuf, rc::Rc, sync::{Arc, atomic::{AtomicU32, Ordering::SeqCst}}};
 use windows::{
     Win32::{
         Foundation::POINT,
@@ -28,20 +28,21 @@ static CANLI: AtomicU32 = AtomicU32::new(0);
 impl Canli { pub fn yeni() -> Canli { CANLI.fetch_add(1, SeqCst); Canli(()) } }
 impl Drop for Canli { fn drop(&mut self) { if CANLI.fetch_sub(1, SeqCst) == 1 { ui(|| if CANLI.load(SeqCst) == 0 && !sinamada() { dongu::bitir(0) }) } } }
 
-struct Acik { o: Rc<RefCell<Oturum>>, p: Vec<Pencere>, _c: Canli }
+struct Acik { o: Rc<RefCell<Oturum>>, p: Vec<Pencere>, /** çıktı hazırlanıyor (katman gizli): ikinci istek alınmaz */ mesgul: Cell<bool>, _c: Canli }
 #[derive(Default)]
-struct Durum { acik: Option<Acik>, /** ekranlar şu an donduruluyor */ aliniyor: Option<Canli> }
+struct Durum { acik: Option<Acik>, /** ekranlar şu an donduruluyor: çekimin sırası */ aliniyor: Option<(u32, Canli)>, sira: u32 }
 thread_local! { static D: RefCell<Durum> = Default::default(); }
 
 /// `--yakala`
 pub fn calistir() -> ! {
-    // sabitlenen görüntüsü ya da açık katmanı olan süreç varsa iş onundur
-    if !tek::ilk_mi(KANAL) && tek::gonder_esz(KANAL, &["cek".into()]) { dongu::bitir(0) }
+    // sabitlenen görüntüsü ya da açık katmanı olan süreç varsa iş onundur. O daha açılıyorsa (yavaş disk: kilidi var, yanıtı yok) birkaç kez sorulur,
+    // yoksa PrtSc'ye iki kez basan üst üste iki katman görürdü; o arada kapanırsa kilit bize geçer
+    for _ in 0..8 { if tek::ilk_mi(KANAL) { break } if tek::gonder_esz(KANAL, &["cek".into()]) { dongu::bitir(0) } }
     al(false); // her şeyden önce: açık menüler ve ipuçları kaçmasın
+    tek::dinle(KANAL, |_| ui(istek)); // döngüden önce: açılırken gelen ikinci PrtSc bizi bulsun
     dongu::baslat();
     ayarlar::yukle();
     aygit::isit(); // ekranlar kopyalanırken çizici de hazırlansın
-    tek::dinle(KANAL, |_| ui(istek));
     dongu::calistir();
     dongu::bitir(0)
 }
@@ -54,19 +55,23 @@ fn istek() {
 }
 /// Ekranları arka planda dondurur. `bekle`: kendi penceremiz az önce gizlendi, ekrandan silinmesini bekle.
 fn al(bekle: bool) {
-    D.with(|d| d.borrow_mut().aliniyor = Some(Canli::yeni()));
+    let no = cekim_basla();
     is_sonra(move || {
         if bekle { unsafe { let _ = DwmFlush(); let _ = DwmFlush(); } }
         let r = ekran::dondur_esz();
         let mut f = POINT::default();
         unsafe { let _ = GetCursorPos(&mut f); }
         (r, (f.x, f.y), ayar::oku(DOSYA).map_or(Tercih::default(), |m| Tercih::coz(&m)))
-    }, |((e, p), f, t)| if D.with(|d| d.borrow().aliniyor.is_some()) { ac(e, p, t, f) });
+    }, move |((e, p), f, t)| if suruyor(no) { ac(e, p, t, f) });
     // sürücü yanıt vermezse araç kilitli kalmasın: sonraki PrtSc yeniden denesin
-    birazdan(|| { sonra(6000, || { let c = D.with(|d| d.borrow_mut().aliniyor.take()); if c.is_some() { hata("Ekran görüntüsü alınamadı", "Ekran yanıt vermiyor. Biraz sonra yeniden dene.", vec![]) } }); });
+    birazdan(move || { sonra(6000, move || sure_doldu(no)); });
 }
-/// Tek işlik ayrı iş parçacığı (kabuk pencereleri). İş, dairesini kendisi yaşatır.
-fn tek_is(ad: &str, f: impl FnOnce() + Send + 'static) { let s = Sta::yeni(ad); let t = s.clone(); s.calistir(move || { f(); drop(t) }) }
+fn cekim_basla() -> u32 { D.with(|d| { let mut d = d.borrow_mut(); d.sira += 1; d.aliniyor = Some((d.sira, Canli::yeni())); d.sira }) }
+fn suruyor(no: u32) -> bool { D.with(|d| d.borrow().aliniyor.as_ref().is_some_and(|a| a.0 == no)) }
+/// Yalnız kendi çekimini bırakır: biten çekimin bekçisi, o arada başlamış yenisini kesmez.
+fn sure_doldu(no: u32) { if suruyor(no) { let _c = D.with(|d| d.borrow_mut().aliniyor.take()); hata("Ekran görüntüsü alınamadı", "Ekran yanıt vermiyor. Biraz sonra yeniden dene.", vec![]) } }
+/// Tek işlik ayrı iş parçacığı (kabuk pencereleri). İş, dairesini kendisi yaşatır. İş parçacığını işçi kurar: arayüz çekirdeği ve antivirüsü beklemez.
+fn tek_is(ad: &'static str, f: impl FnOnce() + Send + 'static) { is(move || { let s = Sta::yeni(ad); let t = s.clone(); s.calistir(move || { f(); drop(t) }) }) }
 
 /// Her ekrana bir katman açar; imlecin ekranındaki klavyeyi alır.
 fn ac(ekranlar: Vec<ekran::Ekran>, pencereler: Vec<Px>, tercih: Tercih, fare: (i32, i32)) {
@@ -85,13 +90,13 @@ fn ac(ekranlar: Vec<ekran::Ekran>, pencereler: Vec<Px>, tercih: Tercih, fare: (i
     if l.is_empty() { return hata("Ekran görüntüsü açılamadı", "Çizim başlatılamadı. Biraz sonra yeniden dene.", vec![]) }
     let i = o.borrow().ekran_no(fare).min(l.len() - 1);
     l.swap(i, 0);
-    D.with(|d| d.borrow_mut().acik = Some(Acik { o, p: l, _c: Canli::yeni() }));
+    D.with(|d| d.borrow_mut().acik = Some(Acik { o, p: l, mesgul: Cell::new(false), _c: Canli::yeni() }));
     goster();
     // katman gelmeden sürüklemeye başlanmışsa oradan sürdür
     if !sinamada() && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0 { D.with(|d| if let Some(a) = &d.borrow().acik { a.o.borrow_mut().basti(false); }) }
 }
 fn goster() {
-    let Some(l) = D.with(|d| d.borrow().acik.as_ref().map(|a| a.p.clone())) else { return };
+    let Some(l) = D.with(|d| d.borrow().acik.as_ref().map(|a| { a.mesgul.set(false); a.p.clone() })) else { return };
     // etkin olacak en son: klavye onda kalır
     for p in l.iter().rev() { p.goster() }
     if sinamada() { return }
@@ -103,7 +108,9 @@ fn gizle() { D.with(|d| if let Some(a) = &d.borrow().acik { for p in &a.p { if !
 fn kapat() { gizle(); if let Some(a) = D.with(|d| d.borrow_mut().acik.take()) { for p in &a.p { p.kapat() } } }
 
 fn cikis(c: Cikis) {
-    let Some(o) = D.with(|d| d.borrow().acik.as_ref().map(|a| a.o.clone())) else { return };
+    // çıktı hazırlanırken (katman gizli) kuyrukta kalmış ikinci istek: basılı tutulan Ctrl+S iki dosya yazmasın. Vazgeçmek her zaman olur
+    let kapatir = matches!(c, Cikis::Vazgec | Cikis::DuzenDegisti | Cikis::Gecikme(_) | Cikis::RenkKopyala(_));
+    let Some(o) = D.with(|d| d.borrow().acik.as_ref().filter(|a| kapatir || !a.mesgul.get()).map(|a| a.o.clone())) else { return };
     let secim = o.borrow().secim;
     {
         let mut b = o.borrow_mut();
@@ -120,6 +127,7 @@ fn cikis(c: Cikis) {
     }
     let Some(secim) = secim else { return };
     gizle(); // önce ekran geri gelsin, birleştirme ve kodlama sonra
+    D.with(|d| if let Some(a) = &d.borrow().acik { a.mesgul.set(true) });
     // metin, üstüne çizilenler harfleri örtmesin diye temiz resimden okunur
     let h = cikti::hazirla(&o.borrow(), c != Cikis::Oku);
     arkada(move || h.and_then(cikti::birlestir), move |r| {
@@ -145,10 +153,12 @@ fn hata(baslik: &str, alt: &str, eylemler: Eylemler) { bildirim::goster(Bildirim
 /// Bildirimdeki küçük resim: karenin tamamını bellekte tutma.
 fn kucuk(r: &Resim) -> Option<Resim> { let o = (336.0 / r.en as f32).max(224.0 / r.boy as f32).min(1.0); resim::kucult(r, ((r.en as f32 * o) as u32).clamp(1, 2000), ((r.boy as f32 * o) as u32).clamp(1, 2000)).ok() }
 fn boyut(k: &Kirpik) -> String { format!("{} × {}", k.r.en, k.r.boy) }
+/// Kodlayıcının hatası Windows'un dilinde ve tekniktir: kullanıcıya ne yapacağı söylenir, kod kayda yazılır.
+fn kodla(k: &Kirpik, jpeg: bool) -> std::result::Result<Vec<u8>, String> { cikti::kodla_esz(k, jpeg).map_err(|e| { ayar::kaydet_satir("hata.txt", &format!("ekran görüntüsü kodlanamadı: {:08X}", e.code().0)); "Görüntü dosyaya çevrilemedi. Daha küçük bir alan seçip yeniden dene.".into() }) }
 
 fn kopyala(k: Arc<Kirpik>) {
     let k2 = k.clone();
-    arkada(move || (cikti::kodla_esz(&k2, false).map_err(|e| e.message()).and_then(|p| cikti::panoya_esz(&k2, &p)), kucuk(&k2.r)), move |(s, r)| match s {
+    arkada(move || (kodla(&k2, false).and_then(|p| cikti::panoya_esz(&k2, &p)), kucuk(&k2.r)), move |(s, r)| match s {
         Ok(()) => tamam("Kopyalandı", &boyut(&k), r, vec![]),
         Err(h) => { let (a, b) = (k.clone(), k); hata("Kopyalanamadı", &h, vec![("Yeniden dene", Rc::new(move || kopyala(a.clone()))), ("Dosyaya kaydet", Rc::new(move || kaydet(b.clone())))]) }
     })
@@ -157,7 +167,7 @@ fn kopyala(k: Arc<Kirpik>) {
 fn kaydet(k: Arc<Kirpik>) {
     let (k2, ad) = (k.clone(), cikti::dosya_adi());
     arkada(move || {
-        let p = match cikti::kodla_esz(&k2, false) { Ok(p) => Arc::new(p), Err(e) => return (Err(e.message()), Ok(()), None) };
+        let p = match kodla(&k2, false) { Ok(p) => Arc::new(p), Err(h) => return (Err(h), Ok(()), None) };
         (cikti::kaydet_esz(p.clone(), ad), cikti::panoya_esz(&k2, &p), kucuk(&k2.r))
     }, move |(d, pano, r)| match d {
         Ok(y) => kaydedildi(y, if pano.is_ok() { "Kaydedildi ve kopyalandı" } else { "Kaydedildi" }, r),
@@ -170,7 +180,8 @@ fn kaydedildi(y: PathBuf, baslik: &str, r: Option<Resim>) {
     tamam(baslik, &ad, r, vec![("Klasörde göster", Rc::new(move || cikti::klasorde_goster(a.clone()))), ("Yolu kopyala", Rc::new(move || yazi_kopyala(b.clone(), "Dosya yolu kopyalandı")))])
 }
 fn yazi_kopyala(m: String, baslik: &'static str) {
-    arkada(move || (pano::yazi_koy_esz(&m), m), move |(oldu, m)| if oldu { tamam(baslik, &m.split_whitespace().collect::<Vec<_>>().join(" "), None, vec![]) } else { hata("Kopyalanamadı", "Panoyu başka bir program kullanıyor.", vec![("Yeniden dene", Rc::new(move || yazi_kopyala(m.clone(), baslik)))]) })
+    // sınama kullanıcının panosuna dokunmaz (yazi_koy_esz sınama kipine bakmıyor)
+    arkada(move || (sinamada() || pano::yazi_koy_esz(&m), m), move |(oldu, m)| if oldu { tamam(baslik, &m.split_whitespace().collect::<Vec<_>>().join(" "), None, vec![]) } else { hata("Kopyalanamadı", "Panoyu başka bir program kullanıyor.", vec![("Yeniden dene", Rc::new(move || yazi_kopyala(m.clone(), baslik)))]) })
 }
 /// Yer sorar. Vazgeçilirse katman çizimleriyle geri gelir.
 fn farkli(k: Arc<Kirpik>) {
@@ -181,7 +192,7 @@ fn farkli(k: Arc<Kirpik>) {
             let jpeg = y.extension().is_some_and(|u| ["jpg", "jpeg"].iter().any(|j| u.eq_ignore_ascii_case(j)));
             // yarım dosya eskisinin yerine geçmesin
             let g = y.with_extension("yeni");
-            let r = cikti::kodla_esz(&k, jpeg).map_err(|e| e.message()).and_then(|v| std::fs::write(&g, v).and_then(|_| std::fs::rename(&g, &y)).map_err(|h| { let _ = std::fs::remove_file(&g); cikti::hata_yazisi(&h) }));
+            let r = kodla(&k, jpeg).and_then(|v| std::fs::write(&g, v).and_then(|_| std::fs::rename(&g, &y)).map_err(|h| { let _ = std::fs::remove_file(&g); cikti::hata_yazisi(&h) }));
             (r.map(|_| y), kucuk(&k.r))
         });
         ui(move || {
@@ -251,6 +262,33 @@ mod sinama {
         // başarı kendiliğinden kapanır
         tamam("Kopyalandı", "445 × 196", None, vec![]); let b = bildirim_bekle("kopya", "Kopyalandı"); b.p.girdi(|g| g.fare = None); for _ in 0..4 { b.zaman_ileri(1500.0) } assert!(!b.p.acik());
         ac(vec![], vec![], Tercih::default(), (0, 0)); bildirim_bekle("alinamadi", "Ekran görüntüsü alınamadı"); bildirim::kapat();
+        gok::ani_sabitle(None);
+    }
+    /// Basılı tutulan Ctrl+S (ya da art arda iki istek) katman gizlenmeden ikinci kez gelir: tek dosya yazılmalı.
+    #[test] fn cift_istek_tek_is() {
+        sinama_baslat();
+        let k = ayar::klasor().join("Ekran Görüntüleri"); let _ = std::fs::remove_dir_all(&k);
+        let n0 = CANLI.load(SeqCst);
+        let s = ekran_ac(17.0); s.surukle((224.0, 160.0), (520.0, 290.0));
+        cikis(Cikis::Kaydet); cikis(Cikis::Kaydet); cikis(Cikis::Kopyala);
+        bildirim_bekle("cift", "Kaydedildi ve kopyalandı");
+        assert!(dongu::bekle(20_000, || CANLI.load(SeqCst) <= n0 + 1), "işler bitmedi");
+        assert_eq!(std::fs::read_dir(&k).unwrap().count(), 1, "aynı görüntü iki kez kaydedildi");
+        bildirim::kapat(); let _ = std::fs::remove_dir_all(&k);
+        // hazırlanamayan iş katmanı geri getirir: yeni istek yeniden kabul edilir
+        let s = ekran_ac(17.0); s.surukle((224.0, 160.0), (520.0, 290.0));
+        cikis(Cikis::Farkli); assert!(dongu::bekle(8000, || s.p.gorunur()), "vazgeçilen farklı kaydet katmanı geri getirir");
+        cikis(Cikis::Kaydet); bildirim_bekle("cift2", "Kaydedildi ve kopyalandı");
+        bildirim::kapat(); let _ = std::fs::remove_dir_all(&k); gok::ani_sabitle(None);
+    }
+    /// İlk çekimin 6 saniyelik bekçisi, o arada başlamış ikinci çekimi "ekran yanıt vermiyor" diye kesmemeli; geç gelen eski sonuç da yenisinin yerine açılmamalı.
+    #[test] fn eski_cekim_yenisini_kesmez() {
+        sinama_baslat(); saatte(9.0, 0x3A4A6B);
+        let a = cekim_basla(); D.with(|d| d.borrow_mut().aliniyor.take());
+        let b = cekim_basla();
+        sure_doldu(a); assert!(!suruyor(a) && suruyor(b)); dongu::pompala(30);
+        assert!(!pencereler().iter().any(|p| var(p, "Ekran görüntüsü alınamadı")), "yanlış hata gösterildi");
+        sure_doldu(b); assert!(!suruyor(b)); bildirim_bekle("sure", "Ekran görüntüsü alınamadı"); bildirim::kapat(); dongu::pompala(10);
         gok::ani_sabitle(None);
     }
     #[test] fn geri_sayim() {
