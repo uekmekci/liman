@@ -57,15 +57,8 @@ pub fn yaz(l: &[Uyg]) -> String {
 fn yeri(l: &[Uyg], u: &Uyg) -> Option<usize> { l.iter().position(|x| x.ayni(u)) }
 pub fn sabitli(l: &[Uyg], u: &Uyg) -> bool { yeri(l, u).is_some() }
 /// Sabitle / kaldır. Programı bilinmeyen pencerenin (`pencere:<no>`) sabitlenecek bir yolu yoktur.
-pub fn degistir(l: &mut Vec<Uyg>, u: &Uyg) { if u.yol.starts_with("pencere:") { return } if sabitli(l, u) { l.retain(|x| !x.ayni(u)) } else { l.push(u.clone()) } }
-/// `u`yu `hedef`in yerine koyar: soldan gelen sağına, sağdan gelen soluna düşer. Hedef yoksa / sabitli değilse sona.
-pub fn tasi(l: &mut Vec<Uyg>, u: &Uyg, hedef: Option<&Uyg>) {
-    let (t, i) = (hedef.and_then(|h| yeri(l, h)), yeri(l, u));
-    if i.is_some() && i == t { return }
-    let u = i.map_or_else(|| u.clone(), |i| l.remove(i));
-    let t = t.unwrap_or(l.len()).min(l.len());
-    l.insert(t, u);
-}
+/// Kaldırırken yolu aynı olan varsa yalnız o gider: aynı programın başka kısayolu yerinde kalır.
+pub fn degistir(l: &mut Vec<Uyg>, u: &Uyg) { if u.yol.starts_with("pencere:") { return } if l.iter().any(|x| x.yol == u.yol) { l.retain(|x| x.yol != u.yol) } else if sabitli(l, u) { l.retain(|x| !x.ayni(u)) } else { l.push(u.clone()) } }
 /// Klasöre koyar. `klasor` yoksa öğenin yerinde yeni klasör açılır.
 pub fn klasore(l: &mut Vec<Uyg>, u: &Uyg, klasor: Option<&str>) {
     if u.klasor() { return }
@@ -94,14 +87,13 @@ mod sinama {
     use super::*;
     fn u(a: &str) -> Uyg { Uyg { ad: a.into(), yol: a.into(), ..Default::default() } }
     fn d(l: &[Uyg]) -> String { l.iter().map(|x| x.ad.as_str()).collect() }
-    #[test] fn tasima() {
-        let mut l = vec![u("a"), u("b"), u("c")];
-        tasi(&mut l, &u("c"), Some(&u("a"))); assert_eq!(d(&l), "cab");
-        tasi(&mut l, &u("c"), Some(&u("b"))); assert_eq!(d(&l), "abc");
-        tasi(&mut l, &u("d"), Some(&u("c"))); assert_eq!(d(&l), "abdc");
-        tasi(&mut l, &u("a"), None); assert_eq!(d(&l), "bdca");
-        tasi(&mut l, &u("b"), Some(&u("b"))); assert_eq!(d(&l), "bdca");
+    #[test] fn sabitleme() {
+        let mut l = vec![u("b"), u("d"), u("c"), u("a")];
         degistir(&mut l, &u("d")); assert_eq!(d(&l), "bca"); degistir(&mut l, &u("d")); assert_eq!(d(&l), "bcad");
+        // yolu aynı olan varsa yalnız o kalkar; yoksa aynı program (başlatıcıdan gelen başka yol) kalkar
+        let e = |a: &str| Uyg { exe: "x.exe".into(), ..u(a) };
+        let mut l = vec![e("1"), e("2")];
+        degistir(&mut l, &e("2")); assert_eq!(d(&l), "1"); degistir(&mut l, &e("3")); assert_eq!(d(&l), "");
     }
     #[test] fn dosya_bicimi() {
         let m = "Kilitle|wbd:kilit\r\nKlasör|wbd:klasor:sinama\r\n>Ekran görüntüsü|wbd:ekran\r\n>Hesap Makinesi|wbd:hesap\r\nAyarlar|wbd:ayar\r\n";
