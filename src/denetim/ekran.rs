@@ -136,7 +136,8 @@ struct Is { y: Option<Yardimci>, /** yanıt vermeyen, desteklemeyen, en az bir k
 impl Is {
     /// Ekrana dokunmak şu an güvenli olana kadar bekler; olmayacaksa false.
     fn uygun(&self) -> bool {
-        while let Some(k) = crate::cekirdek::kilit(&SESSIZ).and_then(|s| s.checked_duration_since(Instant::now())) { std::thread::sleep(k.min(Duration::from_millis(500))) }
+        // kilit uykudan önce bırakılır (`while let` onu gövdenin sonuna dek tutar): `sus`u arayüz çağırıyor
+        while let Some(k) = { let s = *crate::cekirdek::kilit(&SESSIZ); s.and_then(|s| s.checked_duration_since(Instant::now())) } { std::thread::sleep(k.min(Duration::from_millis(500))) }
         dongu::ekran_acik() && !dongu::oturum_kilitli()
     }
     fn sor(&mut self, s: &str, id: &str) -> Yanit {
@@ -199,6 +200,14 @@ mod sinama {
     use super::*;
     #[test] fn yanitlar() { assert_eq!([coz("tamam\t0.3500"), coz("tamam\t7"), coz("tamam\tx"), coz("yok\r"), coz("hata"), coz("")], [Yanit::Tamam(0.35), Yanit::Hata, Yanit::Hata, Yanit::Yok, Yanit::Hata, Yanit::Hata]); }
     #[test] fn susma_uzar() { sus(1); let a = *crate::cekirdek::kilit(&SESSIZ); sus(0); assert_eq!(a, *crate::cekirdek::kilit(&SESSIZ)); }
+    /// İşçi susma süresini beklerken arayüz yeni bir ekran değişikliğini söyleyebilir: kilitte uyuyan işçi onu yarım saniye bekletirdi.
+    #[test] fn susarken_arayuz_beklemez() {
+        sus(2);
+        let i = std::thread::spawn(|| { Is { y: None, kara: HashSet::new(), yok: HashSet::new(), iyi: HashSet::new() }.uygun(); });
+        let mut en = Duration::ZERO;
+        while !i.is_finished() { let b = Instant::now(); sus(0); en = en.max(b.elapsed()); std::thread::sleep(Duration::from_millis(5)) }
+        assert!(en < Duration::from_millis(250), "arayüz {en:?} bekledi");
+    }
     /// Yalnız Windows'un bildiği listeyi okur; ekranlarla konuşmaz.
     #[test] fn liste() { let l = bagli_ekranlar(); assert!(l.iter().all(|b| !b.id.is_empty())); eprintln!("ekran: {} (dahili {})", l.len(), l.iter().filter(|b| b.dahili).count()); }
 }
