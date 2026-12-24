@@ -430,6 +430,12 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     assert_eq!(tara::tara_esz(&format!("{y}\\a klasör"), false, &i, |_| {}), Err(1223), "vazgeçilen tarama diske gitmez");
     s.dur(100); assert_eq!(s.g(|g| g.adres.as_ref().unwrap().oneriler.len()), 1); s.t(VK_ESCAPE);
 }
+/// Adı boşlukla biten dosyada (Linux, NAS) F2 + Enter: kullanıcı bir şey yazmadı, ad kendiliğinden değişmez.
+#[test] fn ad_kutusu_degismeyen_ad() {
+    let (k, y) = uc_satir("adkutusu-bosluk"); let t = format!(r"\\?\{}\not ", k.display().to_string().replace('/', "\\")); std::fs::write(&t, "1").unwrap();
+    let s = ac(&[y], 1200.0, 700.0); s.p.ile::<Gezgin, _>(|g, p| { let i = g.yer().gor.iter().position(|s| s.ad == "not ").unwrap(); g.yer_mut().yalniz(i); g.adlandir(p) }); s.dur(20); s.t(VK_RETURN); s.dur(30); s.0.bekle(4000, || s.g(|g| g.isler.is_empty())); s.bekle();
+    assert!(s.adlar().contains(&"not ".to_string()), "{:?}", s.adlar()); std::fs::remove_file(&t).unwrap();
+}
 /// Ad kutusu odağı yitirince: geçerli ad işlenir, geçersiz ad kutuda kalır; kare kare yeniden denenmez, odak çalınmaz.
 #[test] fn ad_kutusu_odagi() {
     let (k, y) = uc_satir("adkutusu");

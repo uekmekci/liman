@@ -110,7 +110,7 @@ impl Gezgin {
         let ad = a.metin.trim_end().to_string();
         if let (true, Some(s)) = (kabul, s) {
             let eski = yol::ad(&s.ad).to_string();
-            if !ad.is_empty() && ad != eski {
+            if !ad.is_empty() && a.metin != eski {
                 if let Some(h) = yol::ad_hatasi(&ad) { self.bolme_mut(sag).adlanan = Some(a); self.sagda = sag; self.odakla(p, |g| g.odakla(kutu_id(AD))); return self.bildir(h.into(), true, p) }
                 let tam = s.tam(&yer);
                 self.oniz.birak_yollar(std::slice::from_ref(&tam));
