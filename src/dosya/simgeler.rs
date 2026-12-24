@@ -78,6 +78,13 @@ impl Simgeler {
         }
     }
     #[cfg(test)] pub fn bosta(&self) -> bool { self.ucan == 0 }
+    #[cfg(test)] pub fn kare(&self) -> u64 { self.kare }
+    /// Dosya değişti: kendine özel simgesi (.exe, .ico…) yeniden istenir. Yoldaki istek sürer.
+    pub fn unut(&mut self, tam: &str) {
+        let k = format!("{}|", tam.to_lowercase());
+        let bayt = &mut self.bayt;
+        self.l.retain(|a, (v, _)| !a.starts_with(&k) || match v { Kayit::Bekliyor => true, Kayit::Var(r) => { *bayt -= r.veri.len(); false } Kayit::Yok(_) => false });
+    }
     fn geldi(&mut self, a: String, r: Option<Resim>) {
         self.ucan -= 1;
         self.bayt += r.as_ref().map_or(0, |r| r.veri.len());
@@ -93,5 +100,9 @@ mod sinama {
         assert_eq!(a("A.TXT", false, 0), (".txt".into(), false)); assert_eq!(a("K.EXE", false, 0), (r"c:\x\k.exe".into(), true)); assert_eq!(a("dosya", false, 0), ("".into(), false));
         assert_eq!(a("k", true, 0), ("|k".into(), false)); assert_eq!(a("Özel", true, 1), (r"c:\x\özel".into(), true));
         assert_eq!([20.0, 25.0, 30.0, 35.0, 40.0, 144.0].map(basamak), [20, 24, 32, 32, 40, 128]);
+        let mut s = Simgeler::default();
+        for a in [r"c:\x\k.exe|32", r"c:\x\k.exe2|32", ".txt|32"] { s.l.insert(a.into(), (Kayit::Yok(0.0), 0)); }
+        s.l.insert(r"c:\x\k.exe|64".into(), (Kayit::Bekliyor, 0));
+        s.unut(r"C:\x\K.exe"); let mut a: Vec<_> = s.l.keys().cloned().collect(); a.sort(); assert_eq!(a, [".txt|32", r"c:\x\k.exe2|32", r"c:\x\k.exe|64"]);
     }
 }

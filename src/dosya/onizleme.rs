@@ -10,14 +10,20 @@ const KENAR: u32 = 1400;
 #[derive(Default)]
 pub enum Icerik { #[default] Bos, Bekliyor, Simge(Option<Resim>), Resim(Resim), Metin(MetinGor), Medya(Oynatici) }
 #[derive(Default)]
-pub struct Onizleme { anahtar: Option<(String, i64, u64)>, bilet: u64, iptal: Iptal, pub icerik: Icerik, pub ad: String, pub satirlar: Vec<(&'static str, String)>, ek: Option<(&'static str, String)>, bas: f64, birakilan: Option<Arc<AtomicBool>> }
+pub struct Onizleme { anahtar: Option<(String, i64, u64)>, bilet: u64, iptal: Iptal, pub icerik: Icerik, pub ad: String, pub satirlar: Vec<(&'static str, String)>, pub ek: Option<(&'static str, String)>, bas: f64, birakilan: Option<Arc<AtomicBool>>, /** başlayacak işin dokunduğu yollar (boş: her yer); `is_yap` işe taşır */ pub tutulan: Vec<String> }
 
+/// Yol, işin dokunduğu yerlerden birinde mi.
+fn tutar(l: &[String], tam: &str) -> bool { l.iter().any(|t| t.is_empty() || yol::icinde(tam, t)) }
 impl Onizleme {
     fn birak_medya(&mut self) { if let Icerik::Medya(m) = &self.icerik { self.birakilan = Some(m.kapandi.clone()); self.icerik = Icerik::Bos; self.anahtar = None } }
     /// Sürücüdeki (boş: her yerdeki) dosyayı bırakır; yalnız ses / video dosyayı açık tutar.
     pub fn birak(&mut self, kok: &str) { if self.anahtar.as_ref().is_some_and(|a| a.0.starts_with(kok)) { self.birak_medya() } }
     /// Bu öğeler silinecek, taşınacak ya da adları değişecek.
-    pub fn birak_yollar(&mut self, l: &[String]) { if self.anahtar.as_ref().is_some_and(|a| l.iter().any(|y| yol::icinde(&a.0, y))) { self.birak_medya() } }
+    pub fn birak_yollar(&mut self, l: &[String]) { self.tutulan.extend_from_slice(l); if self.anahtar.as_ref().is_some_and(|a| l.iter().any(|y| yol::icinde(&a.0, y))) { self.birak_medya() } }
+    /// Geri alma: hangi dosyalara dokunacağı bilinmez.
+    pub fn hepsini_birak(&mut self) { self.tutulan.push(String::new()); self.birak_medya() }
+    /// İş sürerken açılmayan ses / video şimdi açılır.
+    pub fn is_bitti(&mut self, l: &[String]) { if self.anahtar.as_ref().is_some_and(|a| uzantisi(&a.0, &MEDYALAR) && tutar(l, &a.0)) { self.anahtar = None } }
     /// Bırakılan dosya gerçekten kapandı mı.
     pub fn serbest(&self) -> bool { self.birakilan.as_ref().is_none_or(|b| b.load(Relaxed)) }
     pub fn metin(&mut self) -> Option<&mut MetinGor> { if let Icerik::Metin(m) = &mut self.icerik { Some(m) } else { None } }
@@ -85,7 +91,7 @@ impl Gezgin {
             return is_yolda(Path::new(&tam.clone()), move || { let mut n = 0usize; let r = tara_esz(&tam, false, &iptal, |l| { n += l.len(); if n > 100_000 { iptal.et() } }); if r.is_ok() || n > 100_000 { ek("İçerik", if n == 0 { "Boş".into() } else { format!("{}{}", oge(n.min(100_000)), if n > 100_000 { "den çok" } else { "" }) }) } });
         }
         if s.bulutta() { ek("Durum", "İçeriği bulutta: açınca iner".into()); return simge(tam) }
-        if uzantisi(&s.ad, &MEDYALAR) { self.oniz.icerik = Icerik::Medya(Oynatici::yeni(&tam, 960, posta)); return }
+        if uzantisi(&s.ad, &MEDYALAR) { if self.isler.iter().any(|x| tutar(&x.tutulan, &tam)) { return simge(tam) } self.oniz.icerik = Icerik::Medya(Oynatici::yeni(&tam, 960, posta)); return }
         if resimli || metinli { return self.yerel_oniz(s, tam, resimli, p) }
         konak::kucuk_resim(&tam.clone(), 512, move |r| match r { Some(r) => koy(Icerik::Resim(r)), None => simge(tam) });
     }
@@ -93,7 +99,7 @@ impl Gezgin {
         let (b, posta) = (self.oniz.bilet, p.posta::<Gezgin>());
         is_yolda(Path::new(&tam.clone()), move || {
             isci_hazirla();
-            let r = if resimli { resim::coz(Path::new(&tam), KENAR).ok().map(|(r, w, h)| (Icerik::Resim(r), Some(("Boyutlar", format!("{w} × {h} piksel"))))) } else { MetinGor::esz(Path::new(&tam)).map(|m| (Icerik::Metin(m), None)) };
+            let r = if resimli { resim::coz(Path::new(&tam), KENAR).ok().map(|(r, w, h)| (Icerik::Resim(r), Some(("Boyutlar", format!("{w} × {h} piksel"))))) } else { MetinGor::esz(Path::new(&tam)).filter(|_| s.boyut > 0).map(|m| (Icerik::Metin(m), None)) };
             posta.gonder(move |g, _| {
                 if g.oniz.bilet != b { return }
                 match r { Some((i, e)) => (g.oniz.icerik, g.oniz.ek) = (i, e), None => {

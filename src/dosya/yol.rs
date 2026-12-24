@@ -58,6 +58,8 @@ pub fn coz(m: &str, simdi: &str) -> String {
     if basi(&m, "ftp.") { m.insert_str(0, "ftp://") }
     if ftp(&m) { return ftp_duzelt(&m) }
     if basi(&m, "file:///") { m = m[8..].into() }
+    if basi(&m, "file://") { m = m[5..].into() }
+    if basi(&m, r"\\?\UNC\") { m.replace_range(2..8, "") } else if m.starts_with(r"\\?\") { m = m[4..].into() } // uzun yol yazımı
     if m.starts_with(r"\\") || m.starts_with("//") { let y = m.replace('/', "\\"); let y = y.trim_end_matches('\\'); return if y.len() <= 2 { AG.into() } else { y.into() } }
     m = m.replace('/', "\\");
     let b = m.as_bytes();
@@ -118,7 +120,7 @@ mod sinama {
         let c = |m| coz(m, r"C:\Kullanıcı");
         assert_eq!(c(r"\\pc\"), r"\\pc"); assert_eq!(c("//pc/ortak/"), r"\\pc\ortak"); assert_eq!(c("ftp.ornek.org/pub/"), "ftp://ftp.ornek.org/pub"); assert_eq!(c(r"\\"), AG); assert_eq!(c("Ağ"), AG); assert_eq!(c("::ag"), AG);
         assert_eq!(c("FTP://Ali:gizli@Sunucu.Com:2121/a/b/"), "ftp://Ali@sunucu.com:2121/a/b"); assert_eq!(c("ftp://a%20b/x%20y"), "ftp://a%20b/x%20y");
-        assert_eq!(c("  \"C:\\Windows\\\" "), r"C:\Windows"); assert_eq!(c("c:"), r"C:\"); assert_eq!(c(""), PC); assert_eq!(c("C:/a/../b"), r"C:\b"); assert_eq!(c("alt"), r"C:\Kullanıcı\alt"); assert_eq!(c("file:///C:/a"), r"C:\a");
+        assert_eq!(c("  \"C:\\Windows\\\" "), r"C:\Windows"); assert_eq!(c("c:"), r"C:\"); assert_eq!(c(""), PC); assert_eq!(c("C:/a/../b"), r"C:\b"); assert_eq!(c("alt"), r"C:\Kullanıcı\alt"); assert_eq!(c("file:///C:/a"), r"C:\a"); assert_eq!(c("file://pc/ortak"), r"\\pc\ortak"); assert_eq!(c(r"\\?\C:\a\b"), r"C:\a\b"); assert_eq!(c(r"\\?\UNC\pc\ortak"), r"\\pc\ortak");
         assert!(!c("%WINDIR%").contains('%')); assert_eq!(c(r"\kök"), r"C:\kök");
         assert_eq!(parolali("ftp://a:b@s/x").as_deref(), Some("ftp://a:b@s/x")); assert_eq!(parolali("ftp://a@s:21/x"), None);
     }

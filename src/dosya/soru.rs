@@ -24,19 +24,20 @@ impl Soru {
     pub fn metin(baslik: &str, aciklama: &str, deger: &str, dugme: &str, f: impl FnOnce(&mut Gezgin, &Pencere, String) + 'static) -> Soru { Soru::Metin { baslik: baslik.into(), aciklama: aciklama.into(), deger: deger.into(), dugme: dugme.into(), yap: Some(Box::new(f)) } }
     pub fn cakisma(c: Cakisma, y: Box<dyn FnOnce(CakismaYanit, bool) + Send>) -> Soru { Soru::Cakisma { c, hepsi: false, yanit: Some(Box::new(move |(a, b)| y(a, b))) } }
     pub fn giris(sunucu: String, hata: Option<String>, y: Box<dyn FnOnce(Option<FtpGiris>) + Send>) -> Soru { let k = yol::ad(&sunucu); let kullanici = k.rfind('@').map_or(String::new(), |i| coz_yuzde(&k[..i])); Soru::Giris { kullanici, sunucu, hata, parola: String::new(), hatirla: false, yanit: Some(y) } }
-    fn gecerli(&mut self) -> bool { match self { Soru::Toplu(t) => t.hata().is_none(), Soru::Metin { deger, .. } => !deger.trim().is_empty(), _ => true } }
+    fn gecerli(&mut self) -> bool { match self { Soru::Toplu(t) => { t.guncelle(); t.hazir.2.is_none() } Soru::Metin { deger, .. } => !deger.trim().is_empty(), _ => true } }
     fn en(&self) -> f32 { match self { Soru::Toplu(_) => 640.0, Soru::Cakisma { .. } => 520.0, Soru::Ozellik(_) => 460.0, _ => 420.0 } }
 }
 fn coz_yuzde(s: &str) -> String { let b = s.as_bytes(); let (mut v, mut i) = (Vec::new(), 0); while i < b.len() { if let Some(x) = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok()) { v.push(x); i += 3 } else { v.push(b[i]); i += 1 } } String::from_utf8_lossy(&v).into() }
 fn metin_kimlik(i: u8) -> u64 { kimlik(("soru-metin", i)) }
 
 /// Toplu yeniden adlandırma.
-pub struct Toplu { pub metin: String, pub yollar: Vec<String>, pub l: Vec<Arc<Satir>>, /** klasördeki öbür adlar (küçük harfle) */ pub var: Vec<String>, }
+pub struct Toplu { pub metin: String, pub yollar: Vec<String>, pub l: Vec<Arc<Satir>>, /** klasördeki öbür adlar (küçük harfle) */ pub var: std::collections::HashSet<String>, /** `metin` için hesaplanan adlar ve hata */ pub hazir: (String, Vec<String>, Option<String>) }
 impl Toplu {
     pub fn adlar(&self) -> Vec<String> { self.l.iter().enumerate().map(|(i, s)| toplu_ad(&self.metin, i + 1, self.l.len(), yol::ad(&s.ad), s.klasor)).collect() }
-    fn hata(&self) -> Option<String> {
+    /// Yazı değiştiyse adları ve hatayı yeniden hesaplar.
+    fn guncelle(&mut self) { if self.hazir.1.is_empty() || self.hazir.0 != self.metin { let l = self.adlar(); let h = self.hata(&l); self.hazir = (self.metin.clone(), l, h) } }
+    fn hata(&self, l: &[String]) -> Option<String> {
         if self.metin.trim().is_empty() { return Some("Ad boş olamaz".into()) }
-        let l = self.adlar();
         if let Some(h) = l.first().and_then(|a| yol::ad_hatasi(a)) { return Some(h.into()) }
         l.iter().find(|a| self.var.contains(&a.to_lowercase())).map(|a| format!("“{a}” adında bir öğe zaten var"))
     }
@@ -46,11 +47,13 @@ impl Toplu {
 pub struct Ozellik { yollar: Vec<String>, satirlar: Vec<(&'static str, String)>, icerik: Option<(u64, u64, u64)>, suruyor: bool, iptal: Iptal }
 impl Drop for Ozellik { fn drop(&mut self) { self.iptal.et() } }
 impl Ozellik {
+    #[cfg(test)] pub fn ornek(y: String, satirlar: Vec<(&'static str, String)>) -> Ozellik { Ozellik { yollar: vec![y], satirlar, icerik: Some((0, 0, 0)), suruyor: false, iptal: Iptal::default() } }
+    #[cfg(test)] pub fn bitti(&self) -> Option<(u64, u64, u64)> { self.icerik.filter(|_| !self.suruyor) }
     pub fn yeni(yollar: Vec<String>, p: &Pencere) -> Ozellik {
         let (iptal, posta) = (Iptal::default(), p.posta::<Gezgin>());
         let (i2, l) = (iptal.clone(), yollar.clone());
         is_yolda(std::path::Path::new(&yollar[0]), move || {
-            let koy = |f: Box<dyn FnOnce(&mut Ozellik) + Send>| { let i = i2.clone(); posta.gonder(move |g, _| if let (Some(Soru::Ozellik(o)), false) = (g.sorular.front_mut(), i.edildi()) { f(o) }) };
+            let koy = |f: Box<dyn FnOnce(&mut Ozellik) + Send>| { let i = i2.clone(); posta.gonder(move |g, _| if !i.edildi() { if let Some(o) = g.sorular.iter_mut().find_map(|s| if let Soru::Ozellik(o) = s { Some(o) } else { None }) { f(o) } }) };
             let mut s: Vec<(&'static str, String)> = Vec::new();
             if let [y] = &l[..] {
                 if let Ok(m) = std::fs::metadata(yol::genis(y).to_os_string()) {
@@ -63,13 +66,13 @@ impl Ozellik {
                 }
             } else { s.push(("Konum", yol::ust(&l[0]))) }
             koy(Box::new(move |o| o.satirlar = s));
-            let (mut t, mut d, mut k) = (0, 0, 0);
+            let (mut t, mut d, mut k, mut son) = (0, 0, 0, std::time::Instant::now());
             for y in &l {
                 match std::fs::metadata(yol::genis(y).to_os_string()) { Ok(m) if m.is_dir() => { let x = icerik_topla_esz(y, &i2); t += x.0; d += x.1; k += x.2 + (l.len() > 1) as u64 } Ok(m) => { t += m.len(); d += 1 } _ => {} }
                 if i2.edildi() { return }
-                koy(Box::new(move |o| o.icerik = Some((t, d, k))));
+                if son.elapsed().as_millis() > 100 { son = std::time::Instant::now(); koy(Box::new(move |o| o.icerik = Some((t, d, k)))) }
             }
-            koy(Box::new(|o| o.suruyor = false));
+            koy(Box::new(move |o| (o.icerik, o.suruyor) = (Some((t, d, k)), false)));
         });
         Ozellik { yollar, satirlar: vec![], icerik: None, suruyor: true, iptal }
     }
@@ -78,8 +81,9 @@ impl Ozellik {
 fn windows_ozellikleri(y: String) {
     use windows::{Win32::UI::Shell::*, core::*};
     if sinamada() { return }
-    thread_local! { static K: Sta = Sta::yeni("ozellikler"); }
-    K.with(|k| k.calistir(move || unsafe {
+    static K: std::sync::OnceLock<Sta> = std::sync::OnceLock::new();
+    // daire ilk kullanımda işçide kurulur: iş parçacığı açmak arayüzü bekletmesin
+    is(move || K.get_or_init(|| Sta::yeni("ozellikler")).calistir(move || unsafe {
         let y = HSTRING::from(y);
         let mut b = SHELLEXECUTEINFOW { cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_INVOKEIDLIST, lpVerb: w!("properties"), lpFile: PCWSTR(y.as_ptr()), nShow: 5, ..Default::default() };
         let _ = ShellExecuteExW(&mut b);
@@ -160,7 +164,8 @@ impl Gezgin {
         let oz_s = if let Soru::Ozellik(o) = &s { ozellik_satirlari(o) } else { vec![] };
         let deger = yz(13.0).renk(tm.yazi).sar(18.0).ustte();
         let oz_h: Vec<f32> = oz_s.iter().map(|(_, d)| olc_sarili(d, deger, ic - 112.0).clamp(18.0, 72.0)).collect();
-        let govde = match &s { Soru::Metin { .. } => 38.0, Soru::Toplu(t) => 38.0 + 12.0 + (t.l.len() as f32 * 30.0).min((c.alan.h - 360.0).clamp(90.0, 300.0)) + 26.0, Soru::Cakisma { c, .. } => 128.0 + if c.kalan > 0 { 40.0 } else { 0.0 }, Soru::Giris { .. } => 38.0 * 2.0 + 12.0 + 40.0, Soru::Ozellik(_) => oz_h.iter().map(|h| h + 8.0).sum::<f32>() - 8.0, _ => 0.0 };
+        let oz_boy = oz_h.iter().map(|h| h + 8.0).sum::<f32>() - 8.0;
+        let govde = match &s { Soru::Metin { .. } => 38.0, Soru::Toplu(t) => 38.0 + 12.0 + (t.l.len() as f32 * 30.0).min((c.alan.h - 360.0).clamp(90.0, 300.0)) + 26.0, Soru::Cakisma { c, .. } => 128.0 + if c.kalan > 0 { 40.0 } else { 0.0 }, Soru::Giris { .. } => 38.0 * 2.0 + 12.0 + 40.0, Soru::Ozellik(_) => oz_boy.min(c.alan.h - CIZGI - 16.0 - 120.0 - bh), _ => 0.0 };
         let boy = 24.0 + bh + mh + if govde > 0.0 { govde + 16.0 } else { 0.0 } + 20.0 + 36.0 + 24.0;
         // arka plan söner, yaprak çizgiden iner
         let g = c.yaylan(kimlik(("soru", self.soru_no)), 1.0, 420.0);
@@ -180,7 +185,8 @@ impl Gezgin {
                     kutu_ciz(c, metin_kimlik(0), b.ust(38.0), &mut t.metin, "Ad #", false);
                     b.ust(12.0);
                     let alt = b.alt(26.0);
-                    let l = t.adlar();
+                    t.guncelle();
+                    let l = &t.hazir.1;
                     let (x, bw) = (b.x, b.w);
                     c.kaydir(kimlik("toplu"), b, l.len() as f32 * 30.0, |c, o| for i in (o / 30.0) as usize..(((o + b.h) / 30.0).ceil() as usize).min(l.len()) {
                         let mut r = kutu(x, b.y + i as f32 * 30.0 - o, bw - 12.0, 30.0);
@@ -189,7 +195,7 @@ impl Gezgin {
                         c.simge(r.sol(32.0).ortala(14.0, 14.0), simge::OK_SAG, tm.soluk.alfa(0.7));
                         c.yazi(r, &l[i], yz(13.0).kalin(500).renk(if t.var.contains(&l[i].to_lowercase()) { tm.uyari } else { tm.yazi }));
                     });
-                    if let Some(h) = t.hata() { c.yazi(alt, &h, yz(12.0).altta().renk(tm.uyari)); }
+                    if let Some(h) = &t.hazir.2 { c.yazi(alt, h, yz(12.0).altta().renk(tm.uyari)); }
                 }
                 Soru::Cakisma { c: x, hepsi, .. } => {
                     let mut iki = b.ust(128.0);
@@ -211,7 +217,7 @@ impl Gezgin {
                     kutu_ciz(c, metin_kimlik(1), b.ust(38.0), parola, "Parola", true); b.ust(12.0);
                     isaret(c, b.ust(28.0), "Parolayı bu bilgisayarda hatırla", hatirla);
                 }
-                Soru::Ozellik(_) => for ((e, d), h) in oz_s.iter().zip(&oz_h) { let mut r = b.ust(*h); b.ust(8.0); c.yazi(r.sol(112.0), e, yz(12.0).renk(tm.soluk).sar(18.0).ustte()); c.yazi(r, d, deger); },
+                Soru::Ozellik(_) => { let g = b; b.h = oz_boy; c.kaydir(kimlik("ozellik"), g, oz_boy, |c, o| for ((e, d), h) in oz_s.iter().zip(&oz_h) { let mut r = b.ust(*h).kay(0.0, -o); b.ust(8.0); c.yazi(r.sol(112.0), e, yz(12.0).renk(tm.soluk).sar(18.0).ustte()); c.yazi(r, d, deger); }) }
                 _ => {}
             }
             a.ust(20.0);

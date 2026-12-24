@@ -64,6 +64,7 @@ impl Gezgin {
         let kay = (bas(self.aktif) + enler[self.aktif] - a.w).max(0.0);
         let yer = |i: usize| kutu(a.x + bas(i) - kay, TEPE, enler[i], CIZGI - TEPE);
         // etkin sekmenin yeri: çizgi oraya kayar
+        if !c.gi.surukleniyor() { self.sekme_surukle = None } // sürüklenen sekme kapandıysa ya da fare elden alındıysa bırakma haberi gelmez
         let suruklenen = self.sekme_surukle;
         let hedef = yer(self.aktif);
         let dx = suruklenen.filter(|s| s.0 == self.aktif).map(|s| s.1);
@@ -337,7 +338,8 @@ impl Gezgin {
         }
         if !y.hazir { return String::new() }
         let mut m = match &y.arama {
-            Some(a) if !a.bitti => format!("{} aranıyor…  {} bulundu  ·  Esc: durdur", if a.icerik { "Dosya içeriklerinde" } else { "Alt klasörlerde" }, bicim::sayi(y.gor.len() as u64)),
+            Some(a) if !a.bitti && a.icerik => { c.sonra(500); format!("Dosya içeriklerinde aranıyor…  {} dosyaya bakıldı, {} bulundu  ·  Esc: durdur", bicim::sayi(super::isler::ara_taranan() as u64), bicim::sayi(y.gor.len() as u64)) }
+            Some(a) if !a.bitti => format!("Alt klasörlerde aranıyor…  {} bulundu  ·  Esc: durdur", bicim::sayi(y.gor.len() as u64)),
             Some(a) => format!("“{}” için {} sonuç{}  ·  Esc: klasöre dön", a.metin, bicim::sayi(y.gor.len() as u64), if a.kesildi { format!(" (ilk {})", bicim::sayi(ARAMA_SINIRI as u64)) } else { String::new() }),
             None => if y.gor.len() < y.hepsi.len() && !y.suz.trim().is_empty() { format!("{} (toplam {})", oge(y.gor.len()), bicim::sayi(y.hepsi.len() as u64)) } else { oge(y.gor.len()) },
         };

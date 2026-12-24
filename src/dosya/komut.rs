@@ -58,16 +58,27 @@ impl Gezgin {
     pub fn sil(&mut self, kalici: bool, p: &Pencere) {
         let l = self.yer().secili_yollar();
         if l.is_empty() || yol::liste(&self.yer().yol) { return }
+        if l.iter().any(|y| self.silinen.contains(y)) { return }
         let ftp = yol::ftp(&l[0]);
         let ne = if l.len() == 1 { format!("“{}”", yol::ad(&l[0])) } else { oge(l.len()) };
-        let yap = move |g: &mut Gezgin, p: &Pencere| { g.oniz.birak_yollar(&l); g.is_yap(p, true, move |b| isler::sil(l, kalici || ftp, b), |_, _, _| {}) };
-        if ftp { self.sor(Soru::onay(&format!("{ne} sunucudan silinsin mi?"), "Sunucuda geri dönüşüm kutusu yok; bu işlem geri alınamaz.", "Sunucudan sil", true, yap), p) }
-        else if kalici { self.sor(Soru::onay(&format!("{ne} kalıcı olarak silinsin mi?"), "Geri dönüşüm kutusuna gitmez; bu işlem geri alınamaz.", "Kalıcı olarak sil", true, yap), p) }
-        else { yap(self, p) }
+        let yap = move |g: &mut Gezgin, p: &Pencere, kalici: bool| { g.oniz.birak_yollar(&l); g.silinen.extend(l.iter().cloned()); let l2 = l.clone(); g.is_yap(p, true, move |b| isler::sil(l, kalici, b), move |g, _, _| for y in &l2 { g.silinen.remove(y); }) };
+        if ftp { self.sor(Soru::onay(&format!("{ne} sunucudan silinsin mi?"), "Sunucuda geri dönüşüm kutusu yok; bu işlem geri alınamaz.", "Sunucudan sil", true, move |g, p| yap(g, p, true)), p) }
+        else if kalici { self.sor(Soru::onay(&format!("{ne} kalıcı olarak silinsin mi?"), "Geri dönüşüm kutusuna gitmez; bu işlem geri alınamaz.", "Kalıcı olarak sil", true, move |g, p| yap(g, p, true)), p) }
+        else {
+            // kutuya gidemeyecekse (USB bellek, ağ, kutuya sığmayan) silmeden önce sorulur
+            let (posta, l) = (p.posta::<Gezgin>(), self.yer().secili_yollar());
+            self.silinen.extend(l.iter().cloned());
+            isler::silme_engeli(l.clone(), move |e| posta.gonder(move |g, p| {
+                for y in &l { g.silinen.remove(y); }
+                match e { None => yap(g, p, false), Some(n) => g.sor(Soru::onay(&format!("{ne} kalıcı olarak silinsin mi?"), &format!("{}. Bu işlem geri alınamaz.", n.trim_end_matches('.')), "Kalıcı olarak sil", true, move |g, p| yap(g, p, true)), p) }
+            }));
+        }
     }
+    /// Basılı tutulan tuşun yinelemesi yalnız gezinirken ve yazarken geçerlidir: Del, Enter, Ctrl+V gibi işler bir basışta bir kez yapılır.
+    pub fn tekrarsiz(&self, t: u16, p: &Pencere) -> bool { !matches!(VIRTUAL_KEY(t), VK_UP | VK_DOWN | VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_TAB | VK_BACK) && !p.girdi(|g| g.yaziliyor()).unwrap_or(false) }
     pub fn geri_al(&mut self, yinele: bool, p: &Pencere) {
         if if yinele { isler::yinele_adi() } else { isler::geri_adi() }.is_none() { return self.bildir(if yinele { "Yinelenecek işlem yok" } else { "Geri alınacak işlem yok" }.into(), false, p) }
-        self.oniz.birak("");
+        self.oniz.hepsini_birak();
         self.is_yap(p, true, move |b| if yinele { isler::yinele(b) } else { isler::geri_al(b) }, |_, _, _| {})
     }
 
@@ -87,12 +98,12 @@ impl Gezgin {
                 self.odakla(p, move |g| g.metin_araligi(kutu_id(AD), 0, uz));
                 p.yenile();
             }
-            _ => { let yer = self.yer(); let var = if yer.arama.is_some() { vec![] } else { yer.gor.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var }; self.sor(Soru::Toplu(t), p) }
+            _ => { let yer = self.yer(); let var = if yer.arama.is_some() { Default::default() } else { yer.hepsi.iter().filter(|s| !yer.secim.var(s.no)).map(|s| s.ad.to_lowercase()).collect() }; let t = Toplu { metin: format!("{} #", if l[0].klasor { &l[0].ad } else { yol::govde(&l[0].ad) }), yollar: yer.secili_yollar(), l, var, hazir: Default::default() }; self.sor(Soru::Toplu(t), p) }
         }
     }
-    /// Satırdaki ad kutusu: kabul et ya da vazgeç.
-    pub fn ad_bitir(&mut self, kabul: bool, p: &Pencere) {
-        let y = self.yer_mut();
+    /// Satırdaki ad kutusu: kabul et ya da vazgeç. Geçersiz ad kutuda, odak kutuda kalır.
+    pub fn ad_bitir(&mut self, sag: bool, kabul: bool, p: &Pencere) {
+        let y = self.bolme_mut(sag);
         let Some(a) = y.adlanan.take() else { return };
         let (no, yer) = (y.no, y.yol.clone());
         let s = y.gor.iter().find(|s| s.no == a.no).cloned();
@@ -100,15 +111,14 @@ impl Gezgin {
         if let (true, Some(s)) = (kabul, s) {
             let eski = yol::ad(&s.ad).to_string();
             if !ad.is_empty() && ad != eski {
-                if let Some(h) = yol::ad_hatasi(&ad) { self.yer_mut().adlanan = Some(a); return self.bildir(h.into(), true, p) }
+                if let Some(h) = yol::ad_hatasi(&ad) { self.bolme_mut(sag).adlanan = Some(a); self.sagda = sag; self.odakla(p, |g| g.odakla(kutu_id(AD))); return self.bildir(h.into(), true, p) }
                 let tam = s.tam(&yer);
                 self.oniz.birak_yollar(std::slice::from_ref(&tam));
                 let yeni = yol::birlestir(&yol::ust(&tam), &ad);
                 self.is_yap(p, true, move |b| isler::adlandir(tam, ad, b), move |g, _, s| if s.tamam { if let Some(y) = g.bul(no) { if !y.yollari_sec(std::slice::from_ref(&yeni)) { y.sec_sonra = Some((vec![yeni], false)) } } });
             }
         }
-        let sag = self.sagda;
-        self.odakla(p, move |g| g.odakla(liste_id(sag)));
+        self.odakla(p, move |g| if g.odakta(kutu_id(AD)) || g.odak() == 0 { g.odakla(liste_id(sag)) }); // kullanıcı başka kutuya geçtiyse orada kalır
         self.bekleyeni_isle(no, p);
         p.yenile();
     }
@@ -145,12 +155,16 @@ impl Gezgin {
             let i = super::depo::Iptal::default();
             let i2 = i.clone();
             is_yolda(std::path::Path::new(&ilk), move || {
+                // binlerce klasörde her sonuç ayrı postalanırsa arayüz özeti binlerce kez toplar
+                let (mut hazir, mut son) = (vec![], None::<std::time::Instant>);
                 for (k, (sno, y)) in l.into_iter().enumerate() {
                     let ad = yol::ad(&y).to_string();
-                    let b2 = b.clone(); ui(move || b2(IsDurum::Suruyor(super::depo::Ilerleme { ne: "Boyut hesaplanıyor".into(), oran: if n > 1 { k as f32 / n as f32 } else { -1.0 }, ayrinti: ad })));
+                    let vakti = son.is_none_or(|s| s.elapsed().as_millis() > 100);
+                    if vakti { son = Some(std::time::Instant::now()); let b2 = b.clone(); ui(move || b2(IsDurum::Suruyor(super::depo::Ilerleme { ne: "Boyut hesaplanıyor".into(), oran: if n > 1 { k as f32 / n as f32 } else { -1.0 }, ayrinti: ad }))) }
                     let (t, _, _) = icerik_topla_esz(&y, &i2);
                     if i2.edildi() { break }
-                    posta.gonder(move |g, _| if let Some(y) = g.bul(no) { y.boyutlar.insert(sno, t); y.ozetle() });
+                    hazir.push((sno, t));
+                    if vakti || k + 1 == n { let h = std::mem::take(&mut hazir); posta.gonder(move |g, _| if let Some(y) = g.bul(no) { y.boyutlar.extend(h); y.ozetle() }) }
                 }
                 ui(move || b(IsDurum::Bitti(super::depo::Sonuc { tamam: true, ..Default::default() })));
             });
@@ -190,13 +204,17 @@ impl Gezgin {
         let Some(a) = &mut self.adres else { return };
         a.bilet += 1;
         a.secili = None;
-        let (b, posta, m) = (a.bilet, p.posta::<Gezgin>(), a.metin.clone());
+        // önceki harfin taraması sürüyorsa bırakılır: büyük ya da yanıtsız klasörde taramalar birikmesin
+        a.iptal.et();
+        a.iptal = Default::default();
+        let (b, posta, m, iptal) = (a.bilet, p.posta::<Gezgin>(), a.metin.clone(), a.iptal.clone());
         let Some(i) = m.rfind(['\\', '/']) else { a.oneriler.clear(); return };
         let (kok, bas) = (yol::coz(&m[..=i], &simdi), bicim::Aranan::yeni(&m[i + 1..]));
         if yol::sanal(&kok) { a.oneriler.clear(); return }
         is_yolda(std::path::Path::new(&kok.clone()), move || {
             let mut l = Vec::new();
-            let _ = tara_esz(&kok, false, &Default::default(), |s| l.extend(s.into_iter().filter(|s| s.klasor && bas.basinda(&s.ad))));
+            let _ = tara_esz(&kok, false, &iptal, |s| l.extend(s.into_iter().filter(|s| s.klasor && bas.basinda(&s.ad))));
+            if iptal.edildi() { return }
             let l: Vec<String> = birlestir(None, l, &Default::default()).iter().take(8).map(|s| s.tam(&kok)).collect();
             posta.gonder(move |g, _| if let Some(a) = g.adres.as_mut().filter(|a| a.bilet == b) { a.oneriler = l });
         });
@@ -225,7 +243,7 @@ impl Gezgin {
             (VK_UP, false, false, true) => self.yukari(p),
             (VK_F5, ..) => self.yenile(p),
             (VK_F6, ..) => self.cift_degis(p),
-            _ if odak.0 == metin_gor::metin_id() && ctrl && matches!(v, VK_C | VK_A) => if let Some(m) = self.oniz.metin() { if v == VK_A { m.hepsini_sec() } else if let Some(s) = m.secili() { pano::yazi_koy(&s) } },
+            _ if odak.0 == metin_gor::metin_id() && ctrl && !alt && matches!(v, VK_C | VK_A) => if let Some(m) = self.oniz.metin() { if v == VK_A { m.hepsini_sec() } else if let Some(s) = m.secili() { pano::yazi_koy(&s) } },
             _ if odak.1 => return self.yazarken(v, odak.0, p),
             (VK_ESCAPE, ..) => {
                 if let Some(i) = self.isler.last() { i.iptal.et() }
@@ -260,9 +278,9 @@ impl Gezgin {
         let listeye = || { p.girdi(|g| g.odakla(liste_id(sag))); };
         if id == kutu_id(AD) {
             match v {
-                VK_RETURN => self.ad_bitir(true, p),
-                VK_ESCAPE => self.ad_bitir(false, p),
-                VK_TAB => { let i = self.yer().odak; self.ad_bitir(true, p); if let (Some(i), false) = (i, self.yer().adlanan.is_some()) { if i + 1 < self.yer().gor.len() { self.yer_mut().yalniz(i + 1); self.adlandir(p) } } }
+                VK_RETURN => self.ad_bitir(sag, true, p),
+                VK_ESCAPE => self.ad_bitir(sag, false, p),
+                VK_TAB => { let i = self.yer().odak; self.ad_bitir(sag, true, p); if let (Some(i), false) = (i, self.yer().adlanan.is_some()) { if i + 1 < self.yer().gor.len() { self.yer_mut().yalniz(i + 1); self.adlandir(p) } } }
                 _ => return false,
             }
             return true;
@@ -348,7 +366,7 @@ impl Gezgin {
         }
         if let Some(s) = &tek {
             let t = s.tam(&yer);
-            if yer == yol::AG && (yol::ftp(&t) || yol::sunucu(&t)) { let t = t.clone(); m = m.oge(if yol::ftp(&t) { "Listeden kaldır ve parolayı unut" } else { "Listeden kaldır" }, COP, "", move |g, p| g.ag_unut(t, p)) }
+            if yer == yol::AG && (yol::ftp(&t) || yol::sunucu(&t)) && isler::ek_bilgi(&t).is_none_or(|a| a == "Sunucu" || a == "FTP sunucusu") { let t = t.clone(); m = m.oge(if yol::ftp(&t) { "Listeden kaldır ve parolayı unut" } else { "Listeden kaldır" }, COP, "", move |g, p| g.ag_unut(t, p)) }
             if liste && yol::kok(&t) && (yer == yol::AG || self.yerler.suruculer.iter().any(|s| s.ag && s.yol == t)) { let t = t.clone(); m = m.oge("Ağ sürücüsünün bağlantısını kes", AG, "", move |g, p| g.surucu_kes(t, p)) }
             if y.arama.is_some() { m = m.oge("Bulunduğu klasöre git", KLASOR, "", move |g, p| { let u = yol::ust(&t); g.git(u, p); g.yer_mut().sec_sonra = Some((vec![t], false)) }) }
         }
@@ -356,7 +374,7 @@ impl Gezgin {
             let diger = self.cift && !yol::liste(&self.bolme(!self.sagda).yol);
             m = m.ayrac().oge("Kes", KES, "Ctrl+X", |g, p| g.kopyala(true, p)).oge("Kopyala", KOPYALA, "Ctrl+C", |g, p| g.kopyala(false, p))
                 .oge_ise(y.yazilir() && isler::pano_var(), "Yapıştır", YAPISTIR, "Ctrl+V", |g, p| g.yapistir(p))
-                .oge_ise(ftp, "İndirilenler'e indir", INDIR, "", |g, p| { let l = g.yer().secili_yollar(); g.aktar(l, yerler::indirilenler(), false, p) })
+                .oge_ise(ftp, "İndirilenler'e indir", INDIR, "", |g, p| { let (l, posta) = (g.yer().secili_yollar(), p.posta::<Gezgin>()); is_sonra(yerler::indirilenler_esz, move |h| posta.gonder(move |g, p| g.aktar(l, h, false, p))) })
                 .oge_ise(diger, "Diğer bölmeye kopyala", IKI_BOLME, "", |g, p| g.diger_bolmeye(false, p)).oge_ise(diger, "Diğer bölmeye taşı", OK_SAG, "", |g, p| g.diger_bolmeye(true, p))
                 .ayrac().oge(if n == 1 { "Yeniden adlandır" } else { "Toplu yeniden adlandır…" }, ADLANDIR, "F2", |g, p| g.adlandir(p));
             if ftp { m = m.oge("Sil", COP, "Del", |g, p| g.sil(true, p)).tehlikeli() }
@@ -372,7 +390,12 @@ impl Gezgin {
         let gercek = l.iter().all(|s| !yol::sanal(&s.tam(&yer)));
         m = m.oge_ise(gercek, "Özellikler", BILGI, "Alt+Enter", |g, p| g.ozellikler(p)).oge("Seçimi ters çevir", SEC_ALAN, "Ctrl+I", |g, _| g.yer_mut().ters_sec());
         // eklentilere binlerce yol vermek onları dakikalarca oyalar; bir kısmını vermek yanlış işi yapar
-        if gercek && yer != yol::AG && n <= 1000 { let u = yol::ust(&l[0].tam(&yer)); m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(l.iter().map(|s| s.tam(&yer)).filter(|t| yol::ust(t) == u).collect(), false, self.ekler.1)) }
+        if gercek && yer != yol::AG && n <= 1000 {
+            // Windows'un menüsü tek klasörün öğeleri içindir (arama sonuçları dağınık olabilir)
+            let t: Vec<String> = l.iter().map(|s| s.tam(&yer)).collect();
+            let u = yol::ust(&t[0]);
+            if t.iter().all(|x| yol::ust(x) == u) { m = m.ayrac().alt_gecikmeli("Diğer seçenekler", DAHA, kabuk_yukle(t, false, self.ekler.1)) }
+        }
         m
     }
     fn bos_menu(&self) -> Menu<Gezgin> {
@@ -416,14 +439,13 @@ impl Gezgin {
         self.sor(Soru::metin("Sunucuya bağlan", r"ftp://sunucu, ftps://sunucu ya da \\bilgisayar", "ftp://", "Bağlan", |g, p, m| if !matches!(m.trim(), "" | "ftp://" | "ftps://") { let y = yol::parolali(&m).unwrap_or_else(|| yol::coz(&m, yol::PC)); g.git(y, p) }), p)
     }
     fn surucu_bagla(&mut self, p: &Pencere) { self.is_yap(p, true, move |b| isler::surucu_bagla(String::new(), b), |_, _, _| {}) }
-    fn surucu_kes(&mut self, y: String, p: &Pencere) { self.sor(Soru::onay(&format!("{} sürücüsünün bağlantısı kesilsin mi?", &y[..2]), "Dosyalar sunucuda kalır; sürücü harfi kalkar.", "Bağlantıyı kes", false, move |g, p| g.is_yap(p, true, move |b| isler::surucu_kes(y, b), |_, _, _| {})), p) }
-    fn ag_unut(&mut self, y: String, p: &Pencere) {
+    /// Soruda sürücünün bağlı olduğu paylaşım da yazar.
+    fn surucu_kes(&mut self, y: String, p: &Pencere) {
         let posta = p.posta::<Gezgin>();
-        is(move || {
-            for d in ["ag.txt", "ftp.txt"] { if let Some(m) = ayar::oku(d) { ayar::yaz(d, &m.lines().filter(|s| !s.split('\t').next().unwrap_or("").eq_ignore_ascii_case(&y)).map(|s| format!("{s}\r\n")).collect::<String>()); } }
-            posta.gonder(|g, p| g.yenile(p));
-        });
+        isler::ag_bilgisi(y.clone(), move |(_, unc)| posta.gonder(move |g, p| g.sor(Soru::onay(&format!("{} sürücüsünün bağlantısı kesilsin mi?", &y[..2]), &format!("{}Dosyalar sunucuda kalır; sürücü harfi kalkar.", unc.map_or(String::new(), |u| format!("{u}\n"))), "Bağlantıyı kes", false, move |g, p| g.is_yap(p, true, move |b| isler::surucu_kes(y, b), |_, _, _| {})), p)));
     }
+    /// Listeden çıkarır; işlerin bellekte tuttuğu FTP parolası da unutulur.
+    fn ag_unut(&mut self, y: String, p: &Pencere) { let posta = p.posta::<Gezgin>(); isler::ag_unut(y, move || posta.gonder(|g, p| g.yenile(p))) }
 }
 /// Klasörün altındaki her şey: (bayt, dosya, klasör). Bağlantıların içine girilmez, okunamayan atlanır.
 pub fn icerik_topla_esz(y: &str, iptal: &super::depo::Iptal) -> (u64, u64, u64) {

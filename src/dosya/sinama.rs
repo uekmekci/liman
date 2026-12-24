@@ -210,7 +210,7 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     // sekmeye bağlı süzme: başka sekmede görünmez
     s.ctrl(VK_F); s.yaz("10"); s.ctrl(VK_T); s.bekle(); assert_eq!(s.adlar().len(), 6); s.tus(VK_TAB, true, true, false); assert_eq!(s.adlar(), ["dosya 10.txt"]);
     // arama kipi: sonuçlar parça parça gelir (arayüz sınaması, sonuçları elle verir)
-    s.ctrl(VK_F); s.t(VK_RETURN); s.dur(30); assert!(s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti)));
+    s.ctrl(VK_F); s.t(VK_RETURN); assert!(s.0.bekle(8000, || s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti))));
     s.t(VK_ESCAPE); s.bekle(); assert_eq!((s.adlar().len(), s.y(|y| y.arama.is_none())), (6, true));
 }
 #[test] fn birakma_hedefleri() {
@@ -264,6 +264,39 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     // silinecek dosyayı bırakır
     s.g(|g| g.oniz.birak_yollar(&[yazi(&k.join("s.wav"))])); assert!(s.0.bekle(2000, || s.g(|g| g.oniz.serbest()))); std::fs::remove_file(k.join("s.wav")).unwrap();
 }
+/// Süren iş çalan dosyayı bekliyorken önizleme onu yeniden açmaz (açarsa kendi tuttuğumuz dosya taşınamaz); iş bitince geri gelir.
+#[test] fn medya_iste_yeniden_acilmaz() {
+    let (k, y) = uc_satir("medyais");
+    std::fs::write(k.join("s.wav"), oynatici::sinama::wav(2)).unwrap();
+    let s = ac(&[y], 1200.0, 700.0);
+    let medya = || s.g(|g| matches!(&g.oniz.icerik, Icerik::Medya(m) if kilit(&m.durum).hazir || kilit(&m.durum).hata));
+    s.tikla("s.wav"); assert!(s.0.bekle(5000, medya));
+    let b = Arc::new(std::sync::Mutex::new(None::<isler::Bildir>)); let b2 = b.clone(); let d = yazi(&k.join("s.wav"));
+    s.p.ile::<Gezgin, _>(|g, p| { g.oniz.birak_yollar(&[d]); g.is_yap(p, false, move |h| { *kilit(&b2) = Some(h); depo::Iptal::default() }, |_, _, _| {}) });
+    assert!(s.0.bekle(3000, || kilit(&b).is_some())); s.dur(300); assert!(!s.g(|g| matches!(g.oniz.icerik, Icerik::Medya(_))), "iş sürerken yeniden açıldı");
+    let h = kilit(&b).take().unwrap(); h(isler::IsDurum::Bitti(depo::Sonuc { tamam: true, ..Default::default() })); assert!(s.0.bekle(5000, medya), "iş bitince önizleme döner");
+    // önizlenen dosyayı başka program silebilir, adını değiştirebilir
+    std::fs::rename(k.join("s.wav"), k.join("t.wav")).unwrap(); std::fs::remove_file(k.join("t.wav")).unwrap();
+}
+/// Binlerce öğenin toplu adı her karede baştan hesaplanmaz.
+#[test] fn toplu_ad_hizli() {
+    let (_k, y) = uc_satir("topluhiz");
+    let s = ac(&[y], 1200.0, 700.0);
+    let l: Vec<Arc<tara::Satir>> = (0..30_000).map(|i| Arc::new(tara::Satir::yeni(format!("a{i}.txt"), false, 0, 0, 0))).collect();
+    let t = soru::Toplu { metin: "yeni #".into(), yollar: vec![], l, var: (0..30_000).map(|i| format!("b{i}.txt")).collect(), hazir: Default::default() };
+    let b = std::time::Instant::now();
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::Toplu(t), p)); s.durul(); s.durul(); assert!(b.elapsed().as_secs() < 4, "{:?}", b.elapsed());
+    s.yaz("b#"); assert!(s.bul("Yeniden adlandır").is_none(), "b12345.txt var"); s.t(VK_ESCAPE);
+}
+/// Klasör boyutları birikerek gelir, hepsi yerini bulur.
+#[test] fn klasor_boyutlari() {
+    let (k, y) = uc_satir("boyutlar");
+    for i in 0..300 { let d = k.join(format!("k{i}")); std::fs::create_dir(&d).unwrap(); std::fs::write(d.join("x"), "x".repeat(i + 1)).unwrap() }
+    let s = ac(&[y], 1200.0, 700.0);
+    s.ctrl(VK_A); s.p.ile::<Gezgin, _>(|g, p| g.boyut_hesapla(p)); assert!(s.0.bekle(20_000, || s.g(|g| g.isler.is_empty())));
+    assert_eq!(s.y(|y| (y.boyutlar.len(), y.ozet)), (302, (306, 160 + 16 + 300 * 301 / 2)));
+    s.p.ile::<Gezgin, _>(|g, p| g.ozellikler(p)); assert!(s.0.bekle(20_000, || s.g(|g| matches!(g.sorular.front(), Some(Soru::Ozellik(o)) if o.bitti() == Some((160 + 16 + 300 * 301 / 2, 305, 302)))))); s.t(VK_ESCAPE);
+}
 /// Elle (Windows'un kendi videolarından biriyle): `cargo test --profile hizli video_karesi -- --ignored`
 #[test] #[ignore] fn video_karesi() {
     fn ara(k: &Path, d: u8) -> Option<PathBuf> { std::fs::read_dir(k).ok()?.flatten().find_map(|e| { let y = e.path(); if y.is_dir() { (d > 0).then(|| ara(&y, d - 1)).flatten() } else { simgeler::uzantisi(&e.file_name().to_string_lossy(), &[".mp4", ".wmv"]).then_some(y) } }) }
@@ -315,4 +348,169 @@ fn uc_satir(ad: &str) -> (PathBuf, String) { sinama_baslat(); let k = klasor(ad)
     // zip
     s.tikla("a klasör"); s.p.ile::<Gezgin, _>(|g, p| g.zip(false, p)); assert!(s.0.bekle(5000, || k.join("a klasör.zip").exists())); bitti(); assert_eq!(s.secili(), ["a klasör.zip"]);
     s.p.ile::<Gezgin, _>(|g, p| g.zip(true, p)); assert!(s.0.bekle(5000, || k.join("a klasör (2)").join("a klasör").join("iç.md").exists() || k.join("a klasör (2)").join("iç.md").exists()));
+}
+
+// ---------- gerçek süreçte görülen hata sınıfları
+#[track_caller] fn durulur(s: &Sahne2, ne: &str) { let d = s.durulma(); assert!(d.is_some_and(|d| d < 1.5), "{ne}: {d:?}");
+    // kendini postalayan kare: canlandırma yok ama her kare bir yenisini ister
+    // (yüklü bilgisayarda simgeler geç gelir, onların kareleri sayılmasın diye birkaç kez bakılır; döngü hiç durulmaz)
+    let kac = || { let k = s.g(|g| g.simgeler.kare()); dongu::pompala(200); s.g(|g| g.simgeler.kare()) - k };
+    assert!((0..25).any(|_| kac() < 6), "{ne}: girdi yokken durmadan çiziliyor") }
+/// Her durumda çizim durulur: boşta işlemci kullanılmaz.
+#[test] fn bosta_durulur() {
+    let k = ornek();
+    let y = yazi(&k);
+    {
+        let s = ac(&[y.clone()], 1280.0, 760.0);
+        durulur(&s, "açık");
+        let r = s.bul("Bütçe.xlsx").unwrap(); s.fare(r.mx(), r.my()); durulur(&s, "satırın üstünde");
+        s.tikla("notlar.txt"); s.bekle(); durulur(&s, "metin önizlemesi");
+        s.tikla("Kapadokya.png"); s.bekle(); durulur(&s, "resim önizlemesi");
+        s.tikla("kayıt.wav"); s.0.bekle(5000, || s.g(|g| matches!(&g.oniz.icerik, Icerik::Medya(m) if kilit(&m.durum).hazir || kilit(&m.durum).hata))); durulur(&s, "duran ses önizlemesi");
+        s.tikla("Arşiv"); s.bekle(); durulur(&s, "klasör önizlemesi");
+        s.ctrl(VK_F); s.yaz("tek"); durulur(&s, "süzülmüş liste");
+        s.t(VK_RETURN); s.0.bekle(4000, || s.y(|y| y.arama.as_ref().is_some_and(|a| a.bitti))); durulur(&s, "arama sonucu");
+        s.t(VK_ESCAPE); s.bekle();
+        s.ctrl(VK_L); s.yaz(&format!("{y}\\yok")); durulur(&s, "adres yazılırken"); s.t(VK_RETURN); s.bekle(); assert!(s.g(|g| g.bildirim.is_some())); durulur(&s, "hata bildirimi");
+        s.tikla("notlar.txt"); s.t(VK_F2); durulur(&s, "ad kutusu"); s.t(VK_ESCAPE);
+        s.tus(VK_DELETE, false, true, false); assert!(s.bul("Kalıcı olarak sil").is_some()); durulur(&s, "soru"); s.t(VK_ESCAPE); s.dur(10);
+        s.tus(VK_2, true, true, false); s.bekle(); durulur(&s, "karo görünümü");
+        s.t(VK_F6); s.bekle(); durulur(&s, "çift bölme");
+        s.p.ile::<Gezgin, _>(|g, p| g.is_yap(p, true, |_| depo::Iptal::default(), |_, _, _| {})); s.durul(); durulur(&s, "süren iş");
+        s.g(|g| { g.isler.clear(); let y = g.yer_mut(); y.hazir = false; y.yukleme = Some(sekme::Yukleme { hedef: r"Z:\uzak".into(), nasil: sekme::Nasil::Ilk, bas: dongu::zaman(), izleyici: None, bekleyen: vec![] }) }); s.durul(); durulur(&s, "açılıyor");
+        assert!(s.g(|g| g.yer().yukleme.is_some()), "bekleyen okuma kendiliğinden düşmez");
+    }
+    // açılamayan ilk klasör: hata sayfası
+    let s = ac(&[format!("{y}\\yok")], 1000.0, 600.0);
+    assert!(s.y(|y| y.hata.is_some())); durulur(&s, "hata sayfası");
+}
+/// Yavaş ama yanıt veren ağ klasörü 12 saniyede kesilmez; hiç yanıt vermeyen kesilir. Sürücünün türü diske sorulmaz.
+#[test] fn yavas_ag_kesilmez() {
+    let (_k, y) = uc_satir("yavasag");
+    let s = ac(&[y], 1200.0, 700.0);
+    let (no, bilet) = s.g(|g| { let y = g.yer_mut(); y.bilet += 1; y.yukleme = Some(sekme::Yukleme { hedef: r"Z:\büyük".into(), nasil: sekme::Nasil::Yeni, bas: 0.0, izleyici: None, bekleyen: vec![] }); (y.no, y.bilet) });
+    s.p.ile::<Gezgin, _>(|g, p| g.sure_doldu(no, bilet, r"Z:\büyük", true, p)); assert!(s.y(|y| y.yukleme.is_some()) && s.g(|g| g.bildirim.is_none()), "satır gelmeye başladıysa beklenir");
+    s.p.ile::<Gezgin, _>(|g, p| g.sure_doldu(no, bilet, r"D:\yerel", false, p)); assert!(s.y(|y| y.yukleme.is_some()), "yerel disk süreyle kesilmez");
+    s.p.ile::<Gezgin, _>(|g, p| g.sure_doldu(no, bilet, r"Z:\büyük", false, p)); assert!(s.y(|y| y.yukleme.is_none()) && s.g(|g| g.bildirim.as_ref().is_some_and(|b| b.yazi.contains("yanıt vermiyor"))));
+    assert!(s.g(|g| g.ag_mi(r"\\nas\ortak", false) && g.ag_mi(r"z:\x", false) && !g.ag_mi(r"C:\x", true) && g.ag_mi(r"Q:\x", true) && !g.ag_mi(r"Q:\x", false)));
+}
+/// Basılı tutulan tuş işi yinelemez; ikinci Del aynı öğeleri yeniden silmez; adres önerisinde eski tarama bırakılır.
+#[test] fn tekrar_ve_iptal() {
+    let (k, y) = uc_satir("tekrar");
+    let s = ac(&[y.clone()], 1200.0, 700.0);
+    let bas = |v: VIRTUAL_KEY, ctrl: bool, shift: bool, tekrar: bool| { s.p.ile::<Gezgin, _>(|g, p| g.olay(&Olay::Tus { tus: v.0, ctrl, shift, alt: false, tekrar }, p)); s.dur(20) };
+    s.tikla("a klasör");
+    bas(VK_RETURN, false, false, true); s.bekle(); assert_eq!(s.adlar().len(), 6, "basılı tutulan Enter klasöre girmez");
+    bas(VK_DOWN, false, false, true); assert_eq!(s.secili(), ["b klasör"], "ok tuşu yinelenir");
+    bas(VK_T, true, false, true); assert_eq!(s.g(|g| g.sekmeler.len()), 1);
+    bas(VK_DELETE, false, true, true); assert!(s.g(|g| g.sorular.is_empty()), "yinelenen Shift+Del soru açmaz");
+    bas(VK_DELETE, false, true, false); assert!(s.bul("Kalıcı olarak sil").is_some()); s.t(VK_ESCAPE); s.dur(10);
+    // silinmekte olan öğe için ikinci istek yok sayılır
+    s.g(|g| { g.silinen.insert(format!(r"{y}\b klasör")); });
+    bas(VK_DELETE, false, true, false); assert!(s.g(|g| g.sorular.is_empty() && g.isler.is_empty()) && k.join("b klasör").exists());
+    s.g(|g| g.silinen.clear());
+    // yazı kutusunda yineleme yazıya gider
+    s.t(VK_F2); assert!(!s.p.ile::<Gezgin, _>(|g, p| g.tekrarsiz(VK_DELETE.0, p)).unwrap()); s.t(VK_ESCAPE);
+    assert!(s.p.ile::<Gezgin, _>(|g, p| g.tekrarsiz(VK_DELETE.0, p)).unwrap());
+    // adres önerisi
+    s.ctrl(VK_L); s.yaz(&format!("{y}\\a")); let i = s.g(|g| g.adres.as_ref().unwrap().iptal.clone()); s.yaz(" "); assert!(i.edildi() && !s.g(|g| g.adres.as_ref().unwrap().iptal.edildi()));
+    assert_eq!(tara::tara_esz(&format!("{y}\\a klasör"), false, &i, |_| {}), Err(1223), "vazgeçilen tarama diske gitmez");
+    s.dur(100); assert_eq!(s.g(|g| g.adres.as_ref().unwrap().oneriler.len()), 1); s.t(VK_ESCAPE);
+}
+/// Ad kutusu odağı yitirince: geçerli ad işlenir, geçersiz ad kutuda kalır; kare kare yeniden denenmez, odak çalınmaz.
+#[test] fn ad_kutusu_odagi() {
+    let (k, y) = uc_satir("adkutusu");
+    let s = ac(&[y.clone()], 1200.0, 700.0);
+    let ad = || s.y(|y| y.adlanan.as_ref().map(|a| a.metin.clone()));
+    s.tikla("dosya 1.txt"); s.t(VK_F2); s.ctrl(VK_A); s.yaz("a:b"); s.tikla("dosya 3.txt"); s.dur(30);
+    assert_eq!(ad().as_deref(), Some("a:b"), "geçersiz ad yitmez"); assert!(s.g(|g| g.bildirim.as_ref().is_some_and(|b| b.hata))); durulur(&s, "geçersiz ad");
+    s.ctrl(VK_A); s.yaz("c.txt"); assert_eq!(ad().as_deref(), Some("c.txt"), "yazmaya devam edilir"); s.t(VK_ESCAPE); assert_eq!(ad(), None);
+    // ad yazılırken soru açıldı
+    s.t(VK_F2); s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::bilgi("Bir iş", "bitti"), p)); durulur(&s, "ad kutusu açıkken soru"); s.t(VK_ESCAPE); s.dur(20); s.t(VK_ESCAPE);
+    // öbür bölmeye geçildi: orada kalan ad işlenir
+    s.t(VK_F6); s.bekle(); s.t(VK_TAB); s.p.ile::<Gezgin, _>(|g, p| { let i = g.yer().gor.iter().position(|s| s.ad == "dosya 1.txt").unwrap(); g.yer_mut().yalniz(i); g.adlandir(p) }); s.dur(20); s.ctrl(VK_A); s.yaz("a.txt"); assert!(!s.g(|g| g.sagda));
+    s.p.ile::<Gezgin, _>(|g, p| g.bolme_sec(true, p)); s.dur(30); assert!(s.g(|g| g.sagda && g.sekmeler[0].adlanan.is_none())); assert!(s.0.bekle(4000, || k.join("a.txt").exists())); s.bekle(); durulur(&s, "öbür bölme");
+    s.t(VK_F6);
+    // süzme kutusuna geçilince odak orada kalır
+    s.tikla("dosya 2.txt"); s.t(VK_F2); s.ctrl(VK_A); s.yaz("b.txt"); s.ctrl(VK_F); s.dur(30); assert_eq!(ad(), None); assert_eq!(s.p.girdi(|g| g.odak()), Some(kimlik("ara-kutusu"))); assert!(s.0.bekle(4000, || k.join("b.txt").exists()));
+    s.0.bekle(4000, || s.g(|g| g.isler.is_empty())); s.bekle(); s.t(VK_ESCAPE);
+    // sekme değişince yazılan ad işlenir; arkadaki iş bitince yazılan ad silinmez
+    s.tikla("dosya 3.txt"); s.t(VK_F2); s.ctrl(VK_A); s.yaz("c.txt"); s.p.ile::<Gezgin, _>(|g, p| g.is_yap(p, true, |b| { b(isler::IsDurum::Bitti(depo::Sonuc { tamam: true, ..Default::default() })); depo::Iptal::default() }, |_, _, _| {})); s.dur(50); assert_eq!(ad().as_deref(), Some("c.txt"));
+    s.ctrl(VK_T); s.dur(30); assert!(s.0.bekle(4000, || k.join("c.txt").exists()), "sekme değişince ad yitmez");
+    s.0.bekle(4000, || s.g(|g| g.isler.is_empty()));
+}
+/// "Durdur ve kapat": iş durup yarım dosyasını silene kadar süreç yaşar; hiç durmazsa 5 saniyede kapanır.
+/// Kapanırken gelen klasör isteği pencereyi geri getirir; kapanma sorusu, açık sorunun arkasında kalmaz.
+#[test] fn kapanirken_yeni_klasor() {
+    let (k, y) = uc_satir("kapanis3");
+    let s = ac(&[y], 1200.0, 700.0);
+    let b = Arc::new(std::sync::Mutex::new(None::<isler::Bildir>)); let b2 = b.clone();
+    s.p.ile::<Gezgin, _>(|g, p| { g.is_yap(p, true, move |h| { *kilit(&b2) = Some(h); depo::Iptal::default() }, |_, _, _| {}); g.sor(Soru::bilgi("Önceki", "soru"), p); g.kapanis(p) }); s.durul();
+    s.tikla("Durdur ve kapat"); s.dur(20); assert!(s.g(|g| g.kapaniyor && g.sorular.is_empty()));
+    s.p.ile::<Gezgin, _>(|g, p| g.disaridan(Some(yazi(&k.join("a klasör"))), p)); s.bekle();
+    let h = kilit(&b).take().unwrap(); h(isler::IsDurum::Bitti(depo::Sonuc::default())); s.dur(20); s.0.zaman_ileri(5100.0); s.dur(20);
+    assert!(s.p.acik(), "istenen klasör kapanan pencereye gitmez"); assert_eq!(s.g(|g| g.sekmeler.len()), 2);
+}
+/// Uzak liste arayüzde kurulmaz; tazeleme, parçalar gelirken seçimi ve listeyi bozmaz.
+#[test] fn uzak_parcalar() {
+    let (_k, y) = uc_satir("uzakparca"); let s = ac(&[y], 1200.0, 700.0);
+    let oge = |a: String| depo::Oge { yol: format!("ftp://s/{a}"), ad: a, ..Default::default() };
+    let basla = |nasil| s.p.ile::<Gezgin, _>(|g, p| { let y = g.yer_mut(); let no = y.no; y.bilet += 1; let ayni = nasil == sekme::Nasil::Yenile; y.yukleme = Some(sekme::Yukleme { hedef: "ftp://s".into(), nasil, bas: dongu::zaman(), izleyici: None, bekleyen: vec![] }); g.uzak_parcalar(no, ayni, p) }).unwrap();
+    let f = basla(sekme::Nasil::Yeni); let b = std::time::Instant::now();
+    f(depo::Parca::Ogeler((0..50_000).map(|i| oge(format!("dosya {i}"))).collect())); f(depo::Parca::Ogeler(vec![oge("aaa".into())])); f(depo::Parca::Bitti);
+    println!("arayüz: {:?}", b.elapsed());
+    assert!(s.0.bekle(20_000, || s.y(|y| y.yukleme.is_none()))); assert_eq!(s.y(|y| (y.yol.clone(), y.hepsi.len(), y.hepsi[0].ad.clone())), ("ftp://s".into(), 50_001, "aaa".into()));
+    s.p.ile::<Gezgin, _>(|g, _| g.yer_mut().yollari_sec(&["ftp://s/dosya 7".into()]));
+    let f = basla(sekme::Nasil::Yenile); f(depo::Parca::Ogeler(vec![oge("aaa".into())])); s.dur(300); assert_eq!(s.y(|y| y.hepsi.len()), 50_001, "eski liste bitene kadar durur");
+    f(depo::Parca::Ogeler(vec![oge("dosya 7".into())])); f(depo::Parca::Bitti); assert!(s.0.bekle(20_000, || s.y(|y| y.yukleme.is_none())));
+    assert_eq!(s.y(|y| (y.hepsi.len(), y.secili_yollar())), (2, vec!["ftp://s/dosya 7".to_string()]));
+}
+/// En küçük pencerede de soruların düğmeleri görünür.
+#[test] fn sorular_dar() {
+    use isler::*;
+    let (k, _) = uc_satir("soru-dar"); let u = k.join(format!("{} uzun adlı", "çok ".repeat(28))); std::fs::create_dir_all(&u).unwrap(); let ad = format!("{}rapor.txt", "uzun ".repeat(20)); std::fs::write(u.join(&ad), "x").unwrap();
+    let s = ac(&[yazi(&u)], 860.0, 460.0);
+    let gor = |foto: &str, l: &[&str]| { s.dur(300); s.foto(foto); for a in l { let k = s.bul(a).unwrap_or_else(|| panic!("{foto}: {a} yok")); assert!(k.h >= 30.0 && k.alt_y() < 450.0, "{foto}: {a} {k:?}") } s.t(VK_ESCAPE); s.dur(20) };
+    s.tikla(&ad); s.tus(VK_RETURN, false, false, true); gor("dar-ozellik", &["Windows özellikleri…"]);
+    s.p.ile::<Gezgin, _>(|g, p| { let o = soru::Ozellik::ornek(yazi(&u), [("Tür", "Klasör"), ("Konum", &*"çok uzun ".repeat(40)), ("Oluşturulma", "a"), ("Değiştirilme", "b"), ("Son erişim", "c"), ("Öznitelik", "gizli")].map(|(a, b)| (a, b.to_string())).to_vec()); g.sor(Soru::Ozellik(Box::new(o)), p) }); gor("dar-ozellik2", &["Kapat"]);
+    let o = depo::Oge { ad: ad.clone(), yol: yazi(&u.join(&ad)), boyut: 5, tarih: 133_000_000_000_000_000, ..Default::default() };
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::cakisma(Cakisma { kaynak: o.clone(), hedef: o, kalan: 3 }, Box::new(|_, _| {})), p)); gor("dar-cakisma", &["İkisini de tut", "Durdur"]);
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::giris("ftp://ali@ftp.ornek.org".into(), Some("Sunucu bu kullanıcı adını ya da parolayı kabul etmedi.".into()), Box::new(|_| {})), p)); gor("dar-giris", &["Bağlan", "Vazgeç"]);
+    let l = (0..40).map(|i| Arc::new(tara::Satir::yeni(format!("a{i}.txt"), false, 0, 0, 0))).collect();
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::Toplu(soru::Toplu { metin: "yeni #".into(), yollar: vec![], l, var: Default::default(), hazir: Default::default() }), p)); gor("dar-toplu", &["Yeniden adlandır", "Vazgeç"]);
+    s.p.ile::<Gezgin, _>(|g, p| g.sor(Soru::bilgi("Bazı öğeler kopyalanamadı", &"C:\\bir\\dosya.txt: başka bir program kullanıyor\n".repeat(30)), p)); gor("dar-bilgi", &["Tamam"]);
+}
+/// Dağınık arama sonuçlarında Windows menüsü yanlış (eksik) öğelere uygulanmaz.
+#[test] fn diger_secenekler_tek_klasor() {
+    let (k, y) = uc_satir("digermenu"); let s = ac(&[y.clone()], 1200.0, 700.0);
+    let l = Arc::new(vec![Arc::new(tara::Satir { yol: Some(format!(r"{y}\dosya 1.txt")), ..tara::Satir::yeni("dosya 1.txt".into(), false, 0, 0, 0) }), Arc::new(tara::Satir { no: 1, yol: Some(yazi(&k.join("a klasör").join("iç.md"))), ..tara::Satir::yeni("iç.md".into(), false, 0, 0, 0) })]);
+    s.p.ile::<Gezgin, _>(|g, _| { let y = g.yer_mut(); y.kur(l.clone(), l.to_vec()) }); s.durul();
+    let var = |ad: &str| { s.sag_tikla(ad); let m = sahne::sahne_bul::<menu::MenuGorunum>().unwrap(); let v = m.adlar().iter().any(|a| a == "Diğer seçenekler"); m.t(VK_ESCAPE); s.dur(10); v };
+    assert!(var("iç.md")); s.ctrl(VK_A); assert!(!var("iç.md"));
+}
+#[test] fn bos_metin() {
+    let (k, y) = uc_satir("bosmetin"); std::fs::write(k.join("0.txt"), "").unwrap();
+    let s = ac(&[y], 1200.0, 700.0); s.tikla("0.txt");
+    assert!(s.0.bekle(5000, || s.g(|g| matches!(g.oniz.icerik, Icerik::Simge(_)) && g.oniz.ek.as_ref().is_some_and(|e| e.1 == "Dosya boş"))));
+}
+/// Sekme kapandıktan sonra, yeni kare çizilmeden gelen sürükleme eski yerlere göre çalışmaz.
+#[test] fn birakma_eski_kare() {
+    let (k, y) = uc_satir("birakeski");
+    let s = ac(&[y, yazi(&k.join("a klasör"))], 1200.0, 700.0);
+    let r = s.bul("Sekme: a klasör").unwrap();
+    for o in [isler::BirakOlay::Uzerinde(r.mx(), r.my()), isler::BirakOlay::Birakildi(vec![r"C:\x".into()], false, r.mx(), r.my())] { s.p.ile::<Gezgin, _>(|g, p| { while g.sekmeler.len() > 1 { g.sekmeler.pop(); g.aktif = 0 } assert!(g.birakma(o, p).is_none()) }).unwrap() }
+}
+#[test] fn kapanirken_is_beklenir() {
+    for bitecek in [true, false] {
+        let (_k, y) = uc_satir(if bitecek { "kapanis" } else { "kapanis2" });
+        let s = ac(&[y], 1200.0, 700.0);
+        let (i, b) = (depo::Iptal::default(), Arc::new(std::sync::Mutex::new(None::<isler::Bildir>)));
+        let (i2, b2) = (i.clone(), b.clone());
+        s.p.ile::<Gezgin, _>(|g, p| g.is_yap(p, true, move |h| { *kilit(&b2) = Some(h); i2 }, |_, _, _| {})); s.durul();
+        s.p.ile::<Gezgin, _>(|g, p| g.kapanis(p)); s.durul(); s.tikla("Durdur ve kapat"); s.dur(20);
+        assert!(i.edildi() && s.p.acik(), "iş durmadan kapanmaz");
+        s.p.ile::<Gezgin, _>(|g, p| g.kapanis(p)); s.durul(); assert!(s.g(|g| g.sorular.is_empty()), "ikinci kapatma yeniden sormaz");
+        if bitecek { let h = kilit(&b).take().unwrap(); h(isler::IsDurum::Bitti(depo::Sonuc { tamam: false, ileti: String::new(), yeni: vec![] })); s.dur(20) } else { s.0.zaman_ileri(5100.0); s.dur(20) }
+        assert!(!s.p.acik());
+    }
 }

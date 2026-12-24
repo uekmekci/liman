@@ -43,7 +43,7 @@ impl Gorunum for Gezgin {
             }
             // sekmelerin üstünde teker: yan sekmeye
             Olay::Teker { y, dikey, .. } if *y < ust::CIZGI && *dikey != 0.0 && self.sorular.is_empty() => { let i = if *dikey > 0.0 { self.aktif.checked_sub(1) } else { Some(self.aktif + 1) }; if let Some(i) = i { self.sekme_sec(i, p) } true }
-            Olay::Tus { tus, ctrl, shift, alt, .. } => self.tus(*tus, *ctrl, *shift, *alt, p),
+            Olay::Tus { tus, ctrl, shift, alt, tekrar } => *tekrar && self.tekrarsiz(*tus, p) || self.tus(*tus, *ctrl, *shift, *alt, p),
             Olay::Yazi(k) => self.harf(*k, p),
             Olay::Boyut | Olay::Tasindi => { self.boyutlandi(p); false }
             Olay::Etkin(true) => { ayarlar::uygula(); self.one_geldi(p); false }
@@ -73,7 +73,7 @@ impl Gezgin {
         match o {
             Uzerinde(x, y) => {
                 let b = if self.sorular.is_empty() { bul(self, x, y) } else { None };
-                let yol_ = b.as_ref().and_then(|(h, _)| match h { Hedef::Klasor(y) if y == yol::PC || y == yol::AG || yol::sunucu(y) => None, Hedef::Klasor(y) => Some(y.clone()), Hedef::Sekme(i) => Some(self.sekmeler[*i].hedef().to_string()).filter(|y| !yol::liste(y)), Hedef::Sik => Some("wbd:sik".into()) });
+                let yol_ = b.as_ref().and_then(|(h, _)| match h { Hedef::Klasor(y) if y == yol::PC || y == yol::AG || yol::sunucu(y) => None, Hedef::Klasor(y) => Some(y.clone()), Hedef::Sekme(i) => self.sekmeler.get(*i).map(|y| y.hedef().to_string()).filter(|y| !yol::liste(y)), Hedef::Sik => Some("wbd:sik".into()) });
                 // listenin kenarında beklerken kayar
                 if let Some(s) = [false, true].into_iter().find(|s| self.hedefler.iter().any(|(k, _, i)| *i == liste_id(*s) && k.icinde(x, y))) {
                     let k = self.hedefler.iter().find(|h| h.2 == liste_id(s)).unwrap().0;
@@ -82,7 +82,7 @@ impl Gezgin {
                 }
                 let id = b.as_ref().filter(|_| yol_.is_some() || matches!(b, Some((Hedef::Sekme(_), _)))).map(|b| b.1);
                 if self.ustunde.map(|u| u.0) != id { self.ustunde = id.map(|i| (i, dongu::zaman())); p.yenile() }
-                if let Some((Hedef::Sekme(i), id)) = b { if i != self.aktif {
+                if let Some((Hedef::Sekme(i), id)) = b { if i != self.aktif && i < self.sekmeler.len() {
                     let (posta, no) = (p.posta::<Gezgin>(), self.sekmeler[i].no);
                     sonra(700, move || posta.gonder(move |g, p| if g.ustunde.is_some_and(|u| u.0 == id && dongu::zaman() - u.1 > 0.65) { if let Some(i) = g.sekmeler.iter().position(|y| y.no == no) { g.sekme_sec(i, p) } }));
                 } }
@@ -94,7 +94,7 @@ impl Gezgin {
                 p.yenile();
                 match bul(self, x, y)?.0 {
                     Hedef::Sik => { let posta = p.posta::<Gezgin>(); is(move || for y in l { if yol::ftp(&y) || std::path::Path::new(&y).is_dir() { posta.gonder(move |g, p| g.sik_degis(y, true, p)) } }) }
-                    h => { let h = match h { Hedef::Sekme(i) => self.sekmeler[i].hedef().to_string(), Hedef::Klasor(y) => y, Hedef::Sik => unreachable!() }; if !yol::liste(&h) && !l.iter().any(|y| yol::icinde(&h, y) || yol::ayni(&yol::ust(y), &h)) { self.aktar(l, h, tasi, p) } }
+                    h => { let h = match h { Hedef::Sekme(i) => self.sekmeler.get(i)?.hedef().to_string(), Hedef::Klasor(y) => y, Hedef::Sik => unreachable!() }; if !yol::liste(&h) && !l.iter().any(|y| yol::icinde(&h, y) || yol::ayni(&yol::ust(y), &h)) { self.aktar(l, h, tasi, p) } }
                 }
                 None
             }
@@ -110,8 +110,6 @@ fn pencere(g: Gezgin, d: &durum::Durum) -> windows::core::Result<Pencere> {
     isler::giris_soran(Arc::new(move |s, h, y| posta.gonder(move |g, p| g.sor(Soru::giris(s, h, y), p))));
     let posta = p.posta::<Gezgin>();
     isler::birakma_bildir(Arc::new(move |d| posta.gonder(move |g, p| g.getirilen(d, p))));
-    let p2 = p.clone();
-    isler::birakma_kur(&p, move |o| p2.ile::<Gezgin, _>(|g, p| g.birakma(o, p)).flatten());
     p.dinle(WM_DEVICECHANGE);
     Ok(p)
 }
@@ -132,11 +130,14 @@ pub fn calistir(yol_: Option<PathBuf>) -> ! {
     let p = match pencere(g, &d) { Ok(p) => p, Err(h) => { ayar::kaydet_satir("hata.txt", &format!("dosyalar penceresi: {h}")); dongu::bitir(1) } };
     p.goster(); // ilk kare: hiçbir klasör okunmadan
     if d.kapli { p.kapla_degis() }
+    // bırakma hedefi kabuk kitaplıklarını yükler: ilk kare yola çıktıktan sonra
+    let p2 = p.clone();
+    isler::birakma_kur(&p, move |o| p2.ile::<Gezgin, _>(|g, p| g.birakma(o, p)).flatten());
     p.ile::<Gezgin, _>(|g, p| g.basla(p));
     let posta = p.posta::<Gezgin>();
     tek::dinle("dosya", move |k| posta.gonder(move |g, p| g.disaridan(k.into_iter().next().filter(|y| !y.is_empty()), p)));
     sistem_dinle(|o| if o == SistemOlay::BizimAyar { ayarlar::yenile() });
-    is(|| { let _ = std::fs::remove_dir_all(std::env::temp_dir().join("WinBarDesktop-ftp")); });
+    if tek::ilk_mi("dosya") { isler::gecici_temizle() } // yanıt vermeyen eski penceremiz varsa dosyaları onundur
     dongu::calistir();
     dongu::bitir(0)
 }

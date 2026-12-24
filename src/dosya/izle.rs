@@ -18,8 +18,12 @@ pub enum Haber {
 type Ver = Box<dyn Fn(Haber) + Send>;
 /// Yaşadığı sürece izler.
 pub struct Izleyici(Arc<Zil>);
-struct Zil(isize);
-impl Drop for Zil { fn drop(&mut self) { unsafe { let _ = CloseHandle(HANDLE(self.0 as _)); } } }
+/// (dur, hazır) olayları.
+struct Zil(isize, isize);
+impl Drop for Zil { fn drop(&mut self) { unsafe { let _ = CloseHandle(HANDLE(self.0 as _)); let _ = CloseHandle(HANDLE(self.1 as _)); } } }
+/// İzleme başlayana (ya da başlayamayacağı anlaşılana) kadar bekletir: klasör ondan sonra okunursa arada değişen öğe kaçmaz.
+pub struct Hazir(Arc<Zil>);
+impl Hazir { pub fn bekle_esz(&self) { unsafe { WaitForSingleObject(HANDLE(self.0.1 as _), 2000); } } }
 impl Drop for Izleyici { fn drop(&mut self) { unsafe { let _ = SetEvent(HANDLE(self.0.0 as _)); } } }
 
 const TAMPON: usize = 16_384; // 64 KB: ağda daha büyüğü reddedilir
@@ -56,6 +60,8 @@ fn kayitlar(b: &[u8]) -> Option<Vec<(u32, String)>> {
         i += sonraki;
     }
 }
+/// Windows öğeyi 8.3 adıyla (`UZUNAD~1.TXT`) bildirmiş olabilir: artık yoksa hangi satır olduğu bilinemez.
+fn kisa(ad: &str) -> bool { ad.len() <= 12 && ad.find('~').is_some_and(|i| i > 0 && ad[i + 1..].starts_with(|c: char| c.is_ascii_digit())) && !ad.contains(|c: char| c.is_lowercase() || c == ' ') }
 /// Kayıtlar → (eski ad, ad): ardışık "eski ad" + "yeni ad" tek değişikliktir; aynı ad bir kez.
 fn topla(l: Vec<(u32, String)>) -> Vec<(Option<String>, String)> {
     let (mut s, mut gorulen, mut eski): (Vec<(Option<String>, String)>, HashSet<String>, Option<String>) = Default::default();
@@ -70,16 +76,23 @@ fn topla(l: Vec<(u32, String)>) -> Vec<(Option<String>, String)> {
 impl Izleyici {
     /// `v`, izleyicinin kendi iş parçacığında çağrılır.
     pub fn yeni(klasor: &str, gizli: bool, v: impl Fn(Haber) + Send + 'static) -> Izleyici {
-        let z = Arc::new(Zil(unsafe { CreateEventW(None, true, false, None) }.map_or(0, |h| h.0 as isize)));
-        let (z2, k) = (z.clone(), klasor.to_string());
-        let _ = std::thread::Builder::new().name("izleyici".into()).stack_size(1 << 18).spawn(move || { VER.with(|x| *x.borrow_mut() = Some(Box::new(v))); unsafe { dongu(&k, gizli, HANDLE(z2.0 as _)) }; kapat(); });
+        let olay = || unsafe { CreateEventW(None, true, false, None) }.map_or(0, |h| h.0 as isize);
+        let z = Arc::new(Zil(olay(), olay()));
+        let (z2, z3, k) = (z.clone(), z.clone(), klasor.to_string());
+        let hazir = |z: &Zil| unsafe { let _ = SetEvent(HANDLE(z.1 as _)); };
+        // iş parçacığı açmak yüklü bilgisayarda onlarca ms sürebiliyor: arayüzde değil, işçide açılır
+        crate::cekirdek::is(move || {
+            let r = std::thread::Builder::new().name("izleyici".into()).stack_size(1 << 18).spawn(move || { crate::cekirdek::dongu::arka_oncelik(); VER.with(|x| *x.borrow_mut() = Some(Box::new(v))); unsafe { dongu(&k, gizli, HANDLE(z2.0 as _), HANDLE(z2.1 as _)) }; hazir(&z2); kapat(); });
+            if r.is_err() { hazir(&z3) }
+        });
         Izleyici(z)
     }
+    pub fn hazir(&self) -> Hazir { Hazir(self.0.clone()) }
 }
 fn ac(k: &str) -> Result<HANDLE> {
     unsafe { let h = CreateFileW(&super::yol::genis(k), FILE_LIST_DIRECTORY.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, None)?; H.set(h.0 as isize); Ok(h) }
 }
-unsafe fn dongu(klasor: &str, gizli: bool, dur: HANDLE) {
+unsafe fn dongu(klasor: &str, gizli: bool, dur: HANDLE, hazir: HANDLE) {
     unsafe {
         isci_hazirla();
         if ac(klasor).is_err() { return } // izlenemeyen yer: F5 ve pencereye dönüş tazeler
@@ -93,6 +106,7 @@ unsafe fn dongu(klasor: &str, gizli: bool, dur: HANDLE) {
         let mut ov = OVERLAPPED { hEvent: io, ..Default::default() };
         let oku = |t: &mut Vec<u32>, ov: &mut OVERLAPPED| ReadDirectoryChangesW(HANDLE(H.get() as _), t.as_mut_ptr() as _, (TAMPON * 4) as u32, false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_ATTRIBUTES, None, Some(ov), None);
         let mut suruyor = oku(&mut t, &mut ov).is_ok();
+        let _ = SetEvent(hazir);
         let (mut bekleyen, mut ilk, mut son, mut kacti) = (Vec::new(), Instant::now(), Instant::now(), false);
         loop {
             let ver_vakti = (son + Duration::from_millis(120)).min(ilk + Duration::from_millis(500));
@@ -119,8 +133,9 @@ unsafe fn dongu(klasor: &str, gizli: bool, dur: HANDLE) {
             }
             if (kacti || !bekleyen.is_empty()) && Instant::now() >= ver_vakti {
                 let l = std::mem::take(&mut bekleyen);
+                kacti |= l.iter().any(|(e, a)| matches!(e, 2 | 4) && kisa(a));
                 if std::mem::take(&mut kacti) { ver(Haber::BastanOku) }
-                else { ver(Haber::Degisti(topla(l).into_iter().map(|(eski, ad)| Degisim { satir: tek_esz(klasor, &ad).filter(|s| gizli || s.oz & GIZLI == 0), eski, ad }).collect())) }
+                else { ver(Haber::Degisti(topla(l).into_iter().map(|(eski, ad)| { let s = tek_esz(klasor, &ad); Degisim { ad: s.as_ref().map_or(ad, |s| s.ad.clone()), satir: s.filter(|s| gizli || s.oz & GIZLI == 0), eski } }).collect())) }
             }
         }
         kapat();
@@ -145,19 +160,22 @@ mod sinama {
         assert_eq!(kayitlar(&b[..20]), None); assert_eq!(kayitlar(&[]), None); assert_eq!(kayitlar(&[9; 64]), None);
         assert_eq!(topla(vec![k(1, "a"), k(3, "a"), k(4, "a"), k(5, "b"), k(3, "a"), k(4, "c")]), [(None, "a".into()), (Some("a".into()), "b".into()), (None, "c".into())]);
     }
+    #[test] fn kisa_adlar() { assert_eq!(["UZUNAD~1.TXT", "~$RAPOR.DOC", "a~1.txt", "UZUN AD~1.T", "A.TXT"].map(kisa), [true, false, false, false, false]); }
     #[test] fn canli_izleme() {
         let d = klasor("izle");
         let l = Arc::new(Mutex::new(Vec::new()));
         let l2 = l.clone();
         let i = Izleyici::yeni(&yazi(&d), false, move |h| kilit(&l2).push(match h { Haber::Degisti(d) => d.into_iter().map(|x| format!("{}{}{}", x.eski.map_or(String::new(), |e| e + ">"), x.ad, x.satir.map_or("-".into(), |s| s.boyut.to_string()))).collect::<Vec<_>>().join(" "), _ => "başka".into() }));
-        std::thread::sleep(Duration::from_millis(150));
-        std::fs::write(d.join("a.txt"), b"abc").unwrap();
-        let bekle = |s: &str| { for _ in 0..300 { if kilit(&l).iter().any(|x| x.contains(s) || x == "başka") { return true } /* yük altında Windows "baştan oku" diyebilir: o da doğru yanıt */ std::thread::sleep(Duration::from_millis(10)); } false };
+        // hazır dendikten sonraki tek değişiklik kaçmaz
+        i.hazir().bekle_esz(); std::fs::write(d.join("a.txt"), b"abc").unwrap();
+        let bekle = |s: &str| { for _ in 0..1500 {
+            if kilit(&l).iter().any(|x| x.contains(s) || x == "başka") { return true } /* yük altında Windows "baştan oku" diyebilir: o da doğru yanıt */ std::thread::sleep(Duration::from_millis(10));
+        } false };
         assert!(bekle("a.txt3"), "{:?}", kilit(&l));
         std::fs::rename(d.join("a.txt"), d.join("b.txt")).unwrap(); assert!(bekle("a.txt>b.txt3"), "{:?}", kilit(&l));
         std::fs::remove_file(d.join("b.txt")).unwrap(); assert!(bekle("b.txt-"), "{:?}", kilit(&l));
         drop(i);
-        std::thread::sleep(Duration::from_millis(60)); std::fs::remove_dir(&d).unwrap(); // tutamaç bırakıldı
+        for _ in 0..500 { if std::fs::remove_dir(&d).is_ok() { break } std::thread::sleep(Duration::from_millis(10)) } // tutamaç bırakıldı
         assert!(!d.exists());
     }
 }
