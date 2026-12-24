@@ -130,7 +130,7 @@ pub fn bosalt_esz() {
     for _ in 0..200 { if kilit(&YAZILAN).is_empty() { return } std::thread::sleep(std::time::Duration::from_millis(10)) }
 }
 /// Gövde rengi: kullanıcının seçtiği ya da duvar kâğıdından.
-pub fn govde(a: &Ayarlar) -> Renk { a.renk.unwrap_or_else(|| gok::govde_rengi(a.duvar)) }
+pub fn govde(a: &Ayarlar) -> Renk { a.renk.map(gok::okunur).unwrap_or_else(|| gok::govde_rengi(a.duvar)) }
 /// Temayı ayarlardan ve gökten kurar. Gök değiştikçe (gün ilerledikçe) yeniden çağrılır.
 pub fn uygula() { let a = al(); pencere::canli_kur(a.canli); tema::kur(gok::simdi().tema(govde(&a))) }
 

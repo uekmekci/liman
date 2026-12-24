@@ -1,6 +1,6 @@
 //! Ayarlar penceresi (kabuk sürecinde). Değişiklik anında uygulanır; üstteki küçük masa sonucu gösterir.
 //! Her ayar `S` listesinde bir satırdır: bölümü, adı, tek cümlelik açıklaması ve denetimi. Arama aynı listeyi süzer.
-use crate::{ayarlar::{self, Ayarlar, RENKLER}, bar::gorunum::ufuk_isareti, cekirdek::*, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
+use crate::{gok, ayarlar::{self, Ayarlar, RENKLER}, bar::gorunum::ufuk_isareti, cekirdek::*, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
 use sehir::{Hata, Yer};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod masa; mod sehir;
@@ -64,13 +64,6 @@ struct AyarGorunum {
     /// Görev çubuğunun gizlenmesi en son ne zaman istendi.
     cubuk_an: f64,
     son_odak: u64,
-}
-
-/// Üstündeki yazılar okunacak kadar koyu (gövde yazısı ≥ 4,5:1).
-fn okunur(r: Renk) -> Renk {
-    let (l, c, h) = r.oklch();
-    let mut l = l.max(0.12);
-    loop { let y = Renk::oklch_den(l, c, h); if t().soluk.ustune(y).karsitlik(y) >= 4.5 || l < 0.14 { return y } l -= 0.01 }
 }
 
 impl AyarGorunum {
@@ -188,9 +181,9 @@ impl AyarGorunum {
         c.dolgu(kod, 8.0, t.kart);
         let hid = kimlik("renk-kodu");
         if c.metin_kutusu(hid, kod.ic2(12.0, 0.0), &mut self.hex, "#RRGGBB", yz(13.0).kod().renk(t.yazi)).degisti {
-            if let Some(r) = Renk::coz(&self.hex) { let o = okunur(r); self.koyuldu = o.yaz() != r.yaz() && r.oklch().0 - o.oklch().0 > 0.01; let y = if self.koyuldu { o } else { r }; ayarlar::degistir(|a| a.renk = Some(y)) }
+            if let Some(r) = Renk::coz(&self.hex) { let o = gok::okunur(r); self.koyuldu = o.yaz() != r.yaz() && r.oklch().0 - o.oklch().0 > 0.01; let y = if self.koyuldu { o } else { r }; ayarlar::degistir(|a| a.renk = Some(y)) }
         }
-        if let Some((l, d, h)) = yeni { let r = okunur(Renk::oklch_den(l, d, h)); self.koyuldu = false; self.hex = r.yaz(); ayarlar::degistir(|a| a.renk = Some(r)) }
+        if let Some((l, d, h)) = yeni { let r = gok::okunur(Renk::oklch_den(l, d, h)); self.koyuldu = false; self.hex = r.yaz(); ayarlar::degistir(|a| a.renk = Some(r)) }
         a.ust(12.0);
         if self.koyuldu { a.ust(6.0); Self::not(c, a, "Üstündeki yazılar okunsun diye biraz koyulaştırıldı.", t.soluk) }
     }
@@ -450,7 +443,7 @@ impl Gorunum for AyarGorunum {
             _ if kay("Saydamlık") => { ayarlar::degistir(|a| a.saydam = (a.saydam + (ok.0 + ok.1) * 0.05).clamp(0.0, 0.9)); true }
             _ if kay("Açıklık") || odak == kimlik("renk-alani") => {
                 let (l, c, h) = ayarlar::govde(&ayarlar::al()).oklch();
-                let r = okunur(if kay("Açıklık") { Renk::oklch_den((l + (ok.0 + ok.1) * 0.01).clamp(0.16, 0.36), c, h) } else { Renk::oklch_den(l, (c + ok.1 * 0.01).clamp(0.0, 0.12), (h + ok.0 * 6.0).rem_euclid(360.0)) });
+                let r = gok::okunur(if kay("Açıklık") { Renk::oklch_den((l + (ok.0 + ok.1) * 0.01).clamp(0.16, 0.36), c, h) } else { Renk::oklch_den(l, (c + ok.1 * 0.01).clamp(0.0, 0.12), (h + ok.0 * 6.0).rem_euclid(360.0)) });
                 self.hex = r.yaz(); ayarlar::degistir(|a| a.renk = Some(r)); true
             }
             _ => match BOLUMLER.iter().position(|b| kimlik(("bolum", b.1)) == odak) {
@@ -571,7 +564,7 @@ mod sinama {
         ac(); assert_eq!(pencereler().iter().filter(|p| p.ile::<AyarGorunum, _>(|_, _| ()).is_some()).count(), 1, "ikinci istek yeni pencere açmaz");
         s.t(VK_ESCAPE); s.durul(); assert!(!s.p.acik());
     }
-    #[test] fn renk_okunur() { for r in [0xFFFFFF, 0xFFEB3B, 0x808080, 0x00FF00, 0x17181D, 0x000000] { let y = okunur(Renk::h(r)); assert!(t().soluk.ustune(y).karsitlik(y) >= 4.5, "{r:06X} → {}", y.yaz()) } for r in RENKLER { assert_eq!(okunur(Renk::h(r)).oklch().0 <= Renk::h(r).oklch().0 + 0.01, true) } }
+    #[test] fn renk_okunur() { for r in [0xFFFFFF, 0xFFEB3B, 0x808080, 0x00FF00, 0x17181D, 0x000000] { let y = gok::okunur(Renk::h(r)); assert!(t().soluk.ustune(y).karsitlik(y) >= 4.5, "{r:06X} → {}", y.yaz()) } for r in RENKLER { assert_eq!(gok::okunur(Renk::h(r)).oklch().0 <= Renk::h(r).oklch().0 + 0.01, true) } }
     #[test] fn goruntuler() {
         sinama_baslat();
         let aksam = [0x2B2350, 0xA8557A, 0xF3A66B]; let gun = [0x3F7FC4, 0x9CC8EA, 0xF2F6FA]; let gece = [0x070B1E, 0x121A3C, 0x2A3566];

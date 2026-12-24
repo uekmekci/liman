@@ -90,10 +90,20 @@ impl Gok {
     /// Arayüz teması: gövde rengi duvar kâğıdından (ya da kullanıcının seçiminden), vurgu ışığın tonundan.
     pub fn tema(&self, govde: Renk) -> Tema {
         let (_, c, h) = self.isik.oklch();
-        Tema { panel: govde, vurgu: Renk::oklch_den(0.80, c.max(0.11), h), ..Tema::koyu() }
+        // kullanıcının seçtiği açık gövdede hata ve vurgu yazısı da okunsun: tonu durur, açılır
+        let k = Tema::koyu();
+        let z = k.uzeri.ustune(govde);
+        let ac = |mut r: Renk| { while r.karsitlik(z) < 4.5 && r.isiklilik() < 0.9 { r = r.karis(Renk::BEYAZ, 0.1) } r };
+        Tema { panel: govde, vurgu: ac(Renk::oklch_den(0.80, c.max(0.11), h)), uyari: ac(k.uyari), ..k }
     }
 }
 
+/// Üstündeki yazılar (imleç altındaki satırda da) okunacak kadar koyu gövde: soluk yazı ≥ 4,5:1.
+pub fn okunur(r: Renk) -> Renk {
+    let (l, c, h) = r.oklch();
+    let (k, mut l) = (Tema::koyu(), l.max(0.12));
+    loop { let y = Renk::oklch_den(l, c, h); let z = k.uzeri.ustune(y); if k.soluk.ustune(z).karsitlik(z) >= 4.5 || l < 0.14 { return y } l -= 0.01 }
+}
 /// Duvar kâğıdının renginden okunur koyu gövde: ton onun, açıklık ve doygunluk bizim.
 pub fn govde_rengi(duvar: Renk) -> Renk {
     let (l, c, h) = duvar.oklch();
@@ -184,6 +194,14 @@ mod sinama {
         for sa in 0..24 { for (e, b) in [(0.0, 0.0), (-33.9, 151.2), (64.1, -21.9), (90.0, 0.0), (41.0, 179.9)] { let g = Gok::hesapla(e, b, G + sa * 3600); assert!((0.0..=1.0).contains(&g.yol) && g.yukseklik.is_finite()); } }
     }
     #[test] fn ay() { assert!((ay_evresi(1_704_067_200 + 25 * 86_400) - 0.5).abs() < 0.04, "25-26 Ocak 2024 dolunay"); assert!(ay_evresi(1_704_067_200 + 40 * 86_400).min(1.0 - ay_evresi(1_704_067_200 + 40 * 86_400)) < 0.05, "9-10 Şubat 2024 yeni ay"); }
+    #[test] fn secilen_govde_okunur() {
+        // elle yazılmış ya da eski sürümden gelen açık renkte beyaz üstüne beyaz yazılmasın; hata yazısı da okunsun
+        for d in [0xFFFFFF, 0xFFEB3B, 0x808080, 0x00FF00, 0x2A665C, 0xB71C1C, 0x000000] {
+            let g = crate::ayarlar::govde(&crate::ayarlar::Ayarlar { renk: Some(Renk::h(d)), ..Default::default() });
+            let t = Gok::hesapla(41.0, 29.0, G).tema(g);
+            for z in [g, t.kart.ustune(g), t.uzeri.ustune(g)] { for (ad, r) in [("yazı", t.yazi), ("soluk", t.soluk), ("uyarı", t.uyari), ("vurgu", t.vurgu)] { let k = r.ustune(z).karsitlik(z); assert!(k >= 4.5, "{d:06X} {ad} {k}") } }
+        }
+    }
     #[test] fn tema_hep_okunur() {
         for d in [0xFFFFFF, 0x000000, 0x808080, 0xE8A58C, 0x2E7D32, 0x1565C0, 0xFFEB3B, 0xB71C1C] {
             let g = govde_rengi(Renk::h(d));

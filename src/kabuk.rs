@@ -46,6 +46,7 @@ struct Kabuk {
     bar: Pencere,
     baslatici: Option<Pencere>, denetim: Option<Pencere>, klasor: Pencere, ad: Pencere, onizleme: Pencere, soru: Pencere,
     acik: Option<PanelTur>,
+    duvar: Option<std::sync::Arc<duvar::Duvar>>,
     masa: Masa,
     /// Çözülen program bilgisi: yol → (exe, kimlik, görünen ad).
     cozum: HashMap<String, konak::Cozum>,
@@ -109,6 +110,15 @@ impl Kabuk {
         let kal = ((gorunum::KALIN + gorunum::PAY + gorunum::KENAR) * o).round() as i32;
         self.bar(|v| { v.yon = Yon::yeni(a.konum); v.en_uzun = (if a.konum >= 2 { h } else { w }) as f32 / o - 2.0 * gorunum::UC; });
         match a.konum { 0 => self.bar.yerlestir(x, y + h - kal, w, kal), 1 => self.bar.yerlestir(x, y, w, kal), 2 => self.bar.yerlestir(x, y, kal, h), _ => self.bar.yerlestir(x + w - kal, y, kal, h) }
+        self.zemin();
+    }
+    /// Barın arkasındaki duvar kâğıdı ne kadar açık? Kâğıt ya da barın yeri değişince ölçülür.
+    fn zemin(&self) {
+        let Some(d) = &self.duvar else { return };
+        let (e, b, o, s) = (pencere::ekran(HWND::default()).0, self.bar.yer(), self.bar.olcek(), self.bar.boyut());
+        let (w, h) = (e.2.max(1) as f32, e.3.max(1) as f32);
+        let (l, sapma) = d.parlaklik(kutu((b.0 - e.0) as f32 / w, (b.1 - e.1) as f32 / h, s.0 * o / w, s.1 * o / h));
+        self.bar(|v| v.zemin = (l + sapma).min(1.0));
     }
     fn bar_yeri(&self) -> BarYeri {
         let (b, o, y) = (self.bar.boyut(), self.bar.olcek(), self.bar.yer());
@@ -516,7 +526,7 @@ pub fn calistir(acilista: &[String]) -> ! {
         baslatici: None, denetim: None, klasor: bagla::<KlasorIcerik>(panel::pencere(KlasorIcerik::yeni(ac, cikar)), &bar), ad: bagla::<AdIcerik>(panel::pencere(AdIcerik::default()), &bar),
         onizleme: bagla::<OnizlemeIcerik>(panel::pencere(OnizlemeIcerik::yeni(|| { sonra(140, || { ile(Kabuk::onizleme_denetle); }); }, || birazdan(|| { ile(|k| k.panel_kapat(false)); }))), &bar),
         soru: bagla::<SoruIcerik>(panel::pencere(SoruIcerik::default()), &bar), bar,
-        acik: None, masa: Masa::default(), cozum: HashMap::new(), simge: HashMap::new(), istenen: HashMap::new(), cagrildi: false, cubuk_gizli: false, cubuk_istek: a.cubuk_gizle, acilis: false, gorulen: None, olcuyor: false, cekil_bakiyor: false,
+        acik: None, duvar: None, masa: Masa::default(), cozum: HashMap::new(), simge: HashMap::new(), istenen: HashMap::new(), cagrildi: false, cubuk_gizli: false, cubuk_istek: a.cubuk_gizle, acilis: false, gorulen: None, olcuyor: false, cekil_bakiyor: false,
     };
     K.with(|x| *x.borrow_mut() = Some(k));
     ile(|k| { k.ogeleri_kur(); k.bar(|v| v.cubuk_gizli = false); k.yerlestir(); k.bar.goster(); });
@@ -535,7 +545,7 @@ pub fn calistir(acilista: &[String]) -> ! {
     birazdan(|| medya::izle(medya_ver));
     // durum, kabuk bir işin ortasındayken de değişebilir (denetim merkezi açılırken): sonraki tura bırak, atlanan çağrıda simge eski kalmasın
     birazdan(|| denetim::ozet_izle(|w, s| birazdan(move || { ile(|k| k.bar(|v| (v.wifi, v.ses) = (w, s))); })));
-    birazdan(|| duvar::izle(|d| { let r = d.renk; if ayarlar::al().duvar != r { ayarlar::degistir(|a| a.duvar = r) } let b = d.bulanik.clone(); ile(|k| k.bar(|v| v.buzlu = Some(b))); }));
+    birazdan(|| duvar::izle(|d| { let r = d.renk; if ayarlar::al().duvar != r { ayarlar::degistir(|a| a.duvar = r) } let b = d.bulanik.clone(); ile(|k| { k.bar(|v| v.buzlu = Some(b)); k.duvar = Some(d); k.zemin() }); }));
     birazdan(|| acilis::oku(|a| { ile(|k| { k.acilis = a; k.bar(|v| v.acilis = a) }); }));
     sistem_dinle(|o| match o {
         SistemOlay::Ekran | SistemOlay::Uyandi => { sonra(400, || { ile(|k| { k.yerlestir(); k.panel_kapat(true) }); }); }
