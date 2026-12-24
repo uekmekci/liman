@@ -242,6 +242,7 @@ mod sinama {
         });
         // Kabuk bildirimleri kendi sırasıyla, yüklü bilgisayarda saniyeler sonra dağıtır; kaydın bittiğini de söylemez: süre tutulmaz, olay beklenir.
         let durul = || { let mut n = 0; while a.recv_timeout(Duration::from_millis(1500)).is_ok() { n += 1 } n };
+        durul(); // klasörün kendi oluşturulması da yüklü bilgisayarda kayıttan sonra gelebiliyor
         assert_eq!(durul(), 0, "değişiklik yokken bildirim");
         let mut ilk = 0;
         while a.recv_timeout(Duration::from_secs(2)).is_err() { ilk += 1; assert!(ilk < 30, "değişiklik bildirilmedi"); std::fs::write(k.join(format!("ilk{ilk}.lnk")), b"x").unwrap(); }
