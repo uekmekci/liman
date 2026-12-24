@@ -7,15 +7,17 @@ use windows::Win32::{Foundation::{HWND, RECT, SIZE}, Graphics::Dwm::*};
 /// DWM küçük görüntüsü; bırakılınca kaydı silinir.
 struct Kucuk { no: isize, boy: SIZE }
 impl Drop for Kucuk { fn drop(&mut self) { unsafe { let _ = DwmUnregisterThumbnail(self.no); } } }
-pub struct OnizlemeIcerik { l: Vec<PencereBilgi>, k: HashMap<isize, Kucuk>, sekme: HashMap<isize, Vec<String>>, en_uzun: f32, pub icerde: bool, /** imleç panelden çıktı */ pub cikti: Box<dyn FnMut()>, pub kapat: Box<dyn FnMut()> }
+pub struct OnizlemeIcerik { l: Vec<PencereBilgi>, k: HashMap<isize, Kucuk>, sekme: HashMap<isize, Vec<String>>, en_uzun: f32, /** panel açık: kapanırken canlı görüntü yeniden kaydedilmez */ canli: bool, pub icerde: bool, /** imleç panelden çıktı */ pub cikti: Box<dyn FnMut()>, pub kapat: Box<dyn FnMut()> }
 const SEKME: f32 = 28.0;
+/// Sütunun en dar hali: bir programın çok penceresi varken (dar ekranda 13'ten çoğu) panel ekrandan taşıp sondakiler erişilmez kalmasın.
+const EN_AZ: f32 = 48.0;
 impl OnizlemeIcerik {
-    pub fn yeni(cikti: impl FnMut() + 'static, kapat: impl FnMut() + 'static) -> OnizlemeIcerik { OnizlemeIcerik { l: vec![], k: HashMap::new(), sekme: HashMap::new(), en_uzun: 1200.0, icerde: false, cikti: Box::new(cikti), kapat: Box::new(kapat) } }
+    pub fn yeni(cikti: impl FnMut() + 'static, kapat: impl FnMut() + 'static) -> OnizlemeIcerik { OnizlemeIcerik { l: vec![], k: HashMap::new(), sekme: HashMap::new(), en_uzun: 1200.0, canli: false, icerde: false, cikti: Box::new(cikti), kapat: Box::new(kapat) } }
     /// Gösterilecek pencereler (en son kullanılan önce) ve kullanılabilir en.
-    pub fn kur(&mut self, l: Vec<PencereBilgi>, en_uzun: f32) { self.k.retain(|h, _| l.iter().any(|p| p.h == *h)); self.sekme.retain(|h, _| l.iter().any(|p| p.h == *h)); (self.l, self.en_uzun) = (l, en_uzun) }
+    pub fn kur(&mut self, mut l: Vec<PencereBilgi>, en_uzun: f32) { l.truncate(((en_uzun - 24.0) / (EN_AZ + 8.0)).max(1.0) as usize); self.k.retain(|h, _| l.iter().any(|p| p.h == *h)); self.sekme.retain(|h, _| l.iter().any(|p| p.h == *h)); (self.l, self.en_uzun) = (l, en_uzun) }
     pub fn sekmeler(&mut self, h: isize, l: Vec<String>) { if self.l.iter().any(|p| p.h == h) { self.sekme.insert(h, l); } }
     pub fn pencereler(&self) -> &[PencereBilgi] { &self.l }
-    fn en(&self) -> f32 { ((self.en_uzun - 24.0) / self.l.len().max(1) as f32 - 8.0).clamp(96.0, 236.0) }
+    fn en(&self) -> f32 { ((self.en_uzun - 24.0) / self.l.len().max(1) as f32 - 8.0).clamp(EN_AZ, 236.0) }
 }
 impl Icerik for OnizlemeIcerik {
     const AD: &'static str = "Açık pencereler";
@@ -27,7 +29,10 @@ impl Icerik for OnizlemeIcerik {
     fn etkinlesir(&self) -> bool { false }
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
         let en = self.en();
-        let ac = c.gec(kimlik("kucuk"), true);
+        // canlı görüntüyü DWM bizim karemizin üstüne basar, panelin kırpması onu kesmez: panel yükselmeden gösterilmez,
+        // kapanırken (kayıt silindi, kareler sürüyor) yeniden kaydedilmez
+        let canli = self.canli && super::panel::acik().is_none_or(|a| a.2 > 0.9);
+        let ac = c.gec(kimlik("kucuk"), canli);
         let a = k.ic2(12.0, 10.0);
         let (mut one, mut kapanan) = (None, None);
         for (i, p) in self.l.iter().enumerate() {
@@ -43,9 +48,9 @@ impl Icerik for OnizlemeIcerik {
             let r = s.ust(en * 0.6);
             c.dolgu(r, 8.0, t().kart);
             // canlı görüntü: DWM çizer, bizim yüzeyin üstüne bindirir
-            let kc = self.k.entry(p.h).or_insert_with(|| kayit(c.p, p.h));
+            let kc = if canli { Some(self.k.entry(p.h).or_insert_with(|| kayit(c.p, p.h))) } else { None };
             let mut yer = r.ic(2.0);
-            if kc.no != 0 && kc.boy.cx > 0 && kc.boy.cy > 0 {
+            if let Some(kc) = kc.filter(|k| k.no != 0 && k.boy.cx > 0 && k.boy.cy > 0) {
                 let o = c.olcek;
                 let q = (yer.w * o / kc.boy.cx as f32).min(yer.h * o / kc.boy.cy as f32).min(1.0);
                 yer = yer.ortala(kc.boy.cx as f32 * q / o, kc.boy.cy as f32 * q / o);
@@ -74,7 +79,8 @@ impl Icerik for OnizlemeIcerik {
         match o { Olay::FareGit { .. } => self.icerde = true, Olay::FareCikti => { self.icerde = false; (self.cikti)() } _ => {} }
         false
     }
-    fn kapandi(&mut self, _p: &Pencere) { self.k.clear(); self.sekme.clear(); self.icerde = false; sekmeler::iptal() }
+    fn acildi(&mut self, _p: &Pencere) { self.canli = true }
+    fn kapandi(&mut self, _p: &Pencere) { self.canli = false; self.k.clear(); self.sekme.clear(); self.icerde = false; sekmeler::iptal() }
 }
 fn kayit(p: &Pencere, h: isize) -> Kucuk {
     if sinamada() { return Kucuk { no: 0, boy: SIZE::default() } }
@@ -105,6 +111,11 @@ mod sinama {
         dur(&s, "Posta");
         s.tikla("Yol tarifi"); assert_eq!(*k.borrow(), 1);
         panel::kapat::<OnizlemeIcerik>(&p); s.durul(); p.kapat(); s.durul();
+        // çok pencere: hepsi panele sığar (dar ekran, 30 pencere)
+        let p = panel::pencere(OnizlemeIcerik::yeni(|| {}, || {}));
+        let b_ = p.ile::<panel::Panel<OnizlemeIcerik>, _>(|v, _| { v.i.kur((0..30).map(|i| pb(100 + i, &format!("Pencere {i}"))).collect(), 911.0); (v.i.boyut(), v.i.pencereler().len()) }).unwrap();
+        assert!(b_.0.0 <= 911.0 && b_.1 >= 15, "{b_:?}");
+        p.kapat(); b.durul();
         // klasör
         let l = Rc::new(RefCell::new(vec![]));
         let (l1, l2) = (l.clone(), l.clone());

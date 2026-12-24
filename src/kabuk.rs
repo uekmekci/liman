@@ -119,7 +119,8 @@ impl Kabuk {
         let sabit = sabitler();
         let l = ogeler(&sabit, &self.masa, &self.bar.ile::<BarGorunum, _>(|v, _| v.ogeler.clone()).unwrap_or_default(), &self.cozum);
         let l: Vec<Oge> = l.into_iter().map(|mut o| { self.doldur(&mut o.u); for x in &mut o.u.uyeler { self.doldur(x) } o }).collect();
-        self.bar(|v| v.ogeler = l);
+        // pencere listesi başlık değişiminde de gelir (saat gösteren uçbirim, çalan parçayı yazan tarayıcı): bar değişmediyse çizilmez
+        if self.bar.ile::<BarGorunum, _>(|v, _| if v.ogeler != l { v.ogeler = l; true } else { false }) == Some(true) { self.bar.yenile() }
     }
     fn istenebilir(&mut self, k: String) -> bool { let z = zaman(); let e = self.istenen.get(&k).is_none_or(|t| z - t > 20.0); if e { self.istenen.insert(k, z); } e }
     /// Bilinen exe, kimlik ve simgeyi koyar; bilinmeyeni ister.
@@ -139,7 +140,8 @@ impl Kabuk {
         if self.masa.durum == OnDurum::TamEkran { if self.bar.gorunur() { self.panel_kapat(true); self.bar.gizle() } return }
         let cek = self.masa.durum == OnDurum::Kapli && self.cubuk_gizli && !self.cagrildi && self.acik.is_none();
         let ortulu = self.masa.durum != OnDurum::Masaustu && !self.masa.masaustu;
-        self.bar(|v| { v.cekili = cek; v.cizgi = a.cizgi; v.saat = match a.bar_saat { 0 => self.masa.durum == OnDurum::Kapli || ortulu && a.saat_stil == 2, 1 => true, _ => false } });
+        let y = (cek, a.cizgi, match a.bar_saat { 0 => self.masa.durum == OnDurum::Kapli || ortulu && a.saat_stil == 2, 1 => true, _ => false });
+        if self.bar.ile::<BarGorunum, _>(|v, _| if (v.cekili, v.cizgi, v.saat) != y { (v.cekili, v.cizgi, v.saat) = y; true } else { false }) == Some(true) { self.bar.yenile() }
         if !self.bar.gorunur() { self.bar.goster() }
         self.olc();
         self.soruyu_getir_sonra();
@@ -470,7 +472,8 @@ pub fn calistir(acilista: &[String]) -> ! {
     ile(Kabuk::ayar_degisti);
     birazdan(|| pencereler::izle(|m| { masaustu::durum(&m); ile(|k| { let d = m.durum != k.masa.durum; let on = m.on != k.masa.on && m.on != 0 && !bizim(m.on); k.masa = m; if on && k.acik.is_some_and(|a| !matches!(a, PanelTur::Onizleme | PanelTur::Soru)) && k.disari_gecildi() { k.panel_kapat(false) } if d { k.cagrildi = false } k.ogeleri_kur(); k.gorunurluk(); if k.acik == Some(PanelTur::Onizleme) { let l: Vec<_> = k.onizleme.ile::<panel::Panel<OnizlemeIcerik>, _>(|v, _| v.i.pencereler().to_vec()).unwrap_or_default(); if !l.iter().any(|p| k.masa.pencereler.iter().any(|q| q.h == p.h)) { k.panel_kapat(false) } } }); }));
     birazdan(|| medya::izle(medya_ver));
-    birazdan(|| denetim::ozet_izle(|w, s| { ile(|k| k.bar(|v| (v.wifi, v.ses) = (w, s))); }));
+    // durum, kabuk bir işin ortasındayken de değişebilir (denetim merkezi açılırken): sonraki tura bırak, atlanan çağrıda simge eski kalmasın
+    birazdan(|| denetim::ozet_izle(|w, s| birazdan(move || { ile(|k| k.bar(|v| (v.wifi, v.ses) = (w, s))); })));
     birazdan(|| duvar::izle(|d| { let r = d.renk; if ayarlar::al().duvar != r { ayarlar::degistir(|a| a.duvar = r) } let b = d.bulanik.clone(); ile(|k| k.bar(|v| v.buzlu = Some(b))); }));
     birazdan(|| acilis::oku(|a| { ile(|k| { k.acilis = a; k.bar(|v| v.acilis = a) }); }));
     sistem_dinle(|o| match o {
@@ -557,6 +560,12 @@ mod sinama {
         assert!(gosterge_koy(&mut e, g(41, 1, "Bellek: 5,3 / 16,0 GB")));
         assert!(gosterge_koy(&mut e, g(7, 2, "İşlemci: %7"))); assert_eq!(e.as_ref().unwrap().ipucu, "İşlemci: %7", "tür değişince eski liste gider");
         assert!(gosterge_koy(&mut e, None) && !gosterge_koy(&mut e, None));
+    }
+    #[test] fn baslik_degisimi() {
+        // başlığını durmadan değiştiren program barı yeniden çizdirmez: öğeler aynı kalır
+        let m = |b: &str| Masa { pencereler: vec![PencereBilgi { baslik: b.into(), ..p(1, r"C:\x.exe", "") }], on: 1, ..Default::default() };
+        let l = ogeler(&[], &m("a"), &[], &HashMap::new());
+        assert!(ogeler(&[], &m("a — 12:01"), &l, &HashMap::new()) == l);
     }
     #[test] fn surumler() { assert!(yeni_mi("3.0.1", "3.0.0") && yeni_mi("3.10.0", "3.9.9") && !yeni_mi("3.0.0", "3.0.0") && !yeni_mi("2.2.0", "3.0.0")); }
     #[test] fn dikkat_ve_acilis() {

@@ -10,7 +10,7 @@ use crate::{cekirdek::*, gok};
 use windows_numerics::Vector2;
 
 /// Bardaki bir öğe ve o anki durumu.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Oge {
     pub u: Uyg, pub sabitli: bool,
     /// Açık pencereleri (en son kullanılan önce).
@@ -164,7 +164,7 @@ impl BarGorunum {
     pub fn disaridan_birak(&mut self, p: &Pencere) { if let Some(s) = self.surukle.take() { self.birak(s, p) } }
     fn birak(&mut self, s: Surukle, p: &Pencere) {
         if let Some((i, _)) = s.birles {
-            let h = self.ogeler[i].u.clone();
+            let Some(h) = self.ogeler.get(i).map(|o| o.u.clone()) else { return }; // panelden sürüklenirken liste değişmiş olabilir
             if h.klasor() { self.sabit_degis(p, |l| klasore(l, &s.u, Some(&h.yol))) }
             else { self.sabit_degis(p, |l| { if !sabitli(l, &h) { l.push(h.clone()) } klasore(l, &h, None); let k = l.iter().find(|x| x.klasor() && sabitli(&x.uyeler, &h)).map(|k| k.yol.clone()); if let Some(k) = k { klasore(l, &s.u, Some(&k)) } }) }
             return;
@@ -250,7 +250,7 @@ pub fn oge_ciz(c: &Ciz, k: Kutu, u: &Uyg, opak: f32) {
         for (i, x) in u.uyeler.iter().take(4).enumerate() { oge_ciz(c, c.px_kutu(kutu(k.x + p + (i % 2) as f32 * (b + k.w * 0.08), k.y + p + (i / 2) as f32 * (b + k.w * 0.08), b, b)), x, opak) }
     } else if let Some((_, _, s, r)) = kisayol(&u.yol) { karo(c, k, *s, Renk::h(*r), opak) }
     else if let Some(r) = &u.simge { c.resim(k, r, opak) }
-    else { c.dolgu(k, k.w * 0.27, t().secili.alfa(opak)); c.yazi(k, &u.ad.chars().next().unwrap_or('?').to_uppercase().to_string(), yz(k.h * 0.5).kalin(600).orta().renk(t().yazi.alfa(opak))); }
+    else { c.dolgu(k, k.w * 0.27, t().secili.alfa(opak)); c.yazi(k, &match u.ad.chars().next().unwrap_or('?') { 'i' => "İ".to_string(), h => h.to_uppercase().to_string() }, yz(k.h * 0.5).kalin(600).orta().renk(t().yazi.alfa(opak))); }
 }
 
 /// Cam küre içinde su seviyesi: pil, bellek, işlemci.
@@ -482,8 +482,8 @@ impl Gorunum for BarGorunum {
                 c.yazi(yz2, &alt, yz(b(11.0)).renk(tm.soluk));
                 if md.sure > 0.0 {
                     let r = kutu(a.x, c.px(a.my() + b(16.0)), a.w - 8.0, 2.0);
-                    c.dolgu(r, 1.0, Renk::BEYAZ.alfa(0.18)); c.dolgu(Kutu { w: (r.w * kn / md.sure).max(2.0), ..r }, 1.0, Renk::BEYAZ.alfa(0.85));
-                    if md.caliyor { c.sonra(1000) }
+                    c.dolgu(r, 1.0, Renk::BEYAZ.alfa(0.18)); c.dolgu(Kutu { w: (r.w * kn / md.sure).max(2.0).min(r.w.max(2.0)), ..r }, 1.0, Renk::BEYAZ.alfa(0.85));
+                    if md.caliyor && !dongu::oturum_kilitli() { c.sonra(1000) } // kilit ekranının ardında saniyede bir çizilmez; kilit açılınca her pencere yenilenir
                 }
                 for (s, ad, x) in [(simge::ONCEKI, "Önceki", -1), (if md.caliyor { simge::DURAKLAT } else { simge::OYNAT }, if md.caliyor { "Duraklat" } else { "Oynat" }, 0), (simge::SONRAKI, "Sonraki", 1)] { let h = dg.sol(b(28.0)).ortala(b(28.0), b(28.0)); if c.simge_dugme(h, s, ad).tik { self.yap(Eylem::Medya(x), &p) } }
             }
@@ -503,7 +503,7 @@ impl Gorunum for BarGorunum {
             let e = c.bolge_ayrinti(kimlik("saat"), k, Imlec::Ok, false, "Saat", Rol::Bilgi);
             c.ipucu(&e, &gok::tarih_yaz(gok::unix()));
             c.yazi(k, &gok::saat_yaz(gok::unix()), yz(b(if yon.dikey() { 13.0 } else { 16.0 })).baslik().kalin(500).esit().orta());
-            c.sonra(1000 * (60 - gok::unix().rem_euclid(60)) as u32 + 50);
+            if !dongu::oturum_kilitli() { c.sonra(1000 * (60 - gok::unix().rem_euclid(60)) as u32 + 50) }
         }
         let en = ort + y.ic - b(8.0) - y.denetim;
         let e = c.bolge_ayrinti(kimlik("denetim"), hucre(y.denetim, en), Imlec::El, true, "Denetim merkezi", Rol::Dugme);
