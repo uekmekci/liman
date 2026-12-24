@@ -30,7 +30,7 @@ impl Icerik for KlasorIcerik {
             let mut ic = h.ic(6.0);
             let sk = ic.ust(48.0);
             oge_ciz(c, c.px_kutu(sk.ortala(40.0, 40.0)), u, 1.0);
-            c.yazi(ic, &u.ad, yz(12.0).orta().ustte());
+            c.yazi(ic, &u.ad, yz(12.0).orta().ustte().sar(14.0)); // "Ekran görüntüsü", "Son komutu tekrarla": iki satır
             if e.tik { tik = Some(u.clone()) }
             if let Some(_) = e.surukle { if let Some(f) = c.fare() { let y = c.p.ekranda(kutu(f.x, f.y, 0.0, 0.0)); kabuk::komut(Komut::Surukle(u.clone(), (y.0, y.1))); self.suruklenen = Some(i) } }
             if e.birakti && self.suruklenen.take().is_some() { kabuk::komut(Komut::SurukleBirak) }

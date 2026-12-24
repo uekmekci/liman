@@ -119,6 +119,13 @@ mod sinama {
         sahne_bul::<menu::MenuGorunum>().unwrap().tikla("Klasörden çıkar"); s.durul();
         assert_eq!(*l.borrow(), ["aç Paint", "çıkar Edge"]);
         panel::kapat::<KlasorIcerik>(&p); s.durul(); p.kapat(); s.durul();
+        // uzun adlar iki satıra sığar, kesilmez
+        let p = panel::pencere(KlasorIcerik::yeni(|_| {}, |_| {}));
+        p.ile::<panel::Panel<KlasorIcerik>, _>(|v, _| v.i.k = Uyg { ad: "Kısayollar".into(), uyeler: crate::bar::model::KISAYOLLAR.iter().map(|k| Uyg::yeni("", k.0)).collect(), ..Default::default() });
+        panel::ac::<KlasorIcerik>(&p, yer, 250.0, 0.5);
+        let s = Sahne::al(p.clone()); b.durul();
+        masa(&[&b.p, &p]).kaydet(Path::new("target/klasor-uzun.png"));
+        panel::kapat::<KlasorIcerik>(&p); s.durul(); p.kapat(); s.durul();
         // ad verme
         let p = panel::pencere(AdIcerik::default());
         let l3 = l.clone();
