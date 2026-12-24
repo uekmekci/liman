@@ -21,14 +21,26 @@ pub fn ekle(ad: String, adim: Adim) { let mut y = kilit(&YIGIN); y.ileri.clear()
 pub fn geri_adi() -> Option<String> { kilit(&YIGIN).geri.last().map(|k| k.ad.clone()) }
 pub fn yinele_adi() -> Option<String> { kilit(&YIGIN).ileri.last().map(|k| k.ad.clone()) }
 
+/// Kutuyla ilgili adımın bugünkü yolları.
+fn yollari(a: &Adim) -> Vec<String> { match a { Adim::Sil(l) => l.iter().map(|k| k.yol.clone()).collect(), Adim::Yeni(l) => l.iter().map(|o| o.k.yol.clone()).collect(), _ => vec![] } }
 pub fn uygula(i: &Is, geri: bool) -> Sonuc {
+    // üst üste basılan Ctrl+Z'ler sırayla: ikisi aynı anda yürüse sonraki adım öncekinin bitmemiş işine dokunurdu
+    let Some(_sira) = Sira::al(i, vec!["geri al".into()]) else { return olmadi("Durduruldu") };
     let k = { let mut y = kilit(&YIGIN); if geri { y.geri.pop() } else { y.ileri.pop() } };
     let Some(mut k) = k else { return olmadi(if geri { "Geri alınacak işlem yok" } else { "Yinelenecek işlem yok" }) };
     i.yaz(if geri { "Geri alınıyor" } else { "Yineleniyor" }, -1.0, k.ad.clone());
+    let once = yollari(&k.adim);
     let r = if geri { geri_adim(i, &mut k.adim) } else { ileri_adim(i, &mut k.adim) };
     match r {
-        Ok(yeni) => { let s = oldu(format!("{}: {}", if geri { "Geri alındı" } else { "Yinelendi" }, k.ad), yeni); let mut y = kilit(&YIGIN); if geri { y.ileri.push(k) } else { y.geri.push(k) } s }
-        Err(e) => olmadi(format!("{}: {e}", if geri { "Geri alınamadı" } else { "Yinelenemedi" })),
+        Ok(yeni) => { let ek = once.iter().zip(yollari(&k.adim)).find(|(a, b)| *a != b).map_or(String::new(), |(a, b)| format!(". “{}” adı dolu olduğundan “{}” adını aldı", son_ad(a), son_ad(&b))); let s = oldu(format!("{}: {}{ek}", if geri { "Geri alındı" } else { "Yinelendi" }, k.ad), yeni); let mut y = kilit(&YIGIN); if geri { y.ileri.push(k) } else { y.geri.push(k) } s }
+        Err(e) => {
+            // durdurulan adım yerinde kalır, kalanı yeniden denenebilir; yarım kalan yeniden silmenin kutuya gidenleri geri alınabilir
+            if let Adim::Tasi(l) = &mut k.adim { l.retain(|(e, y)| var(if geri { y } else { e })) }
+            let mut y = kilit(&YIGIN);
+            match &k.adim { Adim::Sil(l) => if !geri && !l.is_empty() && l.iter().all(|k| k.yer.as_ref().is_some_and(|y| var(y))) { y.geri.push(k) }, _ if i.dur() => if geri { y.geri.push(k) } else { y.ileri.push(k) }, _ => {} }
+            drop(y);
+            olmadi(format!("{}: {e}", if geri { "Geri alınamadı" } else { "Yinelenemedi" }))
+        }
     }
 }
 type Sonucu = std::result::Result<Vec<String>, String>;
@@ -43,12 +55,21 @@ fn geri_adim(i: &Is, a: &mut Adim) -> Sonucu {
 fn ileri_adim(i: &Is, a: &mut Adim) -> Sonucu {
     match a {
         Adim::Sil(l) => { let y: Vec<String> = l.iter().map(|k| k.yol.clone()).collect(); if let Some(y) = y.iter().find(|y| !var(y)) { return Err(format!("bulunamadı: {}", son_ad(y))) } if let Some((e, _)) = kutu::engel(i, &y) { return Err(e) } let (a, h) = kutu::at(i, &y); *l = a; h.into_iter().next().map_or(Ok(vec![]), Err) }
-        Adim::Yeni(l) => koy(&l.iter().map(|o| o.k.clone()).collect::<Vec<_>>()),
+        Adim::Yeni(l) => { let mut k: Vec<Kutuda> = l.iter().map(|o| o.k.clone()).collect(); let r = koy(&mut k); for (o, k) in l.iter_mut().zip(k) { o.k = k } r }
         Adim::Tasi(l) => tasi(i, l),
         Adim::Ad(l) => ad(l),
     }
 }
-fn koy(l: &[Kutuda]) -> Sonucu { match kutu::geri_koy(l).into_iter().next() { Some(h) => Err(h), None => Ok(l.iter().map(|k| k.yol.clone()).collect()) } }
+/// Kutudakileri yerine koyar. Adını bu arada başkası aldıysa ikisi de durur: dönen öğe ` (2)` ekli ad alır.
+fn koy(l: &mut [Kutuda]) -> Sonucu {
+    for k in l.iter_mut().filter(|k| var(&k.yol)) {
+        let Some(r) = k.yer.clone().filter(|r| var(r)).or_else(|| kutu::bul(&k.yol)) else { continue };
+        let u = ust_klasor(&k.yol).to_string();
+        k.yol = birlestir(&u, &bos_ad(son_ad(&k.yol), klasor_mu(&r), |a| var(&birlestir(&u, a))));
+        k.yer = Some(r);
+    }
+    match kutu::geri_koy(l).into_iter().next() { Some(h) => Err(h), None => Ok(l.iter().map(|k| k.yol.clone()).collect()) }
+}
 fn ad(l: &[(String, String)]) -> Sonucu { kopya::adlandir(l).map(|_| l.iter().map(|x| x.1.clone()).collect()).map_err(|e| e.1) }
 /// Önce bütün çiftler denetlenir: biri bile olmuyorsa hiçbiri taşınmaz.
 fn tasi(i: &Is, l: &[(String, String)]) -> Sonucu {
@@ -70,7 +91,8 @@ fn at(i: &Is, l: &mut [Olusan]) -> Sonucu {
     let hata = if kutu::var_mi(&ilk) {
         if let Some((e, _)) = kutu::engel(i, &yollar) { return Err(e) }
         let (a, h) = kutu::at(i, &yollar);
-        for o in l.iter_mut() { if let Some(k) = a.iter().find(|k| k.yol == o.k.yol) { o.k = k.clone() } }
+        let mut a: std::collections::HashMap<String, Kutuda> = a.into_iter().map(|k| (k.yol.clone(), k)).collect();
+        for o in l.iter_mut() { if let Some(k) = a.remove(&o.k.yol) { o.k = k } }
         h
     } else {
         for n in &var { let o = &l[*n]; if o.iz.is_some_and(|z| z.boyut > 0 || z.adet > 1) && !ayni_mi(&o.kaynak, &o.iz) { return Err(format!("“{}” bu sürücüde ancak kalıcı silinebilir ve özgünü yerinde değil", son_ad(&o.k.yol))) } }

@@ -3,7 +3,7 @@
 //! Windows'un motoru sığmayan öğeyi sessizce KALICI siler: önce kutunun yeri ve büyüklüğü denetlenir (`engel`), sonra her öğenin
 //! gerçekten kutuya gideceği motorun kendisinden doğrulanır (`PreDeleteItem`), gitmeyecekse iş durdurulur.
 use super::{ortak::*, *};
-use std::{collections::HashMap, sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::Duration};
+use std::{collections::{HashMap, HashSet}, sync::{Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::Duration};
 use windows::{Win32::{Foundation::*, Security::{Authorization::ConvertSidToStringSidW, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser}, Storage::FileSystem::*, System::{Com::*, Registry::*, Threading::*}, UI::{Shell::*, WindowsAndMessaging::{EnumThreadWindows, GetClassNameW, GetShellWindow, PostMessageW, WM_CLOSE}}}, core::*};
 
 /// Kutudaki öğe: özgün yolu ve (biliniyorsa) kutudaki `$R…` yolu.
@@ -117,13 +117,15 @@ pub fn at(i: &Is, yollar: &[String]) -> (Vec<Kutuda>, Vec<String>) {
     bitti.store(true, Relaxed);
     let s = std::mem::take(&mut *kilit(&o));
     // kabuk yolu kendi yazımıyla döndürür; geri alma bizim yolumuzla eşleşsin
-    let atilan: Vec<Kutuda> = s.atilan.into_iter().map(|k| match yollar.iter().find(|y| ayni(y, &k.yol)) { Some(y) => Kutuda { yol: y.clone(), ..k }, None => k }).collect();
+    let bizimki: HashMap<String, &String> = yollar.iter().map(|y| (anahtar(y.trim_end_matches('\\')), y)).collect();
+    let atilan: Vec<Kutuda> = s.atilan.into_iter().map(|k| match bizimki.get(&anahtar(&k.yol)).copied() { Some(y) => Kutuda { yol: y.clone(), ..k }, None => k }).collect();
     let bizim = |k: u32| if k == KALICI { "geri dönüşüm kutusuna alınamadı, kalıcı olarak silindi".to_string() } else if k == 0x80004004 || k == 0x80270000 { "geri dönüşüm kutusuna alınamadı".to_string() } else { hata_metni(k) };
     if !i.dur() {
         if kapandi.load(Relaxed) { hatalar.push("Seçilenler geri dönüşüm kutusuna sığmıyor".into()) }
         hatalar.extend(s.hatalar.into_iter().map(|(y, k)| if matches!(k, 32 | 0x80270024 | 0x80270027) { hata_satiri(&y, 32) } else { format!("{}: {}", son_ad(&y), bizim(k)) }));
         if let (Err(e), true) = (r, atilan.len() < yollar.len() && hatalar.is_empty()) { hatalar.push(bas(bizim(kod(&e)))) }
-        if hatalar.is_empty() && let Some(y) = yollar.iter().find(|y| !atilan.iter().any(|k| k.yol == **y) && var(y)) { hatalar.push(format!("{}: geri dönüşüm kutusuna alınamadı", son_ad(y))) }
+        let giden: HashSet<&String> = atilan.iter().map(|k| &k.yol).collect();
+        if hatalar.is_empty() && let Some(y) = yollar.iter().find(|y| !giden.contains(y) && var(y)) { hatalar.push(format!("{}: geri dönüşüm kutusuna alınamadı", son_ad(y))) }
     }
     (atilan, hatalar)
 }

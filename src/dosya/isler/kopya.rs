@@ -35,14 +35,18 @@ pub fn klasore(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool) -> Olan {
     let mut o = Olan::default();
     let mut ciftler = Vec::new();
     match oznitelik(hedef) { Ok(a) if a & FILE_ATTRIBUTE_DIRECTORY.0 != 0 => {}, Ok(_) => { o.hatalar.push(format!("{}: klasör değil", son_ad(hedef))); return o }, Err(k) => { o.hatalar.push(hata_satiri(hedef, k)); return o } }
+    // hedef ve bütün üstleri. Ağ yolunda ad yetmez: `\\bu-pc\pay` ile `D:\pay` aynı klasör olabilir; "üzerine yaz" ile taşımak tek kopyayı silerdi.
+    // (İki yerel yolda dosya kimliğine bakılmaz: kopyalanmış disklerde numaralar da aynıdır.)
     let hg = gercek(hedef).unwrap_or_else(|| hedef.into());
+    let kimlik = |y: &str| dosya_kimligi(y).ok().filter(|k| k.1 != 0).map(|k| (k.0, k.1));
+    let zincir: Vec<_> = std::iter::successors(Some(&*hg), |y| Some(ust_klasor(y)).filter(|u| !u.is_empty())).map(|y| (anahtar(y.trim_end_matches('\\')), kimlik(y))).collect();
+    let zincirde = |g: &str| { let (a, k) = (anahtar(g.trim_end_matches('\\')), if ag_yolu(g) || ag_yolu(&hg) { kimlik(g) } else { None }); zincir.iter().position(|z| z.0 == a || (k.is_some() && k == z.1)) };
     let mut alinan = HashSet::new();
     for k in kaynaklar {
         let b = match bilgi(k) { Ok(b) => b, Err(e) => { o.hatalar.push(hata_satiri(k, e)); continue } };
-        let ayni_yer = gercek(ust_klasor(k)).is_some_and(|u| ayni(&u, &hg));
-        if b.oge.klasor && !b.baglanti && let Some(kg) = gercek(k) {
-            let (kg, hg) = (anahtar(kg.trim_end_matches('\\')), anahtar(hg.trim_end_matches('\\')));
-            if hg == kg || hg.starts_with(&format!("{kg}\\")) { o.hatalar.push(format!("{}: klasör kendi içine {}", b.oge.ad, if tasi { "taşınamaz" } else { "kopyalanamaz" })); continue }
+        let ayni_yer = gercek(ust_klasor(k)).is_some_and(|u| zincirde(&u) == Some(0));
+        if b.oge.klasor && !b.baglanti && gercek(k).is_some_and(|g| zincirde(&g).is_some()) {
+            o.hatalar.push(format!("{}: klasör kendi içine {}", b.oge.ad, if tasi { "taşınamaz" } else { "kopyalanamaz" })); continue
         }
         if ayni_yer && tasi { o.hatalar.push(format!("{}: zaten bu klasörde", b.oge.ad)); continue }
         let dolu = |a: &str| alinan.contains(&anahtar(a)) || var(&birlestir(hedef, a));
@@ -114,7 +118,7 @@ pub fn kos(i: &Is, ciftler: Vec<(String, String)>, tasi: bool) -> Olan {
         plan = kalan;
     }
     if !plan.is_empty() && !o.vazgecti { aktar(i, &plan, tasi, ne, &mut o, &mut bozuk) }
-    if tasi { for k in bos_kalacak.iter().rev() { unsafe { let _ = RemoveDirectoryW(&w(k)); } } } // birleşen klasör ancak boşaldıysa gider
+    if tasi { for k in bos_kalacak.iter().rev() { let _ = bosu_sil(k); } } // birleşen klasör ancak boşaldıysa gider
     o.vazgecti |= i.dur();
     o.tamam = if o.vazgecti { let bitti: HashSet<&String> = o.yeni.iter().map(|y| &y.0).collect(); ciftler.iter().enumerate().filter(|(n, c)| !bozuk[*n] && bitti.contains(&c.0)).count() } else { (0..ciftler.len()).filter(|n| !bozuk[*n] && !atlanan.contains(n)).count() };
     o.sec = ciftler.iter().enumerate().filter(|(n, _)| !bozuk[*n]).map(|(_, c)| c.1.clone()).filter(|h| var(h)).collect();
@@ -175,11 +179,11 @@ fn aktar(i: &Is, plan: &[Kalem], tasi: bool, ne: &'static str, o: &mut Olan, boz
         sayac.dosya.fetch_add(1, Relaxed);
     };
     let iplik = dk.iplik.min(dh.iplik).min(dosyalar.len());
-    if iplik <= 1 { isle() } else { std::thread::scope(|s| for _ in 0..iplik { s.spawn(|| { i.kaydol(); isle() }); }) }
+    if iplik <= 1 { isle() } else { std::thread::scope(|s| for _ in 0..iplik { s.spawn(|| { dongu::arka_oncelik(); i.kaydol(); isle() }); }) }
     // ---- klasör tarihleri; taşımada boşalan kaynak klasörler
     for (j, k) in plan.iter().enumerate().rev().filter(|(j, k)| k.k.klasor && sonuc[*j].load(Relaxed) == 1) {
         if !k.baglanti { klasor_tarihi(&k.k, &k.hedef) }
-        if tasi && !i.dur() && let Err(e) = unsafe { RemoveDirectoryW(&w(&k.k.yol)) } && kod(&e) != 145 { kilit(&hatalar).push((j, hata_satiri(&k.k.yol, kod(&e)))) }
+        if tasi && !i.dur() && let Err(e) = bosu_sil(&k.k.yol) && e != 145 { kilit(&hatalar).push((j, hata_satiri(&k.k.yol, e))) }
     }
     let mut h = hatalar.into_inner().unwrap_or_default();
     h.sort_by_key(|x| x.0);
@@ -236,14 +240,22 @@ fn dosya(i: &Is, k: &Kalem, ek: COPYFILE_FLAGS, s: &Sayac) -> std::result::Resul
 }
 /// Sürücüler arası taşımada kaynağı siler; ancak kopya aynı boy ve tarihte VE kaynak bu arada değişmemişse.
 fn kaynagi_birak(k: &Kalem) -> std::result::Result<(), u32> {
-    use std::os::windows::fs::MetadataExt;
-    let m = |y: &str| std::fs::metadata(uzun(y)).map(|m| (m.file_size(), m.last_write_time() as i64)).map_err(|e| iok(&e));
-    let (a, b) = (m(&k.k.yol)?, m(&k.hedef)?);
+    let (a, b) = (dosya_kimligi(&k.k.yol)?, dosya_kimligi(&k.hedef)?);
+    if (a.0, a.1) == (b.0, b.1) && a.1 != 0 && !k.baglanti { return Err(183) } // başka yoldan bakılan aynı dosya: silinse geriye hiçbir şey kalmaz
+    let (a, b) = ((a.2, a.3), (b.2, b.3));
     if a.0 != b.0 || (a.1 - b.1).abs() > 20_000_000 || (!k.baglanti && (a.0 != k.k.boyut || a.1 != k.k.tarih)) { return Err(DEGISTI) }
     if a.0 >= BUYUK && let Ok(f) = std::fs::OpenOptions::new().write(true).open(uzun(&k.hedef)) { let _ = f.sync_all(); } // elektrik kesilirse iki taraf birden gitmesin
     sil_bir(&k.k.yol, false)
 }
 
+/// Boş klasörü siler. Simgesi değiştirilmiş klasör salt okunurdur ve silinmez: özellik kaldırılıp denenir, yine olmuyorsa geri konur.
+pub fn bosu_sil(y: &str) -> std::result::Result<(), u32> {
+    let sil = || unsafe { RemoveDirectoryW(&w(y)) }.map_err(|e| kod(&e));
+    match sil() {
+        Err(5) => { let a = oznitelik(y)?; salt_okunuru_kaldir(y); sil().inspect_err(|_| unsafe { let _ = SetFileAttributesW(&w(y), FILE_FLAGS_AND_ATTRIBUTES(a)); }) }
+        r => r,
+    }
+}
 /// Tek dosya, bağlantı ya da boş klasör; salt okunurluk ve anlık kilitler aşılır.
 fn sil_bir(y: &str, klasor: bool) -> std::result::Result<(), u32> {
     #[cfg(test)] assert!(y.contains(r"\target\sinama\"), "sınama kendi alanının dışında silemez");
@@ -291,10 +303,15 @@ pub fn adlandir(ciftler: &[(String, String)]) -> std::result::Result<(), (Vec<(S
     let dolasik = ciftler.iter().any(|(e, y)| !ayni(e, y) && kaynak.contains(&anahtar(y)));
     let mut ara: HashMap<&str, String> = HashMap::new();
     let mut biten = Vec::new();
-    let geri_koy = |ara: &HashMap<&str, String>| for (e, g) in ara { let _ = yerinden_al(g, e, false); };
-    if dolasik { for (e, _) in ciftler { let g = birlestir(ust_klasor(e), &format!(".{}.wbd-ad", rastgele())); if let Err(k) = yerinden_al(e, &g, false) { geri_koy(&ara); return yok(hata_satiri(e, k)) } ara.insert(e, g); } }
+    // geri dönemeyen olursa geçici adı söylenir: dosya gizli adla sessizce kaybolmasın
+    let geri_koy = |ara: &HashMap<&str, String>, mut s: String| { for (e, g) in ara { if yerinden_al(g, e, false).is_err() { s += &format!("; “{}” şimdilik “{}” adıyla duruyor", son_ad(e), son_ad(g)) } } s };
+    if dolasik { for (e, _) in ciftler { let g = birlestir(ust_klasor(e), &format!(".{}.wbd-ad", rastgele())); if let Err(k) = yerinden_al(e, &g, false) { return yok(geri_koy(&ara, hata_satiri(e, k))) } ara.insert(e, g); } }
     for (e, y) in ciftler {
-        if let Err(k) = yerinden_al(ara.get(&**e).map_or(e, |g| g), y, false) { geri_koy(&ara); return Err((biten, hata_satiri(e, k))) }
+        if let Err(k) = yerinden_al(ara.get(&**e).map_or(e, |g| g), y, false) {
+            // dolaşık adlarda bitenler başkasının eski adında durur: önce onlar geçici ada çekilir, sonra herkes eski adına döner
+            if dolasik { for (e, y) in ciftler.iter().take(biten.len()) { let g = birlestir(ust_klasor(e), &format!(".{}.wbd-ad", rastgele())); if yerinden_al(y, &g, false).is_ok() { ara.insert(e, g); } } biten.clear() }
+            return Err((biten, geri_koy(&ara, hata_satiri(e, k))))
+        }
         ara.remove(&**e);
         biten.push((e.clone(), y.clone()));
     }

@@ -46,13 +46,26 @@ pub fn gercek(yol: &str) -> Option<String> {
 }
 pub fn oznitelik(yol: &str) -> std::result::Result<u32, u32> { let a = unsafe { GetFileAttributesW(&w(yol)) }; if a == INVALID_FILE_ATTRIBUTES { Err(son_hata()) } else { Ok(a) } }
 /// Orada bir şey var mı? Erişim izni olmasa da "var" sayılır.
-pub fn var(yol: &str) -> bool { !matches!(oznitelik(yol), Err(2 | 3 | 53 | 67)) }
+/// Başka her hata (çıkarılmış sürücü, kopmuş ağ, geçersiz ad) "yok"tur: yoksa boş ad arayan döngü hiç bitmez.
+pub fn var(yol: &str) -> bool { matches!(oznitelik(yol), Ok(_) | Err(5 | 32 | 33 | 225 | 303 | 395 | 1392 | 1920)) }
+/// Birimin seri numarası, dosya numarası, boy ve yazılma zamanı. İki yolun ilk ikisi eşitse aynı dosyadır.
+pub fn dosya_kimligi(yol: &str) -> std::result::Result<(u32, u64, u64, i64), u32> {
+    unsafe {
+        let h = CreateFileW(&w(yol), FILE_READ_ATTRIBUTES.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None).map_err(|e| kod(&e))?;
+        let mut b = BY_HANDLE_FILE_INFORMATION::default();
+        let r = GetFileInformationByHandle(h, &mut b).map_err(|e| kod(&e));
+        let _ = CloseHandle(h);
+        r.map(|_| (b.dwVolumeSerialNumber, (b.nFileIndexHigh as u64) << 32 | b.nFileIndexLow as u64, (b.nFileSizeHigh as u64) << 32 | b.nFileSizeLow as u64, ft(b.ftLastWriteTime)))
+    }
+}
+/// `gercek`ten gelen yol ağda mı?
+pub fn ag_yolu(g: &str) -> bool { g.starts_with(r"\\?\UNC\") }
 pub fn klasor_mu(yol: &str) -> bool { oznitelik(yol).is_ok_and(|a| a & FILE_ATTRIBUTE_DIRECTORY.0 != 0) }
 /// Yeni ad: `ad (2).uz`, `ad (3).uz`… `dolu` olmayan ilki.
 pub fn bos_ad(ad: &str, klasor: bool, mut dolu: impl FnMut(&str) -> bool) -> String {
     let (g, u) = if klasor { (ad, "") } else { govde_uzanti(ad) };
     if !dolu(ad) { return ad.into() }
-    (2..).map(|i| format!("{g} ({i}){u}")).find(|a| !dolu(a)).unwrap_or_default()
+    (2..10_000).map(|i| format!("{g} ({i}){u}")).find(|a| !dolu(a)).unwrap_or_else(|| ad.into()) // hepsi "dolu" (izin yok): asıl adla denensin, hatayı motor söylesin
 }
 /// Aynı klasöre kopya: `ad - Kopya.uz`, `ad - Kopya (2).uz`.
 pub fn kopya_adi(ad: &str, klasor: bool, dolu: impl FnMut(&str) -> bool) -> String { let (g, u) = if klasor { (ad, "") } else { govde_uzanti(ad) }; bos_ad(&format!("{g} - Kopya{u}"), klasor, dolu) }
@@ -395,6 +408,7 @@ pub mod sinama {
         (l.0.clone().unwrap(), l.1.clone())
     }
 
+    #[test] fn bos_ad_hep_biter() { assert_eq!(bos_ad("a.txt", false, |_| true), "a.txt"); assert!(!var(r"Q:\yok\a") && !var(&format!(r"{}\a<b>|", alan("bosad")))); assert_eq!(bos_ad("a.txt", false, |a| a != "a (3).txt"), "a (3).txt") }
     #[test] fn yollar() {
         assert_eq!(uzun(r"C:\a").to_str(), Some(r"\\?\C:\a")); assert_eq!(uzun(r"\\pc\pay\x").to_str(), Some(r"\\?\UNC\pc\pay\x")); assert_eq!(uzun("C:").to_str(), Some(r"\\?\C:\")); assert_eq!(uzun("C:/a/b").to_str(), Some(r"\\?\C:\a\b"));
         assert_eq!([r"C:\a\b", r"C:\a", r"C:\", r"\\pc\pay\x", r"\\pc\pay"].map(ust_klasor), [r"C:\a", r"C:\", "", r"\\pc\pay", ""]);
