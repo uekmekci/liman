@@ -8,12 +8,13 @@ pub fn klasor() -> &'static PathBuf {
     static K: OnceLock<PathBuf> = OnceLock::new();
     K.get_or_init(|| {
         if let Some(k) = std::env::var_os("WBD_KLASOR") { let k = PathBuf::from(k); let _ = fs::create_dir_all(&k); return k }
-        let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default();
+        let exe = exe_klasoru();
         let dene = exe.join(format!(".yaz{}", std::process::id()));
         if fs::write(&dene, b"").is_ok() { let _ = fs::remove_file(&dene); return exe }
         yerel().clone()
     })
 }
+fn exe_klasoru() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 /// Makineye ve kullanıcıya özel klasör: %LOCALAPPDATA%\\Win Bar Desktop.
 pub fn yerel() -> &'static PathBuf {
     static K: OnceLock<PathBuf> = OnceLock::new();
@@ -32,10 +33,13 @@ pub enum Okuma { Yok, Metin(String), Okunamadi }
 pub fn oku_dosya(y: &Path) -> Okuma {
     for d in 0..6 {
         match fs::read(y) {
-            Ok(b) => return Okuma::Metin(match String::from_utf8(b) {
-                Ok(s) => s.trim_start_matches('\u{feff}').to_string(),
-                Err(h) => { let _ = fs::copy(y, y.with_extension("bozuk")); String::from_utf8_lossy(h.as_bytes()).into_owned() } // bozuk bayt yüzünden dosya atılmaz
-            }),
+            Ok(b) => {
+                if let Some(o) = kilit(&OKUNAMAYAN).as_mut() { o.remove(y); } // daha önce tutuluyordu, artık içeriği elimizde: yeniden yazılabilir
+                return Okuma::Metin(match String::from_utf8(b) {
+                    Ok(s) => s.trim_start_matches('\u{feff}').to_string(),
+                    Err(h) => { let _ = fs::copy(y, y.with_extension("bozuk")); eski_kodlama(h.as_bytes()) } // bozuk bayt yüzünden dosya atılmaz
+                })
+            }
             Err(h) if matches!(h.kind(), io::ErrorKind::NotFound) => return Okuma::Yok,
             Err(_) if d < 5 => std::thread::sleep(Duration::from_millis(20 << d)), // OneDrive, antivirüs: birazdan bırakır (toplam ~0,6 sn)
             Err(_) => {}
@@ -44,13 +48,38 @@ pub fn oku_dosya(y: &Path) -> Okuma {
     kilit(&OKUNAMAYAN).get_or_insert_default().insert(y.to_path_buf());
     Okuma::Okunamadi
 }
+/// UTF-8 olmayan dosya: elle düzenlenip Not Defteri'nin "Unicode" (UTF-16) ya da "ANSI" kaydıyla kaydedilmiş. Türkçe harfler kaybolmaz.
+fn eski_kodlama(b: &[u8]) -> String {
+    let u16lar = |f: fn([u8; 2]) -> u16| String::from_utf16_lossy(&b[2..].chunks_exact(2).map(|c| f([c[0], c[1]])).collect::<Vec<_>>());
+    if b.starts_with(&[0xFF, 0xFE]) { return u16lar(u16::from_le_bytes) }
+    if b.starts_with(&[0xFE, 0xFF]) { return u16lar(u16::from_be_bytes) }
+    use windows::Win32::Globalization::*;
+    unsafe {
+        let sayfa = match GetACP() { CP_UTF8 => 1254, s => s };
+        let n = MultiByteToWideChar(sayfa, Default::default(), b, None);
+        let mut u = vec![0u16; n.max(0) as usize];
+        MultiByteToWideChar(sayfa, Default::default(), b, Some(&mut u));
+        if u.is_empty() { String::from_utf8_lossy(b).into_owned() } else { String::from_utf16_lossy(&u) }
+    }
+}
 /// Tercih dosyasını okur; yoksa ya da okunamıyorsa None (okunamayan dosyanın üzerine bu çalışmada yazılmaz).
-pub fn oku(ad: &str) -> Option<String> { match oku_dosya(&yol(ad)) { Okuma::Metin(m) => Some(m), _ => None } }
+pub fn oku(ad: &str) -> Option<String> {
+    match oku_dosya(&yol(ad)) {
+        Okuma::Metin(m) => Some(m),
+        // exe'nin klasörüne yazılamıyor ama ayarlar orada duruyor (salt okunur paylaşım, sonradan kısıtlanan klasör): oradakiyle başla
+        Okuma::Yok if klasor() == yerel() => match oku_dosya(&exe_klasoru().join(ad)) { Okuma::Metin(m) => Some(m), _ => None },
+        _ => None,
+    }
+}
 /// Yarım kalmış dosya bırakmadan yazar: önce geçici dosya, sonra yerine taşı. Arka planda çağır.
 pub fn yaz(ad: &str, icerik: &str) -> bool { yaz_dosya(&yol(ad), icerik.as_bytes()) }
 pub fn yaz_dosya(h: &Path, icerik: &[u8]) -> bool {
-    if kilit(&OKUNAMAYAN).as_ref().is_some_and(|o| o.contains(h)) { return false }
-    let g = PathBuf::from(format!("{}.{}.yeni", h.display(), std::process::id())); // süreçlerimiz birbirinin geçici dosyasına yazmasın
+    if kilit(&OKUNAMAYAN).as_ref().is_some_and(|o| o.contains(h)) { return hata_yaz(h, Some("dosya okunamadığı için üzerine yazılmadı".into())) }
+    static SIRA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    // süreçlerimiz ve iş parçacıklarımız birbirinin geçici dosyasına yazmasın; ad, yol gösterilebilir olmasa da bozulmaz
+    let mut g = h.as_os_str().to_owned();
+    g.push(format!(".{}.{}.yeni", std::process::id(), SIRA.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let g = PathBuf::from(g);
     let t = || -> io::Result<()> {
         let mut f = fs::File::create(&g)?;
         f.write_all(icerik)?;
@@ -59,10 +88,21 @@ pub fn yaz_dosya(h: &Path, icerik: &[u8]) -> bool {
         for d in 0.. { match fs::rename(&g, h) { Err(h) if d < 5 && matches!(h.raw_os_error(), Some(5 | 32 | 33)) => std::thread::sleep(Duration::from_millis(20 << d)), s => return s } }
         Ok(())
     };
-    let s = t().is_ok();
-    if !s { let _ = fs::remove_file(&g); }
-    s
+    let s = t();
+    if s.is_err() { let _ = fs::remove_file(&g); }
+    hata_yaz(h, s.err().map(|h| match h.kind() { io::ErrorKind::PermissionDenied => "yazma izni yok ya da başka bir program tutuyor".into(), io::ErrorKind::StorageFull => "disk dolu".into(), io::ErrorKind::NotFound => "klasör yok".into(), _ => h.to_string() }))
 }
+static KAYIT_HATASI: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+/// Son yazmanın sonucunu saklar; yeni bir hata bir kez kayda geçer. Dönen: yazıldı mı.
+fn hata_yaz(h: &Path, neden: Option<String>) -> bool {
+    let mut k = kilit(&KAYIT_HATASI);
+    let Some(n) = neden else { if k.as_ref().is_some_and(|k| k.0 == h) { *k = None } return true };
+    let yeni = Some((h.to_path_buf(), n));
+    if *k != yeni { let ad = h.file_name().unwrap_or_default().to_string_lossy(); kaydet_satir("hata.txt", &format!("{ad} kaydedilemedi: {}", yeni.as_ref().unwrap().1)); *k = yeni }
+    false
+}
+/// Kaydedilemeyen son dosya ve nedeni ("ayarlar.txt kaydedilemedi: disk dolu"); sonraki başarılı yazmada kalkar. Ayarlar neden kalıcı olmuyor, kullanıcı bilsin.
+pub fn kayit_hatasi() -> Option<String> { kilit(&KAYIT_HATASI).as_ref().map(|(y, n)| format!("{} kaydedilemedi: {n}", y.file_name().unwrap_or_default().to_string_lossy())) }
 // yerel küçük durum dosyaları: diske boşaltma beklenmez (süreç çökmesine dayanması yeter)
 pub fn yerel_oku(ad: &str) -> Option<String> { fs::read_to_string(yerel_yol(ad)).ok() }
 pub fn yerel_yaz(ad: &str, m: &str) -> bool { fs::write(yerel_yol(ad), m).is_ok() }
@@ -109,6 +149,33 @@ mod sinama {
         assert_eq!(oku_dosya(&y), Okuma::Okunamadi);
         drop(k);
         assert!(!yaz_dosya(&y, b"bos")); assert_eq!(fs::read(&y).unwrap(), b"a=\xFE1");
+        assert!(kayit_hatasi().unwrap().contains("okunamadığı"));
+        // artık okunabiliyor: içeriği elde, yeniden yazılır
+        assert!(matches!(oku_dosya(&y), Okuma::Metin(_))); assert!(yaz_dosya(&y, b"a=2")); assert_eq!(kayit_hatasi(), None);
         let _ = fs::remove_file(&y);
+    }
+    #[test] fn kodlamalar() {
+        crate::cekirdek::sinama_baslat();
+        let y = yerel_yol("sinama-kodlama-ğş.txt");
+        let m = "sehir=İstanbul Ağrı\r\n";
+        for b in [[&[0xFF, 0xFE][..], &m.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()].concat(), [&[0xFE, 0xFF][..], &m.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<_>>()].concat()] {
+            fs::write(&y, &b).unwrap(); assert_eq!(oku_dosya(&y), Okuma::Metin(m.into()), "UTF-16 kaydedilen ayar dosyası bozuk okunurdu");
+        }
+        if matches!(unsafe { windows::Win32::Globalization::GetACP() }, 1254 | 65001) { fs::write(&y, b"\xDDzmir \xF0\xFE").unwrap(); assert_eq!(oku_dosya(&y), Okuma::Metin("İzmir ğş".into())); }
+        for b in [&[0xFF, 0xFE][..], &[0xFF, 0xFE, 1], &[0xFF], &[0x81]] { fs::write(&y, b).unwrap(); assert!(matches!(oku_dosya(&y), Okuma::Metin(_))) }
+        for u in ["txt", "bozuk"] { let _ = fs::remove_file(y.with_extension(u)); }
+    }
+    /// Aynı dosyaya aynı anda yazan iki iş: sonuç birinin tam içeriğidir, geçici dosya kalmaz. Yazılamayan yerde neden söylenir.
+    #[test] fn ayni_anda_yazma() {
+        crate::cekirdek::sinama_baslat();
+        let k = yerel_yol("sinama-yaz"); let _ = fs::remove_dir_all(&k); fs::create_dir_all(&k).unwrap();
+        let y = k.join("a.txt");
+        std::thread::scope(|s| for i in 0..4u8 { let y = &y; s.spawn(move || for _ in 0..15 { yaz_dosya(y, &vec![b'a' + i; 20_000 + i as usize]); }); });
+        let b = fs::read(&y).unwrap();
+        assert!(b.iter().all(|x| *x == b[0]) && b.len() == 20_000 + (b[0] - b'a') as usize, "iki yazma karıştı: {} bayt", b.len());
+        assert_eq!(fs::read_dir(&k).unwrap().count(), 1, "geçici dosya kaldı");
+        assert!(!yaz_dosya(&k.join("yok").join("b.txt"), b"x")); assert_eq!(kayit_hatasi().as_deref(), Some("b.txt kaydedilemedi: klasör yok"));
+        fs::create_dir(k.join("yok")).unwrap(); assert!(yaz_dosya(&k.join("yok").join("b.txt"), b"x")); assert_eq!(kayit_hatasi(), None);
+        let _ = fs::remove_dir_all(&k);
     }
 }
