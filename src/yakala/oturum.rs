@@ -12,7 +12,7 @@ pub const EN_AZ: i32 = 8;
 pub enum Arac { Tasi, Ciz(Tip), Silgi }
 /// Oturumdan dışarı istenen iş.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Cikis { Vazgec, Kopyala, Kaydet, Farkli, Igne, Oku, Gecikme(u32), RenkKopyala(String) }
+pub enum Cikis { Vazgec, /** ekran düzeni değişti */ DuzenDegisti, Kopyala, Kaydet, Farkli, Igne, Oku, Gecikme(u32), RenkKopyala(String) }
 
 /// Çekimler arasında hatırlananlar (yakala.txt).
 #[derive(Clone, Debug, PartialEq)]

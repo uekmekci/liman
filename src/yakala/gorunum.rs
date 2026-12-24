@@ -59,10 +59,11 @@ fn cubuk_yeri(ekran: Kutu, s: Kutu, w: f32, h: f32) -> (Kutu, Kutu, bool) {
     let raf = |x: f32, y: f32| kutu(x, y, RAF, CUBUK);
     let altta = y == alt;
     let (dik, ters) = if altta { (k.alt_y() + PAY, y - r) } else { (y - r, k.alt_y() + PAY) };
-    // üst üste sığmazsa çubuğun yanına, orası da darsa seçimin üstüne
+    // üst üste sığmazsa çubuğun yanına, orası da darsa seçimin öbür yanına, en son içine
     if sigar(dik, CUBUK) { (k, raf(x, dik), false) }
     else if x - 8.0 - RAF >= e.x { (k, raf(x - 8.0 - RAF, y), true) }
     else if k.sag_x() + 8.0 + RAF <= e.sag_x() { (k, raf(k.sag_x() + 8.0, y), false) }
+    else if altta && s.y - 10.0 - CUBUK >= e.y { (k, raf((s.sag_x() - RAF).max(e.x), s.y - 10.0 - CUBUK), true) }
     else { (k, raf(x, ters), false) }
 }
 
@@ -195,7 +196,11 @@ impl Gorunum for Yuzey {
         }
 
         // 3. seçim çizgisi, ölçü, tutamaklar
-        let tum = dip(acik);
+        let mut tum = dip(acik);
+        // ekranın kenarına dayanan çizgi dışarıda kalmasın
+        let ic = 3.0;
+        if acik.x == yer.x { tum.x += ic; tum.w -= ic } if acik.y == yer.y { tum.y += ic; tum.h -= ic }
+        if acik.sag() == yer.sag() { tum.w -= ic } if acik.alt() == yer.alt() { tum.h -= ic }
         let hedef_isik = if boyutlaniyor || matches!(o.islem, Islem::Alan { .. }) { n(fare.x.clamp(tum.x, tum.sag_x()), fare.y.clamp(tum.y, tum.alt_y())) } else { n(tum.x + tum.w * (0.06 + 0.88 * g.yol), tum.y) };
         let (ix, iy) = (kimlik("isik-x"), kimlik("isik-y"));
         if boyutlaniyor || o.secim.is_none() { c.gi.yay_kur(ix, hedef_isik.x); c.gi.yay_kur(iy, hedef_isik.y) }
@@ -236,7 +241,8 @@ impl Gorunum for Yuzey {
                 let h = CUBUK + (sira.len() as f32 - 1.0) * (DUGME + 4.0);
                 let (b, rk, saga) = cubuk_yeri(tam, dip(s), w, h);
                 let ck = c.px_kutu(b);
-                if b.y < tum.y { ust_dolu = Some(b) }
+                if b.y < tum.y { ust_dolu = Some(b.x) }
+                if raf.is_some() && rk.y < tum.y && ust_dolu.is_none() { ust_dolu = Some(rk.x) }
                 // çizerken çubuğun altına da girilebilsin: solar, tıklama almaz
                 if cizilir { o.cubuklar.push((i, ck)); eylem = self.cubuk(c, o, ck, &sira) }
                 if let Some(t) = raf.filter(|_| cizilir) { if t.renkli() || t.kalinlikli() { let (rk, e) = raf_ciz(c, o, t, rk, saga); o.cubuklar.push((i, rk)); eylem = eylem.or(e) } }
@@ -245,7 +251,7 @@ impl Gorunum for Yuzey {
             let (en, d) = (dip(s), yz(13.0).baslik().kalin(500).esit());
             let m = format!("{} × {}", s.w, s.h);
             let w = olc(&m, d).0;
-            let ustte = en.y >= 40.0 && ust_dolu.is_none_or(|b: Kutu| en.x.max(8.0) + w + 12.0 < b.x);
+            let ustte = en.y >= 40.0 && ust_dolu.is_none_or(|x| en.x.max(8.0) + w + 24.0 < x);
             if o.ekran_no((s.x, s.y)) == i {
                 let kk = if ustte { kutu(en.x.max(8.0) - 1.0, en.y - 32.0, w + 18.0, 24.0) } else { kutu(en.x.max(0.0) + 10.0, en.y.max(0.0) + 10.0, w + 18.0, 24.0) };
                 c.dolgu(kk, 8.0, t().panel.alfa(0.92));
@@ -347,6 +353,8 @@ impl Gorunum for Yuzey {
             // Esc, odak bize verilmediyse genel kısayol olarak gelir
             Olay::Ileti { m, .. } if *m == windows::Win32::UI::WindowsAndMessaging::WM_HOTKEY => { self.cik(Cikis::Vazgec); true }
             Olay::Kapat => { self.cik(Cikis::Vazgec); true }
+            // ekran takıldı, çıkarıldı ya da ölçek değişti: donmuş resim artık masaya oturmuyor
+            Olay::Sistem(SistemOlay::Ekran) if !sinamada() => { if !ekranlar().iter().map(|e| (e.0, e.1)).eq(o.ekranlar.iter().map(|e| (e.yer, e.olcek))) { self.cik(Cikis::DuzenDegisti) } false }
             _ => false,
         }
     }
@@ -724,6 +732,16 @@ pub mod sinama {
         assert!(d.s[1].var("Kopyala (Ctrl+C)") && !d.s[0].var("Kopyala (Ctrl+C)"));
         kaydet(&d.s[1], "dar");
         d.o.borrow_mut().secim = None; d.s[1].fare(200.0, 300.0); kaydet(&d.s[1], "dar-serit");
+        gok::ani_sabitle(None);
+    }
+    /// Kare süresi: 4K'da fareyi izleyen büyüteç ve araç çubuğu. Eşik gevşek; asıl sayı ekrana yazılır.
+    #[test] fn kare_suresi() {
+        sinama_baslat(); saatte(12.0, 0x3A4A6B);
+        for (w, h) in [(1920, 1080), (3840, 2160)] {
+            let d = kur(vec![sahte_ekran(px(0, 0, w, h), 1.5, vec![px(330, 170, 860, 620)])], vec![], Tercih::default(), (700, 500));
+            let olc = |ad: &str| { let mut l: Vec<_> = (0..30).map(|i| { d.o.borrow_mut().fare = (400 + i * 9, 400 + i * 5); let t = std::time::Instant::now(); d.s[0].p.ciz_kare(); t.elapsed().as_secs_f64() * 1e3 }).collect(); l.sort_by(f64::total_cmp); println!("{w}x{h} {ad}: {:.1} ms", l[15]); assert!(l[15] < 60.0) };
+            olc("seçmeden önce"); d.o.borrow_mut().sec(px(300, 200, 900, 500)); olc("araç çubuğu");
+        }
         gok::ani_sabitle(None);
     }
 }
