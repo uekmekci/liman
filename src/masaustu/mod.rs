@@ -79,19 +79,26 @@ fn yerler(ekran: (f32, f32), cizgi: f32, boy: f32, saat_var: bool, bar: u8) -> Y
     let x = orta.min(kart_x - 32.0 - cizgi);
     if !saat_var || x >= sol { Yer { cizgi: (x.max(sol).min(orta.max(0.0)), y), kart: (kart_x, 110.0) } } else { Yer { cizgi: (orta.max(sol - 16.0), y), kart: (((ekran.0 - kart::EN) / 2.0).max(sol - 16.0), y + 72.0) } }
 }
+/// Saatin boyu: seçilen; dar ve kısa ekranda (1366×768 %150) hava kartını ekranın altına itiyorsa sığan en büyüğü.
+fn sigan_boyut(ekran: (f32, f32), a: &ayarlar::Ayarlar, kart_boy: f32) -> u8 {
+    let alt = ekran.1 - if a.konum == 0 { 76.0 } else { 16.0 };
+    if !a.hava || a.saat_stil == 2 { return a.saat_boyut }
+    (1..=a.saat_boyut).rev().find(|b| { let s = saat::olcu(a.saat_stil, *b); yerler(ekran, s.cizgi, s.boy, true, a.konum).kart.1 + kart_boy <= alt }).unwrap_or(0)
+}
 /// Pencereleri ayarlara ve ekrana göre yerleştirir, gösterir, gizler.
 fn yerlestir() {
     let Some(p) = pencereler() else { return };
     let (a, (ex, ey, ew, eh)) = (ayarlar::al(), pencere::ekran(HWND::default()).0);
     let o = p.saat.olcek();
-    let s = saat::olcu(a.saat_stil, a.saat_boyut);
+    let kh = kart::boy(a.hava_dar);
+    saat::BOYUT.set(sigan_boyut((ew as f32 / o, eh as f32 / o), &a, kh));
+    let s = Saat::olcu();
     let saat_var = a.saat_stil != 2;
     let y = yerler((ew as f32 / o, eh as f32 / o), s.cizgi, s.boy, saat_var, a.konum);
     OLCEK.set(o);
     let px = |v: f32| (v * o).round() as i32;
     let koy = |p: &Pencere, x: f32, y: f32, w: f32, h: f32| p.yerlestir(ex + px(x), ey + px(y), px(w), px(h));
     if saat_var { koy(&p.saat, y.cizgi.0 - s.kenar, y.cizgi.1 - s.ust, s.cizgi + 2.0 * s.kenar, s.ust + s.alt) }
-    let kh = kart::boy(a.hava_dar);
     koy(&p.kart, y.kart.0, y.kart.1, kart::EN, kh);
     koy(&p.golge, y.kart.0 - GOLGE_PAY, y.kart.1 - GOLGE_PAY, kart::EN + 2.0 * GOLGE_PAY, kh + 2.0 * GOLGE_PAY);
     murekkep();
@@ -106,7 +113,7 @@ fn yerlestir() {
 fn murekkep() {
     let (Some(p), Some(d)) = (pencereler(), DUVAR.with(|d| d.borrow().clone())) else { return };
     let ((x, y), o, (ex, ey, ew, eh)) = (p.saat.yer(), p.saat.olcek(), pencere::ekran(HWND::default()).0);
-    let (s, ew, eh) = (saat::olcu(ayarlar::al().saat_stil, ayarlar::al().saat_boyut), ew as f32, eh as f32);
+    let (s, ew, eh) = (Saat::olcu(), ew as f32, eh as f32);
     let k = kutu(((x - ex) as f32 + s.kenar * o) / ew, ((y - ey) as f32 + (s.ust - s.boy) * o) / eh, s.cizgi * o / ew, (s.boy + s.alt) * o / eh);
     let (l, s) = d.parlaklik(k);
     p.saat.ile::<Saat, _>(|v, _| { v.zemin(l, s, d.renk); v.arka = Some((d, [(x - ex) as f32 / ew, (y - ey) as f32 / eh, o / ew, o / eh])) });
@@ -391,6 +398,15 @@ pub mod sinama {
         kur_(13.0, Some(ornek(2, 40, 12.6)), KOYU, |_| {});
         for (d, g, o) in [(OnDurum::Normal, false, false), (OnDurum::Kapli, false, true), (OnDurum::TamEkran, false, true), (OnDurum::Kapli, true, false)] { durum(&Masa { durum: d, masaustu: g, ..Default::default() }); assert_eq!(ortulu(), o) }
         durum(&Masa::default());
+    }
+    /// Kart hiçbir ekranda alttan taşmaz: 1366×768 %150'de büyük saat onu ekranın dışına itiyordu.
+    #[test] fn kart_ekranda() {
+        for ekran in [(1366.0, 768.0), (1093.0, 614.0), (911.0, 512.0), (960.0, 540.0), (1097.0, 617.0), (1024.0, 640.0), (1080.0, 1920.0)] { for stil in [0, 1, 3, 4, 5, 6] { for boyut in 0..3 { for (konum, kh) in [(0, 88.0), (0, 256.0), (2, 256.0)] {
+            let a = ayarlar::Ayarlar { saat_stil: stil, saat_boyut: boyut, konum, ..Default::default() };
+            let s = saat::olcu(stil, sigan_boyut(ekran, &a, kh)); let y = yerler(ekran, s.cizgi, s.boy, true, konum);
+            assert!(y.kart.1 + kh <= ekran.1 - 16.0, "{ekran:?} stil {stil} boy {boyut} konum {konum} kart {kh}: {y:?}");
+        } } } }
+        assert_eq!(sigan_boyut((1280.0, 720.0), &ayarlar::Ayarlar { saat_boyut: 2, ..Default::default() }, 256.0), 2, "sığan saat küçülmez");
     }
     #[test] fn yerlesim() {
         let o = saat::olcu(0, 1);
