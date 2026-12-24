@@ -1,6 +1,7 @@
 //! PrtSc tuşu: Windows'un Ekran Alıntısı Aracı onu kendine ayırabiliyor (Windows 11'de öntanımlı). Yalnız kullanıcı isterse devralınır;
 //! eski değer saklanır, program kaldırılırken geri konur.
-use crate::cekirdek::{ayar, sinamada, surum};
+use crate::cekirdek::{ayar, is_sonra, kilit, pencere, sinamada, surum};
+use std::{path::Path, sync::{Mutex, atomic::{AtomicU8, Ordering::SeqCst}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, System::Registry::*, UI::WindowsAndMessaging::*}, core::*};
 
 const YOL: PCWSTR = w!(r"Control Panel\Keyboard");
@@ -12,9 +13,43 @@ fn yaz(d: Option<u32>) -> bool {
     unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(YOL.0 as _), SMTO_ABORTIFHUNG, 500, None); } // metin taşıyan ileti beklemeden yayınlanamaz
     r == ERROR_SUCCESS
 }
+/// Son okunan değer: 0 daha okunmadı, 1 Windows'un değil, 2 Windows'un.
+static KIMDE: AtomicU8 = AtomicU8::new(0);
+static OKUNDU: Mutex<Option<Instant>> = Mutex::new(None);
+/// Kayıt defterinden okur; değiştiyse true.
+pub fn tazele_esz() -> bool { *kilit(&OKUNDU) = Some(Instant::now()); let y = 1 + oku().map_or(surum() >= 22_000, |d| d != 0) as u8; KIMDE.swap(y, SeqCst) != y }
 /// Tuş, Windows'un kendi ekran görüntüsü aracına mı ayrılmış? Değer hiç yazılmamışsa Windows 11'de açık sayılır.
-pub fn windowsun() -> bool { !sinamada() && oku().map_or(surum() >= 22_000, |d| d != 0) }
+/// Beklemez (çizerken de çağrılır): son bilineni söyler, eskiyse işçide yeniden okur ve değiştiyse pencereleri yeniler.
+pub fn windowsun() -> bool {
+    if sinamada() { return false }
+    let eski = { let mut o = kilit(&OKUNDU); let e = o.is_none_or(|t| t.elapsed() > Duration::from_secs(2)); if e { *o = Some(Instant::now()) } e };
+    if eski { is_sonra(tazele_esz, |d| if d { pencere::hepsini_yenile() }) }
+    KIMDE.load(SeqCst) == 2
+}
 /// Tuşu Windows'un aracından alır. Ardından `dongu::kisayol_tazele` çağrılmalı.
-pub fn devral() -> bool { if sinamada() { return true } if ayar::yerel_oku(ESKI).is_none() && !ayar::yerel_yaz(ESKI, &oku().map_or("yok".into(), |d| d.to_string())) { return false } yaz(Some(0)) }
-/// Devraldıysak eski değeri geri koyar.
-pub fn birak() -> bool { let Some(e) = ayar::yerel_oku(ESKI) else { return false }; let t = yaz(e.trim().parse().ok()); if t { ayar::yerel_sil(ESKI) } t }
+pub fn devral() -> bool {
+    if sinamada() { return true }
+    let o = oku();
+    if o != Some(0) && (!yaz_eski(&ayar::yerel_yol(ESKI), o) || !yaz(Some(0))) { return false }
+    tazele_esz(); true
+}
+/// İlk değer saklanır, sonrakiler üstüne yazmaz.
+fn yaz_eski(h: &Path, o: Option<u32>) -> bool { h.exists() || ayar::yaz_dosya(h, o.map_or("yok".into(), |d| d.to_string()).as_bytes()) }
+/// Devraldıysak eski değeri geri koyar. Kullanıcı tuşu bu arada kendisi geri verdiyse ona dokunmaz.
+pub fn birak() -> bool {
+    let Some(e) = ayar::yerel_oku(ESKI) else { return false };
+    let t = match konacak(oku(), &e) { Some(d) => yaz(d), None => { ayar::yerel_sil(ESKI); return false } };
+    if t { ayar::yerel_sil(ESKI) } t
+}
+fn konacak(simdi: Option<u32>, eski: &str) -> Option<Option<u32>> { (simdi == Some(0)).then(|| eski.trim().parse().ok()) }
+
+#[cfg(test)]
+mod sinama {
+    use super::*;
+    #[test] fn eski_deger() {
+        assert_eq!([konacak(Some(0), "1"), konacak(Some(0), "yok\n"), konacak(Some(0), "0"), konacak(Some(1), "yok"), konacak(None, "yok")], [Some(Some(1)), Some(None), Some(Some(0)), None, None]);
+        let h = Path::new("target/sinama").join(format!("prtsc-{}.txt", std::process::id())); std::fs::create_dir_all("target/sinama").unwrap();
+        assert!(yaz_eski(&h, None) && yaz_eski(&h, Some(0))); assert_eq!(std::fs::read_to_string(&h).unwrap(), "yok", "ilk saklanan kalır"); std::fs::remove_file(h).unwrap();
+    }
+    #[test] fn degisince_haber_verir() { crate::cekirdek::sinama_baslat(); tazele_esz(); assert!(!tazele_esz(), "değişmeyen değer pencereleri yeniletmez"); assert!(KIMDE.load(SeqCst) > 0 && !windowsun()); }
+}
