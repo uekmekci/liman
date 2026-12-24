@@ -57,7 +57,7 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
         assert!(s.tamam, "{s:?}"); assert_eq!(s.ileti, "2 öğe taşındı"); assert_eq!(agac(&birlestir(&h, "a")), once); assert!(!var(&birlestir(&k, "a")) && !var(&birlestir(&k, "tek.txt")));
         // yerine başka bir şey gelmişse geri alma hiçbir şeyi taşımaz
         yaz(&birlestir(&k, "tek.txt"), "başkası"); let (s, _) = bekle(geri_al); assert!(s.ileti.contains("zaten var"), "{s:?}"); assert!(!var(&birlestir(&k, "a"))); std::fs::remove_file(uzun(&birlestir(&k, "tek.txt"))).unwrap();
-        geri::ekle("taşıma (1 öğe)".into(), geri::Adim::Tasi(vec![(birlestir(&k, "a"), birlestir(&h, "a"))]));
+        geri::ekle("taşıma (1 öğe)".into(), geri::Adim::Tasi(vec![(birlestir(&k, "a"), birlestir(&h, "a"))], vec![]));
         let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(agac(&birlestir(&k, "a")), once); let (s, _) = bekle(yinele); assert!(s.tamam); assert_eq!(agac(&birlestir(&h, "a")), once);
         assert!(bekle(geri_al).0.tamam); kopya::kalici_sil(&Is::default(), &[k]);
     }
@@ -314,7 +314,7 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
 /// Durdurulan geri alma yığından düşmez: kalanı yeniden Ctrl+Z ile geri alınır.
 #[test] fn durdurulan_geri_alma_surer() {
     let _t = tek();
-    let k = alan("durgeri"); let l: Vec<(String, String)> = (0..300).map(|n| (format!(r"{k}\{n}.txt"), format!(r"{k}\h\{n}.txt"))).collect(); for x in &l { yaz(&x.1, "x") } geri::ekle("taşıma (300 öğe)".into(), geri::Adim::Tasi(l.clone()));
+    let k = alan("durgeri"); let l: Vec<(String, String)> = (0..300).map(|n| (format!(r"{k}\{n}.txt"), format!(r"{k}\h\{n}.txt"))).collect(); for x in &l { yaz(&x.1, "x") } geri::ekle("taşıma (300 öğe)".into(), geri::Adim::Tasi(l.clone(), vec![]));
     let (s, _) = bekle(|b| { let i = geri_al(b); i.et(); i }); assert!(!s.tamam, "{s:?}"); assert_eq!(geri_adi().as_deref(), Some("taşıma (300 öğe)"));
     let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert!(l.iter().all(|x| var(&x.0) && !var(&x.1)));
 }
@@ -373,4 +373,27 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let (s, _) = bekle_iken(|b| sil(y(&k, &["F"]), true, b), |_, i| i.et()); assert!(s.ileti.starts_with("Durduruldu"), "{s:?}");
     let (s, _) = bekle(|b| sil(y(&k, &["F"]), true, b)); assert!(!s.tamam && s.ileti.starts_with("3.txt: "), "{s:?}"); assert_eq!(agac(&birlestir(&k, "F")).keys().cloned().collect::<Vec<_>>(), ["3", r"3\3.txt"]); drop(f);
     assert!(bekle(|b| sil(y(&k, &["F"]), true, b)).0.tamam); assert!(!var(&birlestir(&k, "F")));
+}
+/// Adı nokta ya da boşlukla biten klasörün içindeki dosya silinirken kabuk yolu "düzeltir": yandaki klasörün aynı adlı dosyası gitmesin.
+#[test] fn yanlis_dosya_silinmez() {
+    let _t = tek(); let k = alan("yanlis-sil"); for (y, v) in [(r"k.\a.txt", "seçilen"), (r"k\a.txt", "başkası"), (r"b \a.txt", "seçilen"), (r"b\a.txt", "başkası")] { yaz(&birlestir(&k, y), v) }
+    for d in ["k.", "b "] { let (s, _) = bekle(|b| sil(vec![format!(r"{k}\{d}\a.txt")], false, b)); assert_eq!(oku(&format!(r"{k}\{}\a.txt", d.trim_end_matches(['.', ' ']))), "başkası".as_bytes(), "{d:?}: {s:?}"); assert!(!s.tamam && s.ileti.contains("Shift+Del"), "{s:?}"); assert!(var(&format!(r"{k}\{d}\a.txt"))) }
+}
+/// Yerine yazılamayan ya da silinemeyen salt okunur dosya salt okunur kalır.
+#[test] fn salt_okunurluk_geri_gelir() {
+    let _t = tek(); let k = alan("salt-geri"); let (a, h) = (birlestir(&k, "a.txt"), birlestir(&k, r"h\a.txt")); yaz(&a, "yeni"); yaz(&h, "eski"); salt_okunur(&h);
+    let acik = std::fs::File::options().read(true).share_mode(1).open(uzun(&h)).unwrap();
+    yanitla(vec![(CakismaYanit::UzerineYaz, true)]); let (s, _) = bekle(|b| kopyala(vec![a.clone()], birlestir(&k, "h"), false, b)); assert!(!s.tamam, "{s:?}"); assert_eq!(oku(&h), b"eski"); assert!(std::fs::metadata(uzun(&h)).unwrap().permissions().readonly(), "üzerine yazılamadı ama korumasız kaldı");
+    let (s, _) = bekle(|b| sil(vec![h.clone()], true, b)); assert!(!s.tamam, "{s:?}"); assert!(std::fs::metadata(uzun(&h)).unwrap().permissions().readonly(), "silinemedi ama korumasız kaldı");
+    drop(acik); let (s, _) = bekle(|b| sil(vec![h.clone()], true, b)); assert!(s.tamam && !var(&h), "{s:?}");
+}
+/// Harfe duyarlı klasörden (WSL) gelen `a.txt` ile `A.txt` aynı hedefe düşer: ikisine de "üzerine yaz" denince ikincisi az önce taşınan birinciyi ezmez.
+#[test] fn ayni_hedefe_iki_kaynak() {
+    let _t = tek();
+    for ayri in [false, true] {
+        let k = alan("harf-duyarli"); let l = [(r"1\a.txt", "bir"), (r"2\A.txt", "iki"), (r"h\a.txt", "eski")].map(|(y, v)| { let y = birlestir(&k, y); yaz(&y, v); y });
+        yanitla(vec![(CakismaYanit::UzerineYaz, true)]); let c = vec![(l[0].clone(), l[2].clone()), (l[1].clone(), birlestir(&k, r"h\A.txt"))];
+        let (s, _) = bekle(move |b| yurut_ile(Deneme { ayri_birim: ayri, bos_yer: None }, b, move |i| oldu("", kopya::kos(i, c, true).hatalar))); assert!(s.yeni.is_empty(), "{s:?}");
+        let kalan: Vec<_> = agac(&birlestir(&k, "h")).into_iter().map(|x| (x.0.to_lowercase(), x.1.unwrap())).collect(); assert_eq!(kalan, [("a (2).txt".into(), b"iki".to_vec()), ("a.txt".into(), b"bir".to_vec())], "ayrı {ayri}");
+    }
 }

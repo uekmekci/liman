@@ -4,7 +4,7 @@ use super::depo::*;
 use crate::cekirdek::*;
 use std::sync::Arc;
 mod ortak; mod kopya; mod kutu; mod geri; mod ftp; mod deflate; mod zip_is; mod arama; mod pano; mod tls; mod ftp_is; mod ag;
-#[cfg(test)] mod sinama; #[cfg(test)] mod ftp_sinama;
+#[cfg(test)] mod sinama; #[cfg(test)] mod ftp_sinama; #[cfg(test)] mod model_sinama;
 use ortak::*;
 use super::{tara::giris_ister, yol::{self, AG}};
 pub use ortak::{bitsin_esz, son_hatalar};

@@ -35,8 +35,8 @@ pub fn engel(i: &Is, yollar: &[String]) -> Option<(String, bool)> {
     for y in yollar {
         if ftp::ftp_mu(y) { return son("Sunucuda geri dönüşüm kutusu yok".into()) }
         if ust_klasor(y).is_empty() { return Some(("Bir sürücü ya da paylaşım silinemez".into(), false)) }
-        // kabuk bu adları "düzeltir" ve başka bir dosyayı silebilir
-        if ad_kusuru(son_ad(y)).is_some() || y.encode_utf16().count() > 258 { return son(format!("“{}” adı ya da yolu geri dönüşüm kutusuna uygun değil", son_ad(y))) }
+        // kabuk bu adları (üst klasörünkini de) "düzeltir" ve başka bir dosyayı silebilir
+        if y.split('\\').skip(1).any(|a| !a.is_empty() && ad_kusuru(a).is_some()) || y.encode_utf16().count() > 258 { return son(format!("“{}” adı ya da yolu geri dönüşüm kutusuna uygun değil", son_ad(y))) }
         let kok = birim_koku(y);
         let sinir = match kapasite(&kok) { Ok(s) => s, Err(e) => return son(e) };
         let t = birimler.entry(kok).or_default();
