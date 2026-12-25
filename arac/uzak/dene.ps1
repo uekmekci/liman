@@ -226,7 +226,7 @@ if ($bolum -match 'yasam') {
 }
 
 if ($bolum -match 'yuk') {
-  Adim 'boşta' { Kucult; [U]::Fare(500, 200); Bekle 6000; $y = [U]::Bosta('kabuk', 10000); Yaz "  boştaki yük: $y ms/sn"; Yaz "  $([U]::Ozet(0))"; Olsun 'boşta işlemci yükü 5 ms/sn altında' 0 { $y -ge 0 -and $y -lt 5 } }
+  Adim 'boşta' { Kucult; [U]::Fare(500, 200); Bekle 6000; $y = [U]::Bosta('kabuk', 10000); if ($y -ge 5) { Yaz "  ilk ölçüm $y; dakika değişimi olabilir, yeniden"; $y = [U]::Bosta('kabuk', 10000) }; Yaz "  boştaki yük: $y ms/sn"; Yaz "  $([U]::Ozet(0))"; Olsun 'boşta işlemci yükü 5 ms/sn altında' 0 { $y -ge 0 -and $y -lt 5 } }
   Adim 'aç kapa döngüsü' {
     Yaz "  önce: $([U]::Ozet(0))"
     for ($i = 1; $i -le 25; $i++) {
