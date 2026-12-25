@@ -1,4 +1,4 @@
-//! Masaüstü saati "Ufuk": rakamlar ufuk çizgisinin üstünde durur, güneş (gece gerçek evresiyle ay) günlük yolunu arkalarından izler.
+//! Masaüstü saati "Ufuk": rakamlar ufuk çizgisinin üstünde durur, güneş (gece gerçek evresi ve eğimiyle ay) günlük yolunu arkalarından izler.
 //! Bütün biçimler aynı sahneyi paylaşır; değişen yalnız çizginin üstünde duran şeydir: rakam, kadran, halka. Güneşin önüne gelen
 //! rakamın çevresinde duvar kâğıdının renginde bir pay kalır: hem okunur hem ışığın arkada olduğu görülür.
 use super::{Arc, Duvar, masa_kaydi, ortulu, veri};
@@ -103,13 +103,13 @@ fn icerik(c: &Ciz, k: Kutu, o: &Olcu, stil: u8, (s, d, sn): (u16, u16, u16), b: 
 /// Kaynağından uzaklaştıkça yumuşakça sönen ışık: kenarı seçilmez.
 pub fn sonen(r: Renk, guc: f32) -> [(f32, Renk); 6] { [(0.0, 1.0), (0.16, 0.74), (0.34, 0.42), (0.54, 0.18), (0.76, 0.05), (1.0, 0.0)].map(|(k, a)| (k, r.alfa(guc * a))) }
 
-/// Ayın aydınlık yüzü (evre: 0 yeni ay, 0,5 dolunay). Güney yarıkürede ters döner.
-fn ay_yolu(m: (f32, f32), r: f32, evre: f32, guney: bool) -> Yol {
+/// Ayın aydınlık yüzü (evre: 0 yeni ay, 0,5 dolunay). `egim`: ışıklı yanın baktığı yön (`gok::ay_egimi`).
+fn ay_yolu(m: (f32, f32), r: f32, evre: f32, egim: f32) -> Yol {
     // yeni ayda bile ince bir hilal görünsün
     let k = (evre * std::f32::consts::TAU).cos().min(0.90);
-    let sag = (evre < 0.5) != guney;
-    let (ust, alt, w) = ((m.0, m.1 - r), (m.0, m.1 + r), (k.abs() * r).max(0.01));
-    Yol::kur(|y| { y.git(ust.0, ust.1); y.yay(r, r, 0.0, false, sag, alt.0, alt.1); y.yay(w, r, 0.0, false, (k < 0.0) == sag, ust.0, ust.1); y.kapat() })
+    let (s, c) = egim.to_radians().sin_cos();
+    let (ust, alt, w) = ((m.0 + r * s, m.1 - r * c), (m.0 - r * s, m.1 + r * c), (k.abs() * r).max(0.01));
+    Yol::kur(|y| { y.git(ust.0, ust.1); y.yay(r, r, 0.0, false, true, alt.0, alt.1); y.yay(w, r, egim, false, k < 0.0, ust.0, ust.1); y.kapat() })
 }
 impl Gorunum for Saat {
     fn ciz(&mut self, c: &mut Ciz) {
@@ -135,7 +135,7 @@ impl Gorunum for Saat {
 
         // ---------- gök: ışığın halesi, güneş ya da ay
         let gok_k = kutu(0.0, 0.0, c.alan.w, y);
-        let govde = if g.gunduz { Yol::kur(|p| { p.git(mx - r, my); p.yay(r, r, 0.0, false, true, mx + r, my); p.yay(r, r, 0.0, false, true, mx - r, my); p.kapat() }) } else { ay_yolu((mx, my), r, gok::ay_evresi(u), gok::konum().0 < 0.0) };
+        let govde = if g.gunduz { Yol::kur(|p| { p.git(mx - r, my); p.yay(r, r, 0.0, false, true, mx + r, my); p.yay(r, r, 0.0, false, true, mx - r, my); p.kapat() }) } else { let (e, b) = gok::konum(); ay_yolu((mx, my), r, gok::ay_evresi(u), gok::ay_egimi(e, b, u)) };
         let (hale, hr) = (r * 3.5, isik.karis(g.isik.karis(Renk::BEYAZ, 0.4), k));
         let guc = (0.30 + 0.12 * uz) * (1.0 - 0.45 * k) * if g.gunduz { 1.0 } else { 0.55 };
         // saniye ışığın rengindedir: ışık arkasına geldikçe beyaza döner, yoksa içinde kaybolur

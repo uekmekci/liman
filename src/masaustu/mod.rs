@@ -223,6 +223,20 @@ pub mod sinama {
             m.kaydet(Path::new(&format!("target/masaustu/gun-{ad}.png")));
         }
     }
+    /// Ayın çizilen parlak yanı, hesaplanan eğimin yönündedir (dikey saatte ay rakamların solunda, açıkta).
+    #[test] fn ay_egimiyle_cizilir() {
+        for (gun, saat) in [(18.0, 20.5), (23.0, 20.5), (26.0, 20.5), (42.0, 20.5)] {
+            let _m = kur_(saat + 24.0 * gun, None, GECE, |a| { a.saat_stil = 5; a.saat_boyut = 1; a.hava = false });
+            gok::kur((41.01, 28.98), 0.0); ayarlar::uygula();
+            let p = pencereler().unwrap(); for _ in 0..3 { p.saat.ciz_kare() }
+            let (((mx, my), r), im) = (p.saat.ile::<saat::Saat, _>(|v, _| v.gunes(&gok::simdi())).unwrap(), p.saat.goruntu().unwrap());
+            let o = saat::Saat::olcu(); let q = im.en as f32 / (o.cizgi + 2.0 * o.kenar); let (mx, my, r) = (mx * q, my * q, r * q); // pencere ekran ölçeğinde
+            let (mut x, mut y) = (0.0f32, 0.0f32);
+            for j in 0..im.boy { for i in 0..im.en { let (dx, dy) = (i as f32 + 0.5 - mx, j as f32 + 0.5 - my); if dx * dx + dy * dy < r * r * 0.9 { let k = im.veri[((j * im.en + i) * 4) as usize] as f32; x += dx * k; y += dy * k } } }
+            let (cizilen, hesap) = (y.atan2(x).to_degrees(), gok::ay_egimi(41.01, 28.98, gok::unix()));
+            assert!(((cizilen - hesap + 540.0).rem_euclid(360.0) - 180.0).abs() < 15.0, "{gun}: çizilen {cizilen}, hesap {hesap}");
+        }
+    }
     /// Işık rakamın arkasındayken rakam mürekkebini yitirmez: aynı an, güneşi / ayı başka yerde olan bir konumla aynı sayıda mürekkep pikseli verir
     /// (eskiden diskin önündeki parça koyu siluet oluyor, 22:00'de ikinci "2" kırık görünüyordu).
     #[test] fn isik_rakami_bozmaz() {

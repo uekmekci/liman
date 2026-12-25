@@ -198,13 +198,13 @@ pub mod sinama {
         let mut c = Command::new(&exe).args(["/t", "30", "/nobreak"]).stdin(Stdio::inherit()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(GIZLI).spawn().unwrap();
         std::fs::write(&yeni, "yeni").unwrap();
         let eski = degistir_esz(&exe, &yeni).unwrap(); assert_eq!(oku(), "yeni"); assert!(eski.exists() && !yeni.exists());
-        assert!(geri_al_esz(&exe, &eski)); assert_eq!(std::fs::read(&exe).unwrap(), asil); assert_eq!(std::fs::read_dir(k).unwrap().count(), 1, "iz kalmaz");
+        assert!(geri_al_esz(&exe, &eski)); assert_eq!(std::fs::read(&exe).unwrap(), asil); assert_eq!(std::fs::read_dir(k).unwrap().flatten().filter(|d| !d.file_name().to_string_lossy().ends_with(".tmp")).count(), 1, "iz kalmaz");
         // yenisi yerine konamazsa eskisi yerinde
         assert!(degistir_esz(&exe, &k.join("yok.exe")).is_err()); assert_eq!(std::fs::read(&exe).unwrap(), asil);
         let _ = c.kill(); let _ = c.wait();
         // temizlik yalnız kendi artıklarımıza dokunur
         for a in ["Win Bar.exe.12.eski", "Win Bar.exe.13.yeni.exe", "Win Bar.exe.txt", "Win Bar.exe.a.eski", "Başka.exe.12.eski"] { std::fs::write(k.join(a), "").unwrap() }
-        temizle(&exe); let mut l: Vec<_> = std::fs::read_dir(k).unwrap().flatten().map(|d| d.file_name().to_string_lossy().into_owned()).collect(); l.sort();
+        temizle(&exe); let mut l: Vec<_> = std::fs::read_dir(k).unwrap().flatten().map(|d| d.file_name().to_string_lossy().into_owned()).filter(|a| !a.ends_with(".tmp")).collect(); l.sort(); // .tmp: exe'ye bakan başka programların geçicisi
         assert_eq!(l, ["Başka.exe.12.eski", "Win Bar.exe", "Win Bar.exe.13.yeni.exe", "Win Bar.exe.a.eski", "Win Bar.exe.txt"]);
         let _ = std::fs::remove_dir_all(k);
     }

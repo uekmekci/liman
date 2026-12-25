@@ -20,18 +20,33 @@ pub struct Gok {
     pub ust: Renk, pub orta: Renk, pub ufuk: Renk, pub isik: Renk,
 }
 
-/// Güneşin yüksekliği (derece) ve saat açısı: NOAA'nın kısaltılmış hesabı (hata < 0,1°).
+/// J2000'den bu yana geçen gün.
+fn j2000(t: i64) -> f64 { (t as f64 - 946_728_000.0) / 86_400.0 }
+/// Güneşin tutulum boylamı (derece): NOAA'nın kısaltılmış hesabı.
+fn gunes_boylami(g: f64) -> f64 {
+    let a = (357.528 + 0.985_600_3 * g).to_radians();
+    280.460 + 0.985_647_4 * g + 1.915 * a.sin() + 0.020 * (2.0 * a).sin()
+}
+/// Ayın tutulum boylamı ve enlemi (derece): Meeus'un en büyük terimleri (hata < 0,3°).
+fn ay_yeri(g: f64) -> (f64, f64) {
+    let s = |x: f64| x.to_radians().sin();
+    // güneşten uzaklık, güneşin ve ayın ayrıklığı, düğümden uzaklık
+    let (d, a, m, f) = (297.850 + 12.190_749_1 * g, 357.529 + 0.985_600_3 * g, 134.963 + 13.064_993_0 * g, 93.272 + 13.229_350_2 * g);
+    let boylam = 218.316 + 13.176_396_5 * g + 6.289 * s(m) + 1.274 * s(2.0 * d - m) + 0.658 * s(2.0 * d) + 0.214 * s(2.0 * m) - 0.185 * s(a) - 0.114 * s(2.0 * f) + 0.059 * s(2.0 * d - 2.0 * m) + 0.057 * s(2.0 * d - a - m) + 0.053 * s(2.0 * d + m) + 0.046 * s(2.0 * d - a);
+    (boylam, 5.128 * s(f) + 0.281 * s(m + f) + 0.278 * s(m - f) + 0.173 * s(2.0 * d - f))
+}
+/// Tutulum boylamı ve enlemindeki cismin saat açısı (derece; en yüksekte 0) ve eğimi (radyan).
+fn saat_acisi(g: f64, boylam: f64, (l, b): (f64, f64)) -> (f64, f64) {
+    let (l, b, eg) = (l.to_radians(), b.to_radians(), (23.439 - 0.000_000_4 * g).to_radians());
+    let egim = (b.sin() * eg.cos() + b.cos() * eg.sin() * l.sin()).asin();
+    let sag = (l.sin() * eg.cos() - b.tan() * eg.sin()).atan2(l.cos()).to_degrees();
+    ((280.460_618_37 + 360.985_647_366_29 * g + boylam - sag + 540.0).rem_euclid(360.0) - 180.0, egim)
+}
+/// Güneşin yüksekliği (derece), saat açısı ve eğimi (hata < 0,1°).
 fn gunes(enlem: f64, boylam: f64, t: i64) -> (f64, f64, f64) {
-    let g = (t as f64 - 946_728_000.0) / 86_400.0; // J2000'den gün
     let (r, d) = (f64::to_radians, f64::to_degrees);
-    let l = (280.460 + 0.985_647_4 * g).rem_euclid(360.0);
-    let a = r((357.528 + 0.985_600_3 * g).rem_euclid(360.0));
-    let e = r(l + 1.915 * a.sin() + 0.020 * (2.0 * a).sin());
-    let eg = r(23.439 - 0.000_000_4 * g);
-    let egim = (eg.sin() * e.sin()).asin();
-    let sag = d((eg.cos() * e.sin()).atan2(e.cos()));
-    let yildiz = (280.460_618_37 + 360.985_647_366_29 * g + boylam).rem_euclid(360.0);
-    let sa = (yildiz - sag + 540.0).rem_euclid(360.0) - 180.0; // saat açısı: öğlen 0
+    let g = j2000(t);
+    let (sa, egim) = saat_acisi(g, boylam, (gunes_boylami(g), 0.0));
     let y = (r(enlem).sin() * egim.sin() + r(enlem).cos() * egim.cos() * r(sa).cos()).asin();
     (d(y), sa, egim)
 }
@@ -110,8 +125,30 @@ pub fn govde_rengi(duvar: Renk) -> Renk {
     if c < 0.02 { return Renk::oklch_den(if l > 0.6 { 0.31 } else { 0.25 }, 0.012, 260.0) }
     Renk::oklch_den(if l > 0.6 { 0.31 } else { 0.25 }, (c * 0.6).clamp(0.028, 0.050), h)
 }
-/// Ayın evresi (0 yeni ay, 0.5 dolunay). Yanılma en çok ~14 saat, bu boyda görünmez.
-pub fn ay_evresi(t: i64) -> f32 { (((t as f64 / 86_400.0) - 10_962.76) / 29.530_588).rem_euclid(1.0) as f32 }
+/// Ayın evresi (0 yeni ay, 0.5 dolunay). Yanılma bir saatten az.
+pub fn ay_evresi(t: i64) -> f32 { let g = j2000(t); ((ay_yeri(g).0 - gunes_boylami(g)) / 360.0).rem_euclid(1.0) as f32 }
+/// Ayın aydınlık yüzü, gökte ona bakana göre nereye bakıyor: 0 sağa, 90 aşağıya, 180 sola (derece). Yere ve saate göre değişir.
+/// Ay ufkun altındayken son batışındaki eğimden sonraki doğuşundakine yavaşça geçer: gece içinde sıçramaz.
+pub fn ay_egimi(enlem: f64, boylam: f64, t: i64) -> f32 {
+    // cismin yönü: batı, güney, yukarı
+    let yon = |t: i64, yer: (f64, f64)| { let ((sa, e), f) = (saat_acisi(j2000(t), boylam, yer), enlem.to_radians()); let sa = sa.to_radians(); [e.cos() * sa.sin(), e.cos() * sa.cos() * f.sin() - e.sin() * f.cos(), e.sin() * f.sin() + e.cos() * sa.cos() * f.cos()] };
+    let ay = |t: i64| yon(t, ay_yeri(j2000(t)));
+    let egim = |t: i64| {
+        let (a, g) = (ay(t), yon(t, (gunes_boylami(j2000(t)), 0.0)));
+        let yukari = g[2] - a[2] * (a[0] * g[0] + a[1] * g[1] + a[2] * g[2]);
+        let e = (-yukari).atan2(g[0] * a[1] - g[1] * a[0]).to_degrees();
+        // ay yalnız gece çizilir: gündüz batan ya da doğan ayın yukarıdan gelen ışığı ufkun altına aynalanır
+        if g[2] > 0.0 { e.abs() } else { e }
+    };
+    if ay(t)[2] > 0.0 { return egim(t) as f32 }
+    const ADIM: i64 = 900;
+    let (s, bul) = (t.div_euclid(ADIM), |i: &i64| ay(i * ADIM)[2] > 0.0);
+    match ((s - 100..=s).rev().find(bul), (s + 1..=s + 100).find(bul)) {
+        (Some(b), Some(d)) => { let (x, y) = (egim(b * ADIM), egim(d * ADIM)); (x + ((y - x + 540.0).rem_euclid(360.0) - 180.0) * (t - b * ADIM) as f64 / ((d - b) * ADIM) as f64) as f32 }
+        (Some(i), None) | (None, Some(i)) => egim(i * ADIM) as f32,
+        _ => egim(t) as f32, // günlerce doğmuyor (kutuplar)
+    }
+}
 
 thread_local! {
     static KONUM: Cell<(f64, f64)> = const { Cell::new(VARSAYILAN) };
@@ -193,7 +230,25 @@ mod sinama {
         assert!(Gok::hesapla(69.6, 18.9, G + 11 * 3600).dogus.is_none()); // Tromsø: kutup gecesi
         for sa in 0..24 { for (e, b) in [(0.0, 0.0), (-33.9, 151.2), (64.1, -21.9), (90.0, 0.0), (41.0, 179.9)] { let g = Gok::hesapla(e, b, G + sa * 3600); assert!((0.0..=1.0).contains(&g.yol) && g.yukseklik.is_finite()); } }
     }
-    #[test] fn ay() { assert!((ay_evresi(1_704_067_200 + 25 * 86_400) - 0.5).abs() < 0.04, "25-26 Ocak 2024 dolunay"); assert!(ay_evresi(1_704_067_200 + 40 * 86_400).min(1.0 - ay_evresi(1_704_067_200 + 40 * 86_400)) < 0.05, "9-10 Şubat 2024 yeni ay"); }
+    #[test] fn ay() {
+        // bilinen anlar (UTC): dolunay 25.01.2024 17:54 ve 24.12.2026 01:28, yeni ay 09.02.2024 22:59 ve 02.08.2027 10:05 (tutulma)
+        for (t, e) in [(1_706_205_240, 0.5f32), (1_798_075_680, 0.5), (1_707_519_540, 0.0), (1_817_201_100, 0.0)] { let f = (ay_evresi(t) - e + 0.5).rem_euclid(1.0) - 0.5; assert!(f.abs() < 0.0015, "{t}: {:.1} saat", f * 708.7) }
+    }
+    #[test] fn ay_egimi_yere_gore() {
+        // 10.01.2027 18:42 (UTC+3) İstanbul'da akşam hilali, ayrı hesapla 56°: ışıklı yüz batan güneşe, sağ aşağıya bakar
+        let t = 1_799_595_720;
+        assert!((ay_egimi(41.01, 28.98, t) - 56.0).abs() < 2.0, "{}", ay_egimi(41.01, 28.98, t));
+        // aynı akşam Sidney'de sol aşağıya, ekvatorda neredeyse dümdüz aşağıya (kayık)
+        let s = ay_egimi(-33.9, 151.2, 1_799_572_200); assert!(s > 100.0 && s < 170.0, "{s}");
+        let e = ay_egimi(0.0, 28.98, t); assert!((e - 90.0).abs() < 25.0, "{e}");
+        // küçülen hilal sabaha karşı sol aşağıya bakar: 04.02.2027 07:00 İstanbul
+        let k = ay_egimi(41.01, 28.98, 1_801_713_600); assert!(k > 100.0 && k < 170.0, "{k}");
+        // ay battıktan sonra da ışık aşağıdan gelir; yeni ay gecesinde (07.01.2027) de öyle
+        for g in [t, t - 3 * 86_400] { for i in 0..80 { let e = ay_egimi(41.01, 28.98, g + i * 600); assert!((20.0..160.0).contains(&e), "{i}: {e}") } }
+        // ay gece ortasında batsa ya da doğsa da eğim sıçramaz (Oslo, sabaha karşı doğan hilal; Reykjavik)
+        for (e, b, t) in [(59.9, 10.75, 1_804_743_960), (64.1, -21.9, 1_771_835_100)] { for i in -60..60 { let f = |i: i64| ay_egimi(e, b, t + i * 60); let k = (f(i) - f(i + 1) + 540.0).rem_euclid(360.0) - 180.0; assert!(k.abs() < 6.0, "{e} {i}: {k}") } }
+        for (e, b) in [(90.0, 0.0), (-90.0, 0.0), (69.6, 18.9), (0.0, 180.0)] { for i in 0..60 { assert!(ay_egimi(e, b, t + i * 43_000).is_finite()) } }
+    }
     #[test] fn secilen_govde_okunur() {
         // elle yazılmış ya da eski sürümden gelen açık renkte beyaz üstüne beyaz yazılmasın; hata yazısı da okunsun
         for d in [0xFFFFFF, 0xFFEB3B, 0x808080, 0x00FF00, 0x2A665C, 0xB71C1C, 0x000000] {
