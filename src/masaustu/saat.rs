@@ -29,6 +29,8 @@ thread_local! { /** Ekrana sığan boy: `yerlestir` seçer. */ pub static BOYUT:
 pub struct Saat {
     /// Koyu yazı mı, gölgenin gücü, koyu yazının tonu.
     koyu: bool, golge: f32, ton: f32,
+    /// Çizginin altındaki satırın kendi zemini: üstte açık gökyüzü, altta koyu kaya olabilir.
+    alt_koyu: bool, alt_golge: f32,
     /// Arkadaki duvar kâğıdı; pencerenin sol üstü ve bir DIP'i, ekranın oranı olarak.
     pub arka: Option<(Arc<Duvar>, [f32; 4])>,
     /// Güneş bırakıldı, yerine dönüyor; üzerinde imleç var.
@@ -37,12 +39,14 @@ pub struct Saat {
 }
 impl Saat {
     /// Arkadaki duvar kâğıdının parlaklığı ve sapması; eşikler arasında eski renk kalır, renk ileri geri gidip gelmez.
-    pub fn zemin(&mut self, l: f32, sapma: f32, renk: Renk) {
-        if l > 0.58 { self.koyu = true } else if l < 0.46 { self.koyu = false }
-        self.golge = (1.0 - 0.183 / l.max(0.05).powf(2.2) + sapma).clamp(0.12, 0.6);
+    pub fn zemin(&mut self, ust: (f32, f32), alt: (f32, f32), renk: Renk) {
+        for ((l, sapma), koyu, golge) in [(ust, &mut self.koyu, &mut self.golge), (alt, &mut self.alt_koyu, &mut self.alt_golge)] {
+            if l > 0.58 { *koyu = true } else if l < 0.46 { *koyu = false }
+            *golge = (1.0 - 0.183 / l.max(0.05).powf(2.2) + sapma).clamp(0.12, 0.6);
+        }
         let (_, d, h) = renk.oklch(); self.ton = if d < 0.02 { 260.0 } else { h };
     }
-    #[cfg(test)] pub fn koyu_mu(&self) -> bool { self.koyu }
+    #[cfg(test)] pub fn koyu_mu(&self) -> (bool, bool) { (self.koyu, self.alt_koyu) }
     pub fn olcu() -> Olcu { olcu(ayarlar::al().saat_stil, BOYUT.get()) }
     /// Güneşin ortası (pencere içinde) ve yarıçapı.
     pub fn gunes(&self, g: &Gok) -> ((f32, f32), f32) { let o = Self::olcu(); let r = o.f * 0.13; ((o.kenar + r + (o.cizgi - 2.0 * r) * g.yol, o.ust - g.tirmanis * o.tepe), r) }
@@ -175,9 +179,10 @@ impl Gorunum for Saat {
         let (st, ss) = (yz(o.yazi).kalin(600), yz(o.yazi).kalin(500).sona());
         let yer = o.cizgi - olc(&tarih, st).0 - 20.0;
         let sag = alt_yazi(&a, &g, u).into_iter().find(|m| olc(m, ss).0 <= yer).unwrap_or_default();
+        let k = c.yaylan(kimlik("alt-koyu"), self.alt_koyu as u8 as f32, 180.0).clamp(0.0, 1.0);
         let yaz = |kay: f32, r: Renk, q: f32| { c.yazi(yk.kay(0.0, kay), &tarih, st.renk(r)); c.yazi(yk.kay(0.0, kay), &sag, ss.renk(r.alfa(q))); };
-        if k < 0.99 { yaz(1.0, Renk::SIYAH.alfa(self.golge * 0.8 * (1.0 - k)), 1.0) }
-        yaz(0.0, ink.alfa(0.96), 0.88);
+        if k < 0.99 { yaz(1.0, Renk::SIYAH.alfa(self.alt_golge * 0.8 * (1.0 - k)), 1.0) }
+        yaz(0.0, Renk::BEYAZ.karis(koyu, k).alfa(0.96), 0.88);
 
         if !ortulu() && gok::kayma() == 0 { let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis()); c.sonra(if stil >= 3 { 1005 - ms } else { (60 - t.6.min(59) as u32) * 1000 - ms + 15 }) }
         birazdan(super::isik_ilerledi);

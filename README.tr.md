@@ -6,13 +6,15 @@
 
 ### [⬇ WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe)
 
-Windows 10 (1809 ve sonrası) ve 11, 64 bit · tek dosya, yaklaşık ⟦BOY⟧ MB · kurulum, çalışma zamanı ve ekran kartı sürücüsü gerekmez
+Windows 10 (1809 ve sonrası) ve 11, 64 bit · tek dosya, yaklaşık 8,6 MB · kurulum, çalışma zamanı ve ekran kartı sürücüsü gerekmez
 
 Windows için bir masaüstü kabuğu katmanı: görev çubuğunun yerini alan bir bar, başlatıcı, denetim merkezi, hava durumlu masaüstü saati, dosya yöneticisi, hesap makinesi ve ekran görüntüsü aracı. Hepsi Rust ile yazılmış tek, küçük bir programda.
 
 ![Saat, hava kartı ve barla masaüstü](docs/desktop.png)
 
 **Bar bir ufuk çizgisidir.** Üstündeki ışık, bulunduğun şehirde güneş (gece ay) nasıl ilerliyorsa öyle ilerler. Paneller bu çizginin yükselmesiyle açılır. Masaüstü saatinin rakamları çizginin üstünde durur, güneş arkalarından geçer. Işığı tutup çekersen bütün masaüstü, hava durumu da içinde, o saati gösterir; bırakınca şimdiye döner.
+
+![Işık sürüklenince bir gün](docs/day.webp)
 
 | Başlatıcı | Denetim merkezi |
 |---|---|
@@ -36,7 +38,11 @@ Windows için bir masaüstü kabuğu katmanı: görev çubuğunun yerini alan bi
 - **Boşta gerçekten boştadır.** Bir şey değişmiyorsa hiçbir şey çizilmez.
 - **Görev çubuğu her durumda geri gelir.** Program zorla kapatılırsa küçük bir bekçi süreç Windows görev çubuğunu geri getirir ve barı yeniden açar.
 
-⟦OLCUM_TR⟧
+Yayımlanan dosyayla ölçüldü:
+
+- Boşta: saniyede 0,0 ms işlemci süresi. Ana süreç yaklaşık 30–50 MB bellek kullanır.
+- İki işlemci çekirdeğiyle sınırlıyken, başlatıcı, denetim merkezi ve bar kullanılırken arayüzün yanıtı en çok 6 ms sürdü.
+- Her gönderimde sınamaların tümü ve gerçek tıklamalar, benim olmayan üç makinede çalışır: Windows Server 2022, Windows Server 2025 ve ARM işlemcili Windows 11. Gezgin dondurulur, program bilerek çökertilir, çözünürlük ve ölçek değiştirilir; görev çubuğu her seferinde geri gelmek zorundadır.
 
 Aynı denetimi kendi bilgisayarında da yapabilirsin: `WinBarDesktop.exe --tani` sonuçları `tani.txt` dosyasına yazar.
 

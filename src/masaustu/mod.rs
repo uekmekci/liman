@@ -115,9 +115,9 @@ fn murekkep() {
     let (Some(p), Some(d)) = (pencereler(), DUVAR.with(|d| d.borrow().clone())) else { return };
     let ((x, y), o, (ex, ey, ew, eh)) = (p.saat.yer(), p.saat.olcek(), pencere::ekran(HWND::default()).0);
     let (s, ew, eh) = (Saat::olcu(), ew as f32, eh as f32);
-    let k = kutu(((x - ex) as f32 + s.kenar * o) / ew, ((y - ey) as f32 + (s.ust - s.boy) * o) / eh, s.cizgi * o / ew, (s.boy + s.alt) * o / eh);
-    let (l, s) = d.parlaklik(k);
-    p.saat.ile::<Saat, _>(|v, _| { v.zemin(l, s, d.renk); v.arka = Some((d, [(x - ex) as f32 / ew, (y - ey) as f32 / eh, o / ew, o / eh])) });
+    let bolge = |ust: f32, boy: f32| d.parlaklik(kutu(((x - ex) as f32 + s.kenar * o) / ew, ((y - ey) as f32 + ust * o) / eh, s.cizgi * o / ew, boy * o / eh));
+    let (ust, alt) = (bolge(s.ust - s.boy, s.boy), bolge(s.ust + 9.0, s.yazi * 1.5));
+    p.saat.ile::<Saat, _>(|v, _| { v.zemin(ust, alt, d.renk); v.arka = Some((d, [(x - ex) as f32 / ew, (y - ey) as f32 / eh, o / ew, o / eh])) });
     p.saat.yenile();
 }
 /// Güneş yer değiştirdi: tutamağı üstüne koy, kartın gölgesini ondan uzağa düşür.
@@ -265,7 +265,8 @@ pub mod sinama {
         let m = kur_(13.0, Some(ornek(0, 0, 9.0)), KOYU, |a| a.saat_stil = 2); let p = pencereler().unwrap(); assert!(!p.saat.gorunur() && !p.tutamak.gorunur() && p.kart.gorunur()); resimle(m, "gizli");
         kur_(13.0, None, KOYU, |a| a.hava = false); assert!(p.saat.gorunur() && !p.kart.gorunur() && !p.golge.gorunur());
         // karanlık duvarda ak, aydınlıkta koyu yazı; arada kalınca değişmez
-        let mut s = Saat::default(); for (l, k) in [(0.7, true), (0.5, true), (0.4, false), (0.5, false)] { s.zemin(l, 0.1, Renk::BEYAZ); assert_eq!(s.koyu_mu(), k) }
+        let mut s = Saat::default(); for (l, k) in [(0.7, true), (0.5, true), (0.4, false), (0.5, false)] { s.zemin((l, 0.1), (1.0 - l, 0.1), Renk::BEYAZ); assert_eq!(s.koyu_mu().0, k) }
+        s.zemin((0.8, 0.1), (0.3, 0.1), Renk::BEYAZ); assert_eq!(s.koyu_mu(), (true, false)); // açık gökyüzünün altında koyu kaya
     }
     #[test] fn tahmin_paneli() {
         for (ad, saat, w) in [("ogle", 13.0, AYDINLIK), ("gece", 22.0, GECE)] {

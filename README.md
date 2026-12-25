@@ -6,13 +6,15 @@
 
 ### [⬇ Download WinBarDesktop.exe](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe)
 
-Windows 10 (1809 or later) and 11, 64-bit · one file, about ⟦BOY⟧ MB · no install, no runtime, no graphics driver needed
+Windows 10 (1809 or later) and 11, 64-bit · one file, about 8.6 MB · no install, no runtime, no graphics driver needed
 
 A desktop shell layer for Windows: a bar that replaces the taskbar, a launcher, a control center, a desktop clock with weather, a file manager, a calculator and a screenshot tool, all in one small program written in Rust.
 
 ![Desktop with the clock, the weather card and the bar](docs/desktop.png)
 
 **The bar is a horizon line.** A light travels along it the way the sun, and at night the moon, moves over your city. Panels rise out of the line. The digits of the desktop clock stand on it and the sun passes behind them. Drag the light and the whole desktop, weather included, shows that hour; let go and it returns to now.
+
+![Dragging the light across a day](docs/day.webp)
 
 | Launcher | Control center |
 |---|---|
@@ -36,7 +38,11 @@ Version 3 is a complete rewrite in Rust. The old .NET version could stall on slo
 - **Idle means idle.** When nothing changes, nothing is drawn.
 - **The taskbar always comes back.** A small guard process restores the Windows taskbar and restarts the bar if the program is ever killed.
 
-⟦OLCUM_EN⟧
+Measured with the released file:
+
+- Idle: 0.0 ms of processor time per second. The main process uses about 30–50 MB of memory.
+- Limited to two processor cores while the launcher, the control center and the bar were in use, the interface never took longer than 6 ms to answer.
+- Every push runs the full set of tests and real clicks on three machines that are not mine: Windows Server 2022, Windows Server 2025 and Windows 11 on ARM. Explorer is frozen, the program is crashed on purpose, the resolution and the scale are changed, and the taskbar has to come back every time.
 
 You can run the same check on your own PC: `WinBarDesktop.exe --tani` writes the results to `tani.txt`.
 
