@@ -12,7 +12,7 @@ function Yaz($s) { [U]::Yaz($s) }
 function Bekle([int]$ms) { Start-Sleep -Milliseconds $ms }
 function Resim($ad) { [U]::Resim($ad) }
 # Blok, çağrılan işlevin değişkenlerini de görür: buradaki adlar bu yüzden alt çizgili.
-function Adim([string]$__ad, [scriptblock]$__is) { [U]::adim = $__ad; Yaz "== $__ad"; try { & $__is } catch { [void]$kalanlar.Add("$__ad (betik): $($_.Exception.Message)"); Yaz "  BETİK HATASI $($_.Exception.Message) satır $($_.InvocationInfo.ScriptLineNumber)" } }
+function Adim([string]$__ad, [scriptblock]$__is) { Get-Process wsl -ErrorAction SilentlyContinue | Stop-Process -Force; [U]::adim = $__ad; Yaz "== $__ad"; try { & $__is } catch { [void]$kalanlar.Add("$__ad (betik): $($_.Exception.Message)"); Yaz "  BETİK HATASI $($_.Exception.Message) satır $($_.InvocationInfo.ScriptLineNumber)" } }
 # Koşul en çok $__sn saniyede gerçekleşmeli; ne kadar sürdüğü yazılır.
 function Olsun([string]$__ne, [double]$__sn, [scriptblock]$__k) {
   $__s = [Diagnostics.Stopwatch]::StartNew(); $__o = $false
