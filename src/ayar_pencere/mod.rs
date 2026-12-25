@@ -17,7 +17,7 @@ use S::*;
 /// (ayar, bölüm, ad, açıklama, aramada bulunacağı başka sözler)
 const L: [(S, Bolum, &str, &str, &str); 25] = [
     (Ton, Bolum::Gorunum, "Renk", "Barın ve panellerin tonu. Duvar kâğıdından seçilirse kâğıt değişince o da değişir.", "tema palet koyu duvar kâğıdı"),
-    (Klasorler, Bolum::Gorunum, "Klasörler", "Dosyalar'daki, aramadaki ve bardaki klasörler böyle görünür. Kendine özel simgesi olan klasör onu korur.", "klasör simge ikon tasarım windows"),
+    (Klasorler, Bolum::Gorunum, "Klasörler", "Dosyalar'daki, aramadaki ve bardaki klasörler böyle görünür. Kendine özel simgesi olan klasör Dosyalar'da onu korur.", "klasör simge ikon tasarım windows"),
     (Canli, Bolum::Gorunum, "Canlandırmalar", "Kapalıyken paneller beklemeden açılır; yavaş bilgisayarda ferahlatır.", "animasyon hareket efekt hız"),
     (Stil, Bolum::Bar, "Bar stili", "Cam duvar kâğıdını hafifçe geçirir, buzlu bulanıklaştırır, şeffafta yalnız çizgi ve simgeler kalır. Çok açık bir duvar kâğıdında gövde, yazılar okunsun diye koyulaşır.", "cam şeffaf buzlu bulanık"),
     (Konum, Bolum::Bar, "Barın yeri", "Paneller de o kenardan açılır.", "konum alt üst sol sağ"),
@@ -339,13 +339,8 @@ impl AyarGorunum {
             Guncelle => {
                 if let Some(v) = Self::anahtar_satiri(c, a, s, ay.guncelle) { ayarlar::degistir(|a| a.guncelle = v) }
                 // sürümün hali: aynı yerde, aynı boyda
-                let (mut k, d) = (a.ust(36.0), guncelle::durum());
-                a.ust(16.0);
+                let d = guncelle::durum();
                 let dugme = match &d { Durum::Bakiliyor | Durum::Iniyor(..) | Durum::Kuruluyor(_) => None, Durum::Var(_) => Some(("İndir ve kur", true)), Durum::Olmadi(..) => Some(("Yeniden dene", false)), _ => Some(("Şimdi denetle", false)) };
-                if let Some((ad, ana)) = dugme {
-                    let b = k.sag(132.0).ortala(132.0, 34.0); k.sag(12.0);
-                    if c.dugme(b, None, ad, ana).tik { if matches!(d, Durum::Var(_) | Durum::Olmadi(Some(_), _)) { guncelle::kur(|_| {}) } else { guncelle::denetle(true, |_| {}) } }
-                }
                 let (i, m) = match &d {
                     Durum::Bilinmiyor => (simge::BILGI, format!("{} sürümünü kullanıyorsun.", guncelle::bizim())),
                     Durum::Bakiliyor => (simge::ARA, "Bakılıyor…".into()),
@@ -355,9 +350,16 @@ impl AyarGorunum {
                     Durum::Kuruluyor(s) => (simge::INDIR, format!("{} sürümü kuruluyor. Bar bir an kaybolup geri gelecek.", s.ad)),
                     Durum::Olmadi(_, h) => (simge::UYARI, h.clone()),
                 };
+                let yazi = yz(13.0).renk(if matches!(d, Durum::Olmadi(..)) { t.uyari.karis(t.yazi, 0.45) } else { t.soluk }).sar(18.0);
+                let mut k = a.ust(olc_sarili(&m, yazi, a.w - 28.0 - if dugme.is_some() { 144.0 } else { 0.0 }).max(36.0));
+                a.ust(16.0);
+                if let Some((ad, ana)) = dugme {
+                    let b = k.sag(132.0).ortala(132.0, 34.0); k.sag(12.0);
+                    if c.dugme(b, None, ad, ana).tik { if matches!(d, Durum::Var(_) | Durum::Olmadi(Some(_), _)) { guncelle::kur(|_| {}) } else { guncelle::denetle(true, |_| {}) } }
+                }
                 if let Durum::Iniyor(_, o) = &d { let l = kutu(k.x, k.alt_y(), a.w, 3.0); c.dolgu(l, 1.5, t.secili); c.dolgu(Kutu { w: (l.w * o).max(3.0), ..l }, 1.5, t.vurgu) }
                 c.simge(k.sol(18.0).ortala(18.0, 18.0), i, if matches!(d, Durum::Var(_)) { t.vurgu } else { t.soluk }); k.sol(10.0);
-                c.yazi(k, &m, yz(13.0).renk(if matches!(d, Durum::Olmadi(..)) { t.uyari.karis(t.yazi, 0.45) } else { t.soluk }).sar(18.0));
+                c.yazi(k, &m, yazi);
             }
             Klasor => { let d = Self::satir(c, a, s, 128.0, 34.0); if c.dugme(d, Some(simge::KLASOR_ACIK), "Klasörü aç", false).tik && !sinamada() { calistir::arac(Arac::Dosyalar(Some(ayar::klasor().clone()))) } }
             Baglar => {

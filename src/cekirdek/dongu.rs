@@ -560,7 +560,13 @@ pub fn surec_ms() -> f64 {
     }
 }
 /// Süreci hemen bitirir: çizim aygıtının yıkıcıları kapanışta kilitlenmesin / çökmesin (bellek zaten işletim sistemine döner).
-pub fn bitir(kod: u32) -> ! { use std::io::Write; super::pano::bosalt_esz(); ayar::kayit_bosalt(); let _ = std::io::stdout().flush(); unsafe { let _ = TerminateProcess(GetCurrentProcess(), kod); } std::process::exit(kod as i32) }
+/// Tutulduğu sürece süreç bitmez (en çok 12 sn): exe'nin yeri değişirken yarıda kalmasın.
+pub static YARIDA: Mutex<()> = Mutex::new(());
+pub fn bitir(kod: u32) -> ! {
+    use std::io::Write;
+    let b = Instant::now();
+    while matches!(YARIDA.try_lock(), Err(std::sync::TryLockError::WouldBlock)) && b.elapsed().as_secs() < 12 { std::thread::sleep(Duration::from_millis(20)) }
+    super::pano::bosalt_esz(); ayar::kayit_bosalt(); let _ = std::io::stdout().flush(); unsafe { let _ = TerminateProcess(GetCurrentProcess(), kod); } std::process::exit(kod as i32) }
 
 /// Sınama: arka plan işleri bitene ya da süre dolana kadar döngüyü elle yürütür.
 pub fn pompala(ms: u64) {

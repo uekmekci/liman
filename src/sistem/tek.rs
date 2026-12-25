@@ -37,13 +37,18 @@ pub fn ilk_mi(kanal: &str) -> bool {
 /// Bu kanalda çalışan bir süreç var mı (kendimiz de sayılırız).
 pub fn var_mi(kanal: &str) -> bool { match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &kilit_adi(kanal)) } { Ok(h) => { drop(Tutamac(h)); true } Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult() } }
 
+/// Bu süreç bizim exe'mizden mi: güncellemeden önce açılmış araç pencereleri adı değişmiş eski exe'den çalışır (`guncelle::degistir_esz`).
+pub fn bizim_exe(yol: &str) -> bool { std::env::current_exe().is_ok_and(|e| bizim(&e.to_string_lossy(), yol)) }
+fn bizim(asil: &str, yol: &str) -> bool {
+    let (a, y) = (asil.to_lowercase(), yol.to_lowercase());
+    y.strip_prefix(&a).is_some_and(|k| k.is_empty() || k.strip_prefix('.').and_then(|k| k.strip_suffix(".eski")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+}
 /// Bizim exe'mizden çalışan öbür süreçler.
 pub fn kardesler() -> Vec<u32> {
     let (mut l, mut n) = (vec![0u32; 8192], 0);
     if unsafe { windows::Win32::System::ProcessStatus::EnumProcesses(l.as_mut_ptr(), 32_768, &mut n) }.is_err() { return Vec::new() }
-    let (biz, no) = (exe(std::process::id()), std::process::id());
-    let ad = dosya_adi(&biz).to_string();
-    l[..n as usize / 4].iter().copied().filter(|p| *p != no && *p > 4).filter(|p| { let e = exe(*p); dosya_adi(&e).eq_ignore_ascii_case(&ad) && e.eq_ignore_ascii_case(&biz) }).collect()
+    let no = std::process::id();
+    l[..n as usize / 4].iter().copied().filter(|p| *p != no && *p > 4).filter(|p| bizim_exe(&exe(*p))).collect()
 }
 /// Üst düzey pencerelerin süreçleri ve sınıfları.
 fn pencereler() -> Vec<(HWND, u32, String)> { extern "system" fn her(h: HWND, l: LPARAM) -> BOOL { unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) } true.into() } let mut v: Vec<HWND> = Vec::new(); unsafe { let _ = EnumWindows(Some(her), LPARAM(&mut v as *mut _ as _)); } v.into_iter().map(|h| (h, pencere_pid(h), sinif(h))).collect() }
@@ -165,6 +170,11 @@ mod sinama {
     use super::*;
     use crate::cekirdek::{dongu, sinama_baslat};
     fn s(l: &[&str]) -> Vec<String> { l.iter().map(|x| x.to_string()).collect() }
+    #[test] fn eski_exe_de_bizim() {
+        let a = r"C:\Uğur\WinBarDesktop.exe";
+        for y in [a, r"c:\uğur\winbardesktop.exe", r"C:\Uğur\WinBarDesktop.exe.1234.eski"] { assert!(bizim(a, y), "{y}") }
+        for y in ["", r"C:\Uğur\WinBarDesktop.exe.eski", r"C:\Uğur\WinBarDesktop.exe..eski", r"C:\Uğur\WinBarDesktop.exe.12.yeni.exe", r"C:\Başka\WinBarDesktop.exe"] { assert!(!bizim(a, y), "{y}") }
+    }
     #[test] fn paket() {
         for l in [&[][..], &[""], &["ac", r"C:\Şu klasör\ğ"], &["a", "", "b"]] { let p = paketle(&s(l)); assert_eq!(p[..4], ((p.len() - 4) as u32).to_le_bytes()); assert_eq!(coz(&p[4..]), s(l)); }
         assert_eq!(coz(&paketle(&s(&["a\0b"]))[4..]), s(&["ab"]), "sıfır baytı parçayı bölemez");

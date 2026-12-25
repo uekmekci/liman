@@ -4,11 +4,13 @@
 //! çalışan exe silinmez, adı değişir; yeni kabuk yerimizi almazsa eski exe geri konur ve biz çalışmayı sürdürürüz.
 use super::{ag::{self, AgHata}, ortak::dosya_adi};
 use crate::{cekirdek::*, masaustu::json::J};
-use std::{cell::RefCell, io::Read, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, time::{Duration, Instant}};
+use std::{cell::RefCell, io::Read, os::windows::process::CommandExt, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::atomic::{AtomicBool, Ordering::Relaxed}, time::{Duration, Instant}};
 use windows::Win32::Security::Cryptography::*;
 
 pub const DEPO: &str = env!("CARGO_PKG_REPOSITORY");
 const EXE: &str = "WinBarDesktop.exe";
+/// Bu süreç kabuk mu (yalnız o kendini güncelleyebilir).
+pub static KABUKTA: AtomicBool = AtomicBool::new(false);
 const GIZLI: u32 = 0x0800_0000; // CREATE_NO_WINDOW
 
 #[derive(Clone, Debug, PartialEq)]
@@ -77,6 +79,8 @@ pub fn guncellendi_esz() -> bool { let e = ayar::yerel_oku(YENI).is_some_and(|y|
 /// İndirir ve kurar. Başarırsa yeni kabuk yerimizi alır ve bu süreç kapanır; olmazsa `olmadi` nedeniyle çağrılır.
 pub fn kur(olmadi: impl FnOnce(String) + Send + 'static) {
     let s = match durum() { Durum::Var(s) | Durum::Olmadi(Some(s), _) => s, _ => return };
+    // Ayarlar, bar kapalıyken Dosyalar'ın sürecinde açılır; yeni kabuk o süreci kapatmaz, devir olmaz
+    if !sinamada() && !KABUKTA.load(Relaxed) { return koy(Durum::Olmadi(Some(s), "Güncelleme bar çalışırken kurulur. Win Bar Desktop'u açıp yeniden dene.".into())) }
     koy(Durum::Iniyor(s.clone(), 0.0));
     if sinamada() { return }
     dongu::parcacik("guncelle", move || {
@@ -104,11 +108,11 @@ fn kur_esz(s: &Surum) -> String {
         if !ayar::yaz_dosya(&yeni, &veri) { return Err("Yeni sürüm diske yazılamadı. Boş yer kalmamış olabilir.".into()) }
         drop(veri);
         if dene_esz(&yeni).as_deref() != Some(&s.ad) { return Err("Yeni sürüm bu bilgisayarda açılamadı; antivirüs ya da kurum kuralı engellemiş olabilir. Eski sürüm yerinde.".into()) }
-        let eski = degistir_esz(&exe, &yeni).map_err(|_| "Programın dosyası değiştirilemedi; başka bir program tutuyor olabilir. Eski sürüm yerinde.".to_string())?;
+        let eski = degistir_esz(&exe, &yeni)?;
         ayar::yerel_yaz(YENI, &s.ad);
         if !devret_esz(|| Command::new(&exe).env_remove("WBD_SURUM").spawn(), Duration::from_secs(45)) { // dönerse yeni kabuk gelmedi
             ayar::yerel_sil(YENI);
-            return Err(if geri_al_esz(&exe, &eski) { "Yeni sürüm açılamadı, eskisine dönüldü.".into() } else { format!("Yeni sürüm açılamadı. Eski sürüm “{}” adıyla aynı klasörde.", dosya_adi(&eski.to_string_lossy())) })
+            return Err(if geri_al_esz(&exe, &eski) { "Yeni sürüm açılamadı, eskisine dönüldü.".into() } else { eski_kaldi("Yeni sürüm açılamadı.", &eski) })
         }
         Ok(())
     })();
@@ -128,13 +132,16 @@ fn dene_esz(y: &Path) -> Option<String> {
 /// Antivirüs, dizinleyici ya da OneDrive dosyayı bir an tutabilir.
 fn tasi_esz(a: &Path, b: &Path) -> std::io::Result<()> { for d in 0.. { match std::fs::rename(a, b) { Err(h) if d < 8 && matches!(h.raw_os_error(), Some(5 | 32 | 33)) => std::thread::sleep(Duration::from_millis(20 << d)), s => return s } } Ok(()) }
 /// Çalışan exe'nin adı değişir (Windows buna izin verir, silmeye vermez), yenisi onun adını alır. Dönen: eskisinin yeni yeri.
-fn degistir_esz(exe: &Path, yeni: &Path) -> std::io::Result<PathBuf> {
-    let eski = yan(exe, "eski");
-    tasi_esz(exe, &eski)?;
-    if let Err(h) = tasi_esz(yeni, exe) { let _ = tasi_esz(&eski, exe); return Err(h) }
+fn degistir_esz(exe: &Path, yeni: &Path) -> Result<PathBuf, String> {
+    let _k = kilit(&dongu::YARIDA);
+    let (eski, olmadi) = (yan(exe, "eski"), "Programın dosyası değiştirilemedi; başka bir program tutuyor olabilir.");
+    tasi_esz(exe, &eski).map_err(|_| format!("{olmadi} Eski sürüm yerinde."))?;
+    if tasi_esz(yeni, exe).is_err() { return Err(if tasi_esz(&eski, exe).is_ok() { format!("{olmadi} Eski sürüm yerinde.") } else { eski_kaldi(olmadi, &eski) }) }
     Ok(eski)
 }
+fn eski_kaldi(neden: &str, eski: &Path) -> String { format!("{neden} Eski sürüm “{}” adıyla aynı klasörde; adını “{EXE}” yaparsan açılır.", dosya_adi(&eski.to_string_lossy())) }
 fn geri_al_esz(exe: &Path, eski: &Path) -> bool {
+    let _k = kilit(&dongu::YARIDA);
     let olmaz = yan(exe, "yeni.exe");
     if tasi_esz(exe, &olmaz).is_err() { return false }
     if tasi_esz(eski, exe).is_err() { let _ = tasi_esz(&olmaz, exe); return false }

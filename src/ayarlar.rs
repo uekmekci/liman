@@ -172,6 +172,7 @@ mod sinama {
     /// Açılışta başka bir program ayar dosyasını tutuyordu: varsayılanla başlanır ama dosyadaki ayarlar geri gelir, varsayılanlar üstüne yazılmaz.
     #[test] fn tutulan_dosya() {
         use std::os::windows::fs::OpenOptionsExt;
+        bosalt_esz(); // önceki sınamanın geciken yazması bu klasöre düşmesin
         unsafe { std::env::set_var("WBD_KLASOR", concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama/ayar-tutulan")) }; let y = ayar::yol(DOSYA); // kendi klasörü: başka modülün sınaması aynı dosyaya yazar
         sinama_baslat(); let ilk = Ayarlar { sehir: "Artvin".into(), konum: 2, ..Default::default() }.yaz(); std::fs::write(&y, &ilk).unwrap();
         let tutan = std::fs::OpenOptions::new().read(true).share_mode(0).open(&y).unwrap(); yukle(); assert_eq!(al().sehir, ""); drop(tutan);

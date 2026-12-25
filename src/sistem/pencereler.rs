@@ -128,8 +128,9 @@ fn komut_satiri(pid: u32) -> Option<String> {
 }
 fn kimlik_oku_esz(h: isize, pid: u32, sinif: &str) -> Kimlik {
     let asil = if sinif == "ApplicationFrameWindow" { icerik(w(h), pid).unwrap_or(pid) } else { pid };
-    let exe = exe(asil);
-    let biz = std::env::current_exe().is_ok_and(|e| e.to_string_lossy().eq_ignore_ascii_case(&exe));
+    let mut exe = exe(asil);
+    let biz = super::tek::bizim_exe(&exe);
+    if biz { if let Ok(e) = std::env::current_exe() { exe = e.to_string_lossy().into_owned() } }
     let kimlik = if biz { komut_satiri(pid).map(|k| arac_kimligi(&k).to_string()) }
         else if sinif == "CabinetWClass" { Some("Microsoft.Windows.Explorer".into()) }
         else { pencere_kimligi(h).or_else(|| uygulama_kimligi(asil)) };

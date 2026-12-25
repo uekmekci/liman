@@ -16,7 +16,7 @@ impl SoruIcerik {
 }
 impl Icerik for SoruIcerik {
     const AD: &'static str = "Soru";
-    fn boyut(&self) -> (f32, f32) { (420.0, if self.ilerleme.is_some() { 98.0 } else { 132.0 } + olc_sarili(&self.metin, yz(13.0).sar(19.0), 380.0)) }
+    fn boyut(&self) -> (f32, f32) { (420.0, 132.0 + olc_sarili(&self.metin, yz(13.0).sar(19.0), 380.0)) }
     fn etkinlesir(&self) -> bool { false } // kullanıcının yazdığı pencereden odağı almaz
     fn ciz(&mut self, c: &mut Ciz, k: Kutu) {
         let mut a = k.ic(20.0);
@@ -24,8 +24,11 @@ impl Icerik for SoruIcerik {
         a.ust(8.0);
         if let Some(f) = self.ilerleme {
             let Some(o) = f() else { return kabuk::komut(Komut::PanelKapat) };
-            let l = a.alt(4.0);
+            let mut d = a.alt(36.0);
             a.alt(14.0);
+            if c.dugme(d.sag(96.0), None, "Gizle", false).tik { kabuk::komut(Komut::PanelKapat) }
+            d.sag(16.0);
+            let l = d.ortala(d.w, 4.0);
             c.yazi(a, &self.metin, yz(13.0).sar(19.0).ustte().renk(t().soluk));
             let o = c.yaylan(kimlik("ilerleme"), o, 200.0).clamp(0.0, 1.0);
             c.dolgu(l, 2.0, t().secili);
@@ -81,7 +84,7 @@ mod sinama {
         p.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.izle("Win Bar Desktop 3.2.0 iniyor", "Bitince bar bir an kaybolur ve yeni sürümle geri gelir. Ayarların ve sabitlediklerin yerinde kalır.", || O.get()));
         let k = Rc::new(RefCell::new(vec![])); let k2 = k.clone(); kabuk::isleyen(move |x| k2.borrow_mut().push(x));
         panel::ac::<SoruIcerik>(&p, yer, yer.uzun / 2.0, 0.5); s.durul();
-        assert!(!s.var("Geri getir") && !p.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.bekliyor()).unwrap()); assert!(s.durulma().is_some_and(|d| d < 1.5)); assert!(k.borrow().is_empty());
+        assert!(!s.var("Geri getir") && !p.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.bekliyor()).unwrap()); assert!(s.durulma().is_some_and(|d| d < 1.5)); assert!(k.borrow().is_empty()); s.durul();
         let mut m = Masa::yeni(1920, 1080, [g.ust, g.orta, g.ufuk], Renk::h(0x1E3242)); m.koy(&b.p).koy(&p); m.kaydet(Path::new("target/soru-ilerleme.png"));
         O.set(None); p.yenile(); s.durul(); assert!(k.borrow().contains(&Komut::PanelKapat));
         panel::hemen_kapat::<SoruIcerik>(&p); p.kapat(); b.p.kapat(); b.durul(); crate::gok::ani_sabitle(None);

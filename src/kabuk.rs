@@ -165,7 +165,9 @@ impl Kabuk {
     }
     fn soru_bekliyor(&self) -> bool { self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.bekliyor()).unwrap_or(false) }
     /// Yanıtlanmamış soru, kartı başka bir panel, tam ekran ya da ekran değişimi yüzünden kapandıysa bar boşalınca geri gelir.
-    fn soruyu_getir_sonra(&self) { if self.acik.is_none() && self.soru_bekliyor() { birazdan(|| { ile(|k| if k.acik.is_none() && k.bar.gorunur() && k.soru_bekliyor() { k.panel_ac(PanelTur::Soru, 0.0) }); }) } }
+    fn soruyu_getir_sonra(&self) {
+        if self.acik == Some(PanelTur::Soru) { birazdan(|| { ile(|k| panel::boyut_degisti::<SoruIcerik>(&k.soru, 0.5)); }) } // açık ilerleme kartı soruya döndü: boyu değişir
+        if self.acik.is_none() && self.soru_bekliyor() { birazdan(|| { ile(|k| if k.acik.is_none() && k.bar.gorunur() && k.soru_bekliyor() { k.panel_ac(PanelTur::Soru, 0.0) }); }) } }
     fn imlec_barda(&self) -> bool {
         let mut p = POINT::default();
         unsafe { let _ = GetCursorPos(&mut p); }
@@ -462,11 +464,13 @@ fn guncelle_bak(ms: u32) {
 }
 /// Kart, bar boşken ve kullanıcı ekranın başındayken çıkar.
 fn guncelle_goster() {
+    thread_local! { static BEKLIYOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
     let Durum::Var(s) = guncelle::durum() else { return };
-    is_sonra(move || guncelle::sorulur_esz(&s).then_some(s), |s| if let Some(s) = s {
-        let soruldu = ile(|k| { let bos = k.acik.is_none() && !k.soru_bekliyor() && k.masa.durum != OnDurum::TamEkran && dongu::ekran_acik() && !dongu::oturum_kilitli(); if bos { k.guncelle_sor(s) } bos }) == Some(true);
-        if !soruldu { sonra(30_000, guncelle_goster); }
-    })
+    if BEKLIYOR.get() || !ayarlar::al().guncelle { return }
+    let bos = || ile(|k| k.acik.is_none() && !k.soru_bekliyor() && k.masa.durum != OnDurum::TamEkran && dongu::ekran_acik() && !dongu::oturum_kilitli()) == Some(true);
+    let sonra_yine = || { BEKLIYOR.set(true); sonra(60_000, || { BEKLIYOR.set(false); guncelle_goster() }); };
+    if !bos() { return sonra_yine() }
+    is_sonra(move || guncelle::sorulur_esz(&s).then_some(s), move |s| if let Some(s) = s { if !ayarlar::al().guncelle || !matches!(guncelle::durum(), Durum::Var(_)) { return } if bos() { ile(|k| k.guncelle_sor(s)); } else { sonra_yine() } })
 }
 /// Az önce güncellendiysek söyle.
 fn guncellendi() {
@@ -633,6 +637,7 @@ pub fn calistir(acilista: &[String]) -> ! {
     birazdan(|| tek::dinle("kabuk", |k| match k.first().map(String::as_str) { Some("goster") if k.get(1).is_some_and(|s| guncelle::yeni_mi(s, &guncelle::bizim())) => dongu::cik(), Some("cik") => dongu::cik(), Some("ayarlar") => ayar_pencere::ac(), Some("goster") => { ile(|x| if x.acik != Some(PanelTur::Baslatici) { let u = x.baslatici_yeri(); x.panel_ac(PanelTur::Baslatici, u) }); } _ => {} }));
     sonra(60, || masaustu::kur());
     sonra(600, || { ile(|k| { if k.baslatici.is_none() { k.baslatici = Some(bagla::<BaslaticiIcerik>(baslatici::kur(), &k.bar)) } }); sonra(300, || { ile(|k| if k.denetim.is_none() { k.denetim = Some(bagla::<DenetimIcerik>(denetim::kur(), &k.bar)) }); }); });
+    guncelle::KABUKTA.store(true, std::sync::atomic::Ordering::Relaxed);
     sonra(3000, guncellendi);
     sonra(15_000, || { acilis::onar(); is(|| { eski_artik(); guncelle::temizle_esz() }) });
     guncelle_bak(if ayar::deneme().is_empty() { 90_000 } else { 5000 });

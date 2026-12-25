@@ -30,6 +30,8 @@ Yaz "$($o.Caption) $($o.Version) $env:PROCESSOR_ARCHITECTURE cekirdek=$env:NUMBE
 Adim 'hazırlık' {
   # Windows 11 makinesi ilk kurulumunu bitirmemiş: karşılama sayfası, Başlat menüsü ve konsol önümüzden çekilsin, Explorer yeniden başlayınca gizlilik sayfası gelmesin
   $h = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'; New-Item $h -Force | Out-Null; Set-ItemProperty $h DisablePrivacyExperience 1 -Type DWord
+  # makinenin kendi WSL kurulum penceresi denemenin ortasında açılıp klavyeyi alıyor: hiç açılamasın
+  $w = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'; New-Item $w -Force | Out-Null; Set-ItemProperty $w Debugger "$env:WINDIR\System32\systray.exe"
   Get-Process WWAHost, UserOOBEBroker, CloudExperienceHostBroker, SystemSettings, wsl -ErrorAction SilentlyContinue | Stop-Process -Force
   Yaz "  ekran: $([U]::Cozunurluk($en, $boy))"
   if ($olcek) { Yaz "  olcek +$olcek : $([U]::Olcek($olcek))" }
@@ -273,12 +275,12 @@ if ($bolum -match 'guncelle') {
     Cik; $g = "C:\Güncel & yeni"; $k = "$g\kaynak"; New-Item -ItemType Directory -Force $k, "$g\ayar" | Out-Null; $p = "$g\WinBarDesktop.exe"; Copy-Item $exe $p
     $asil = (Get-FileHash $p).Hash; $surum = (Kos '--surum').Trim(); Yaz "  --surum: $surum"; Olsun 'exe sürümünü söylüyor' 0 { $surum -match '^\d+\.\d+\.\d+$' }
     function Yayin($dosya, $ozet) { Copy-Item $dosya "$k\WinBarDesktop.exe" -Force; if (-not $ozet) { $ozet = (Get-FileHash $dosya).Hash }; [IO.File]::WriteAllText("$k\surum.json", "{`"tag_name`":`"v$surum`",`"assets`":[{`"name`":`"WinBarDesktop.exe`",`"size`":$((Get-Item $dosya).Length),`"digest`":`"sha256:$ozet`",`"browser_download_url`":`"https://github.com/uekmekci/win-bar-desktop/releases/download/v$surum/WinBarDesktop.exe`"}]}") }
-    function Ac { $env:WBD_KLASOR = "$g\ayar"; $env:WBD_SURUM = '2.9.0'; $env:WBD_GUNCELLE = $k; Start-Process $p; $env:WBD_KLASOR = $env:WBD_SURUM = $env:WBD_GUNCELLE = $null; Olsun 'bar göründü' 15 { Acik $BAR }; Olsun 'yeni sürüm kartı geldi' 60 { if ([U]::OgeVar('Soru', 'Böyle kalsın')) { Tikla 'Soru' 'Böyle kalsın'; Bekle 800 }; [U]::OgeVar('Soru', 'İndir ve kur') }; Bekle 500 }
+    function Eskiyi-Ac { $env:WBD_KLASOR = "$g\ayar"; $env:WBD_SURUM = '2.9.0'; $env:WBD_GUNCELLE = $k; Start-Process $p; $env:WBD_KLASOR = $env:WBD_SURUM = $env:WBD_GUNCELLE = $null; Olsun 'bar göründü' 15 { Acik $BAR }; Olsun 'yeni sürüm kartı geldi' 60 { if ([U]::OgeVar('Soru', 'Böyle kalsın')) { Tikla 'Soru' 'Böyle kalsın'; Bekle 800 }; [U]::OgeVar('Soru', 'İndir ve kur') }; Bekle 500 }
     function Olmaz($ne) { Tikla 'Soru' 'İndir ve kur'; Olsun "$ne söylendi" 70 { [U]::OgeVar('Soru', 'İndirme sayfasını aç') }; Bekle 400; Resim "guncelleme $ne"; Olsun "$ne exe değişmedi" 0 { (Get-FileHash $p).Hash -eq $asil }; Olsun "$ne artık kalmadı" 3 { @(Get-ChildItem $g -File).Count -eq 1 }; Tikla 'Soru' 'Kapat'; Olsun 'kart kapandı' 4 { -not (Acik 'Soru') }; Cik }
-    Yayin $exe ('0' * 64); Ac; Resim 'guncelleme karti'; Olmaz 'bozuk dosya'
-    Yayin "$env:WINDIR\System32\where.exe"; Ac; Olmaz 'açılmayan sürüm'
+    Yayin $exe ('0' * 64); Eskiyi-Ac; Resim 'guncelleme karti'; Olmaz 'bozuk dosya'
+    Yayin "$env:WINDIR\System32\where.exe"; Eskiyi-Ac; Olmaz 'açılmayan sürüm'
     # sonuna bayt eklenmiş exe: çalışır ama özeti farklıdır, gerçekten değiştiği böyle anlaşılır
-    $y = "$g\ayar\yeni.exe"; [IO.File]::WriteAllBytes($y, [IO.File]::ReadAllBytes($exe) + [byte[]](1, 2, 3)); $yeni = (Get-FileHash $y).Hash; Yayin $y; Ac; $e = [U]::Pid('kabuk'); Tikla 'Soru' 'İndir ve kur'
+    $y = "$g\ayar\yeni.exe"; [IO.File]::WriteAllBytes($y, [IO.File]::ReadAllBytes($exe) + [byte[]](1, 2, 3)); $yeni = (Get-FileHash $y).Hash; Yayin $y; Eskiyi-Ac; $e = [U]::Pid('kabuk'); Tikla 'Soru' 'İndir ve kur'
     Olsun 'yeni sürüm yerini aldı' 90 { $n = [U]::Pid('kabuk'); $n -and $n -ne $e -and (Get-FileHash $p).Hash -eq $yeni -and (Acik $BAR) }; Olsun 'kurulduğunu söyledi' 12 { [U]::OgeVar('Soru', 'Neler değişti') }; Bekle 400; Resim 'guncellendi'; Olsun 'tek kabuk var' 5 { @([U]::Surecler() | Where-Object { [U]::Rol($_) -eq 'kabuk' }).Count -eq 1 }
     Olsun 'eski exe temizlendi' 40 { @(Get-ChildItem $g -File).Count -eq 1 }; Yaz "  dosyalar: $((Get-ChildItem $g).Name -join ', ')"; Cik; Baslat-Kabuk; Kabuk-Hazir; Bekle 1500
   }
