@@ -6,7 +6,7 @@
 
 ### [⬇ Download WinBarDesktop.exe](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe)
 
-Windows 10 (1809 or later) and 11, 64-bit · one file, about 8.6 MB · no install, no runtime, no graphics driver needed
+Windows 10 (1809 or later) and 11, 64-bit · one file, about 8.8 MB · no install, no runtime, no graphics driver needed
 
 A desktop shell layer for Windows: a bar that replaces the taskbar, a launcher, a control center, a desktop clock with weather, a file manager, a calculator and a screenshot tool, all in one small program written in Rust.
 

@@ -6,7 +6,7 @@
 
 ### [⬇ WinBarDesktop.exe dosyasını indir](https://github.com/uekmekci/win-bar-desktop/releases/latest/download/WinBarDesktop.exe)
 
-Windows 10 (1809 ve sonrası) ve 11, 64 bit · tek dosya, yaklaşık 8,6 MB · kurulum, çalışma zamanı ve ekran kartı sürücüsü gerekmez
+Windows 10 (1809 ve sonrası) ve 11, 64 bit · tek dosya, yaklaşık 8,8 MB · kurulum, çalışma zamanı ve ekran kartı sürücüsü gerekmez
 
 Windows için bir masaüstü kabuğu katmanı: görev çubuğunun yerini alan bir bar, başlatıcı, denetim merkezi, hava durumlu masaüstü saati, dosya yöneticisi, hesap makinesi ve ekran görüntüsü aracı. Hepsi Rust ile yazılmış tek, küçük bir programda.
 
