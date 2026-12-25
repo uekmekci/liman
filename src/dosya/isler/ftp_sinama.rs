@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, io::{BufRead, BufReader, Read, Write}, net::{Tc
 
 type Dosyalar = BTreeMap<String, Option<Vec<u8>>>;
 #[derive(Default)]
-struct Ortak { d: Mutex<Dosyalar>, /** MLSD, REST, UTF8 yok; adlar Windows-1254 */ eski: AtomicBool, epsv: AtomicBool, /** bu kadar bayttan sonra veri ve kontrol bağlantısı bir kez kopar (0: kapalı) */ kop: AtomicI64, dolu: AtomicBool, /** hiç yanıt verme */ sus: AtomicBool, /** veri 16 KB'ta bir beklesin */ agir: AtomicBool, komutlar: Mutex<Vec<String>>, baglanti: AtomicUsize, rest_yok: AtomicBool, /** RNTO var olanın üzerine yazar (Unix sunucuları böyledir) */ ezer: AtomicBool, /** STOR'u reddet, ama o anda dosyayı başkası oluşturmuş olsun */ kapti: AtomicBool, /** 1: selamlama hiç bitmeyen çok satırlı yanıt, 2: satır sonu olmayan dev satır, 3: liste hiç bitmez */ dusman: AtomicUsize, /** LIST / MLSD yerine bu baytlar */ ham_liste: Mutex<Option<Vec<u8>>>, /** bu komut bir kez işlenir ama "tamam" demeden bağlantı kopar */ yanitsiz: Mutex<String>, /** veri bir kez bu kadar bayttan sonra biter, sunucu yine "tamam" der (0: kapalı) */ kisa: AtomicUsize, /** bir RETR biterken sunucuda beliren dosya */ giren: Mutex<Option<(String, Vec<u8>)>>, /** STOR geçici ada yazar, kopunca eski dosya durur */ sakli: AtomicBool }
+struct Ortak { d: Mutex<Dosyalar>, /** MLSD, REST, UTF8 yok; adlar Windows-1254 */ eski: AtomicBool, epsv: AtomicBool, /** bu kadar bayttan sonra veri ve kontrol bağlantısı bir kez kopar (0: kapalı) */ kop: AtomicI64, dolu: AtomicBool, /** hiç yanıt verme */ sus: AtomicBool, /** veri 16 KB'ta bir beklesin */ agir: AtomicBool, komutlar: Mutex<Vec<String>>, baglanti: AtomicUsize, rest_yok: AtomicBool, /** RNTO var olanın üzerine yazar (Unix sunucuları böyledir) */ ezer: AtomicBool, /** STOR'u reddet, ama o anda dosyayı başkası oluşturmuş olsun */ kapti: AtomicBool, /** 1: selamlama hiç bitmeyen çok satırlı yanıt, 2: satır sonu olmayan dev satır, 3: liste hiç bitmez */ dusman: AtomicUsize, /** LIST / MLSD yerine bu baytlar */ ham_liste: Mutex<Option<Vec<u8>>>, /** bu komut bir kez işlenir ama "tamam" demeden bağlantı kopar */ yanitsiz: Mutex<String>, /** veri bir kez bu kadar bayttan sonra biter, sunucu yine "tamam" der (0: kapalı) */ kisa: AtomicUsize, /** bir RETR biterken sunucuda beliren dosya */ giren: Mutex<Option<(String, Vec<u8>)>>, /** STOR geçici ada yazar, kopunca eski dosya durur */ sakli: AtomicBool, /** `yanitsiz` komuttan sonra sunucu bir daha bağlantı almaz */ kapanir: AtomicBool, kapali: AtomicBool }
 pub struct Sunucu { o: Arc<Ortak>, kapi: u16 }
 impl Sunucu {
     fn ac(d: &[(&str, Option<&[u8]>)]) -> Sunucu {
@@ -20,6 +20,7 @@ impl Sunucu {
     fn say(&self, k: &str) -> usize { kilit(&self.o.komutlar).iter().filter(|x| x.starts_with(k)).count() }
 }
 fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
+    if o.kapali.load(SeqCst) { return Ok(()) }
     if o.sus.load(SeqCst) { std::thread::sleep(Duration::from_secs(20)); return Ok(()) }
     let eski = o.eski.load(SeqCst);
     let kod = |s: &str| if eski { s.chars().map(|c| match c { 'ş' => 0xFE, 'ğ' => 0xF0, 'ı' => 0xFD, 'İ' => 0xDD, c => c as u32 as u8 }).collect() } else { s.as_bytes().to_vec() };
@@ -34,15 +35,15 @@ fn oturum(s: TcpStream, o: &Ortak) -> std::io::Result<()> {
         let l = coz(&v); let l = l.trim_end(); let (k, a) = l.split_once(' ').unwrap_or((l, ""));
         kilit(&o.komutlar).push(l.to_string());
         let yol = if a.starts_with('/') { a.to_string() } else { format!("{kl}/{a}") }.replace("/bagdizin/", "/");
-        let yanitsiz = { let mut t = kilit(&o.yanitsiz); let e = !t.is_empty() && l.starts_with(t.as_str()); if e { t.clear() } e };
+        let yanitsiz = { let mut t = kilit(&o.yanitsiz); let e = !t.is_empty() && l.starts_with(t.as_str()); if e { t.clear(); o.kapali.store(o.kapanir.load(SeqCst), SeqCst) } e };
         let mut y = |s: &str| if yanitsiz && s.starts_with('2') { Err(std::io::ErrorKind::ConnectionReset.into()) } else { w.write_all(&[kod(s), b"\r\n".to_vec()].concat()) };
         if !giris && !matches!(k, "USER" | "PASS" | "QUIT") { y("530 Once giris")?; continue }
         let ver = |veri: &mut Option<TcpListener>| veri.take().and_then(|l| l.accept().ok()).map(|x| x.0);
         match k {
             "USER" => { kim = a.into(); y("331 parola")? }
-            "PASS" => { giris = kim == "ali" && a == "gizli ş"; if eski { giris = kim == "ali" } y(if giris { "230 tamam" } else { "530 Login incorrect" })? }
+            "PASS" => { giris = kim == "ali" && a == "gizli ş" || kim == "veli"; if kim == "veli" { kl = "/veli".into() } if eski { giris = kim == "ali" } y(if giris { "230 tamam" } else { "530 Login incorrect" })? }
             "FEAT" => y(if eski { "211 yok" } else { "211-Ozellikler\r\n MLST type*;size*;modify*;\r\n UTF8\r\n REST STREAM\r\n211 son" })?,
-            "OPTS" => y(if eski { "502 yok" } else { "200 olur" })?, "TYPE" | "NOOP" => y("200 olur")?, "PWD" => y("257 \"/ev\" burasi")?, "QUIT" => { y("221 gule gule")?; return Ok(()) }
+            "OPTS" => y(if eski { "502 yok" } else { "200 olur" })?, "TYPE" | "NOOP" => y("200 olur")?, "PWD" => y(&format!("257 \"{}\" burasi", if kim == "veli" { "/veli" } else { "/ev" }))?, "QUIT" => { y("221 gule gule")?; return Ok(()) }
             "CWD" => { let y2 = yol.trim_end_matches('/').to_string(); if y2.is_empty() || matches!(kilit(&o.d).get(&y2), Some(None)) { if y2.is_empty() { kl = "/".into() } else { kl = y2 } y("250 tamam")? } else if y2.ends_with("bagdizin") { kl = "/ev/a".into(); y("250 tamam")? } else { y("550 Klasor yok")? } }
             "PASV" => if o.epsv.load(SeqCst) { y("502 PASV yok")? } else { let l = TcpListener::bind("127.0.0.1:0")?; let p = l.local_addr()?.port(); veri = Some(l); y(&format!("227 Entering Passive Mode (10,9,8,7,{},{})", p >> 8, p & 255))? },
             "EPSV" => { let l = TcpListener::bind("127.0.0.1:0")?; let p = l.local_addr()?.port(); veri = Some(l); y(&format!("229 Entering Extended Passive Mode (|||{p}|)"))? }
@@ -241,6 +242,14 @@ const BIR_MB: usize = 1 << 20;
     kilit(&s.o.d).insert("/ev/y.bin".into(), Some(b"eski icerik".to_vec())); s.o.sakli.store(true, SeqCst); s.o.kop.store(300_000, SeqCst); uz(); let (r, _) = bekle(|b| kopyala(vec![birlestir(&k, "y.bin")], s.kok(), false, b)); assert!(r.tamam, "{r:?}"); assert!(s.al("y.bin").as_deref() == Some(&v[..]), "karışık dosya"); s.o.sakli.store(false, SeqCst);
     // aynı sunucuya iki adresle bakılıyor: dosya kendi üzerine taşınıp silinmez
     let adsiz = format!("ftp://127.0.0.1:{}", s.kapi); oturum_koy(&adsiz, "ali", "gizli ş"); uz(); let (r, _) = bekle(|b| kopyala(vec![s.y("y.bin")], adsiz, true, b)); assert!(!r.tamam, "{r:?}"); assert!(s.var("y.bin"), "{r:?}");
+    // aynı sunucuda iki hesap: ikisinin de "/a.txt"si vardır ama ayrı dosyadır
+    kilit(&s.o.d).extend([("/veli".to_string(), None), ("/veli/m.txt".into(), Some(b"BBBB".to_vec()))]); kilit(&s.o.d).insert("/ev/m.txt".into(), Some(b"AAAA".to_vec()));
+    let veli = format!("ftp://veli@127.0.0.1:{}", s.kapi); oturum_koy(&veli, "veli", "x"); uz(); let (r, _) = bekle(|b| kopyala(vec![s.y("m.txt")], veli, false, b)); assert!(r.tamam, "{r:?}"); assert_eq!(kilit(&s.o.d)["/veli/m.txt"].as_deref(), Some(&b"AAAA"[..]));
+    // çok dosya taşınırken klasör her dosya için yeniden okunmaz
+    kilit(&s.o.d).extend([("/ev/cok".to_string(), None)].into_iter().chain((0..12).map(|i| (format!("/ev/cok/{i}"), Some(vec![b'x'; i + 1]))))); let once = s.say("MLSD");
+    let (r, _) = bekle(|b| kopyala((0..12).map(|i| s.y(&format!("cok/{i}"))).collect(), h.clone(), true, b)); assert!(r.tamam, "{r:?}"); assert!(!s.var("cok/0") && !s.var("cok/11")); assert!(s.say("MLSD") - once <= 2, "{} liste", s.say("MLSD") - once);
+    // hedefteki eski dosya kenara alındı, yanıtı yitti ve sunucu bir daha açılmadı: nerede kaldığı söylenir
+    kilit(&s.o.d).insert("/ev/d/m.txt".into(), Some(b"eski".to_vec())); s.o.kapanir.store(true, SeqCst); uz(); kop("RNTO /ev/d/."); let r = tasi("m.txt", s.y("d")); assert!(!r.tamam && r.ileti.contains(".wbd-ad”"), "{r:?}"); s.o.kapanir.store(false, SeqCst); s.o.kapali.store(false, SeqCst);
     // sunucunun yazısında olmayan harfler: iki ad aynı "??" olup birbirinin üzerine yazılmaz
     let e = Sunucu::ac(&[("ış.txt", Some(b"1"))]); e.o.eski.store(true, SeqCst); oturum_koy(&e.kok(), "ali", "gizli ş"); liste(&e.kok()).unwrap(); let adlar = ["😀.txt", "😂.txt"]; for a in adlar { yaz(&birlestir(&k, a), a) }
     let (r, _) = bekle(|b| kopyala(adlar.iter().map(|a| birlestir(&k, a)).collect(), e.kok(), true, b)); assert!(!r.tamam, "{r:?}"); assert!(adlar.iter().all(|a| var(&birlestir(&k, a)))); assert_eq!(kilit(&e.o.d).len(), 2);

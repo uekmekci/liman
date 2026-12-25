@@ -282,7 +282,7 @@ if ($bolum -match 'kaldir') {
   Adim 'açılış görevi' { Start-ScheduledTask -TaskName WinBarDesktop -ErrorAction SilentlyContinue; Kabuk-Hazir; Bekle 1500; Olsun 'soru yeniden sorulmuyor' 0 { -not (Acik 'Soru') }; Olsun 'görev çubuğu gizlendi' 10 { -not [U]::CubukEkranda() }; Resim 'gorevle acildi' }
   Kanit
   Adim 'Gezgin takılıyken kaldırma' {
-    [U]::Dondur($true); Baslat-Kabuk '--kaldir'; Olsun 'nedenini söyledi' 70 { [U]::Kutu() }; Bekle 400; Resim 'gezgin takili'; $m = [U]::KutuYazisi(); Yaz "  $($m -replace '\s+', ' ')"; [U]::Dondur($false)
+    $i = New-Object Diagnostics.ProcessStartInfo $wbd, '--kaldir'; $i.UseShellExecute = $false; [U]::Dondur($true); [void][Diagnostics.Process]::Start($i); Olsun 'nedenini söyledi' 70 { [U]::Kutu() }; Bekle 400; Resim 'gezgin takili'; $m = [U]::KutuYazisi(); Yaz "  $($m -replace '\s+', ' ')"; [U]::Dondur($false)
     Olsun 'neden: Gezgin yanıt vermiyor' 0 { $m -match 'Gezgini yanıt vermediği' }; Olsun 'kayıt silinmedi' 0 { Acilis-Kaydi }; Olsun 'Gezgin çözülünce çubuk geldi' 40 { [U]::CubukEkranda() }
     $q = [U]::Kutu(); if ($q) { [void][U]::PostMessageW($q.h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; Olsun 'süreç kalmadı' 40 { [U]::Surecler().Count -eq 0 }; Olsun 'otomatik gizleme eski hâlinde' 5 { [U]::CubukDurum() -eq $script:ilkDurum }
     Baslat-Kabuk; Kabuk-Hazir; Olsun 'görev çubuğu yeniden gizlendi' 12 { -not [U]::CubukEkranda() }

@@ -171,7 +171,7 @@ impl Ciz<'_> {
             if odakta { let k = self.disari(kutu(k.x + ix - kay, k.y + iy, 1.0, ih)); self.gi.imlec_yeri = Some(k) }
             self.icinde(k, |c| {
                 if let Some((x1, x2)) = secili { c.dolgu(kutu(k.x + x1 - kay, k.y + iy, x2 - x1, ih), 3.0, Renk { a: if odakta { 0.55 } else { 0.25 }, ..Renk::h(0x3D6FE0) }) }
-                if gosterilen.is_empty() { c.yazi(k, ipucu, Yz { renk: y.renk.alfa(0.70), yatay: Hiza::Bas, ..y }); }
+                if gosterilen.is_empty() { c.yazi(k, ipucu, Yz { renk: super::tema::t().soluk, yatay: Hiza::Bas, ..y }); }
                 // çizici kendi düzenini alır: buradaki düzenden imleç yerleri okunurken o çiziliyor olabilir
                 else if let Some(l) = duzen(&gosterilen, y2, 100_001.0, k.h) { c.duzen_ciz(n(k.x - kay, k.y), &l, y.renk) }
                 if odakta && yanar { c.dolgu(kutu(c.px(k.x + ix - kay), k.y + iy + 1.0, c.ince() * 1.5, ih - 2.0), 0.0, y.renk) }

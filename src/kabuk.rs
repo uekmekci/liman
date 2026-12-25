@@ -125,8 +125,7 @@ impl Kabuk {
         let Some(d) = &self.duvar else { return };
         let (e, b, o, s) = (pencere::ekran(HWND::default()).0, self.bar.yer(), self.bar.olcek(), self.bar.boyut());
         let (w, h) = (e.2.max(1) as f32, e.3.max(1) as f32);
-        let l = d.parlaklik(kutu((b.0 - e.0) as f32 / w, (b.1 - e.1) as f32 / h, s.0 * o / w, s.1 * o / h)).0;
-        self.bar(|v| v.zemin = l);
+        self.bar(|v| v.zemin = d.serit(kutu((b.0 - e.0) as f32 / w, (b.1 - e.1) as f32 / h, s.0 * o / w, s.1 * o / h), v.yon.dikey()));
     }
     fn bar_yeri(&self) -> BarYeri {
         let (b, o, y) = (self.bar.boyut(), self.bar.olcek(), self.bar.yer());
@@ -575,7 +574,8 @@ pub fn calistir(acilista: &[String]) -> ! {
     birazdan(|| duvar::izle(|d| { let r = d.renk; if ayarlar::al().duvar != r { ayarlar::degistir(|a| a.duvar = r) } let b = d.bulanik.clone(); ile(|k| { k.bar(|v| v.buzlu = Some(b)); k.duvar = Some(d); k.zemin() }); }));
     birazdan(|| acilis::oku(|a| { ile(|k| { k.acilis = a; k.bar(|v| v.acilis = a) }); }));
     sistem_dinle(|o| match o {
-        SistemOlay::Ekran | SistemOlay::Uyandi => { sonra(400, || { ile(|k| { k.yerlestir(); k.panel_kapat(true) }); }); }
+        SistemOlay::Uyandi => { ayarlar::yenile(); sonra(400, || { ile(|k| { k.yerlestir(); k.panel_kapat(true) }); }); } // açılışta tutulan ayar dosyası çoktan bırakılmıştır
+        SistemOlay::Ekran => { sonra(400, || { ile(|k| { k.yerlestir(); k.panel_kapat(true) }); }); }
         SistemOlay::Guc | SistemOlay::Gorunurluk => { ile(|k| { k.gosterge_yenile(); k.olc() }); }
         SistemOlay::Saat => { ayarlar::uygula() }
         SistemOlay::BizimAyar => ayarlar::yenile(),
@@ -598,7 +598,10 @@ pub fn calistir(acilista: &[String]) -> ! {
     // tanıtım ve gözle denetim: `--goster baslatici|denetim`
     if let Some(t) = acilista.iter().position(|x| x == "--goster").and_then(|i| acilista.get(i + 1)) { let t = if t == "denetim" { PanelTur::Denetim } else { PanelTur::Baslatici }; sonra(1200, move || { ile(|k| { let u = k.bar_yeri().uzun; k.panel_ac(t, if t == PanelTur::Denetim { u - 41.0 } else { k.baslatici_yeri() }) }); }); }
     dongu::calistir();
-    cubuk::geri_yukle_esz();
+    // Gezgin takılıysa çubuk 3 sn beklenir: o arada donmuş bar ve saat ekranda durmasın
+    let geri = std::thread::spawn(cubuk::geri_yukle_esz);
+    pencere::hepsini_sakla();
+    let _ = geri.join();
     ayarlar::bosalt_esz(); // son yarım saniyede değişen ayar, sıradaki sabit.txt yazması kaybolmasın
     dongu::bitir(0)
 }

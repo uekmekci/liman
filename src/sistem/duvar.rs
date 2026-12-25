@@ -29,6 +29,10 @@ impl Duvar {
         }
         ((t / n) as f32, (t2 / n - (t / n) * (t / n)).max(0.0).sqrt() as f32)
     }
+    /// Barın serildiği kenar boyunca parça parça parlaklık: bar kısadır, altındaki yerin parlaklığı bütün kenarınki değildir.
+    pub fn serit(&self, k: Kutu, dikey: bool) -> [f32; 64] {
+        std::array::from_fn(|i| { let i = i as f32 / 64.0; self.parlaklik(if dikey { kutu(k.x, k.y + k.h * i, k.w, k.h / 64.0) } else { kutu(k.x + k.w * i, k.y, k.w / 64.0, k.h) }).0 })
+    }
     /// Bölgenin ortalama rengi.
     pub fn ortalama(&self, k: Kutu) -> Renk {
         let (mut t, mut n) = ([0u64; 3], 0);
@@ -266,6 +270,7 @@ mod sinama {
         assert!(d.parlaklik(kutu(0.0, 0.0, 0.4, 1.0)).0 > 0.9 && d.parlaklik(kutu(0.6, 0.2, 0.4, 0.3)).0 < 0.15);
         let (o, s) = d.parlaklik(kutu(0.0, 0.0, 1.0, 1.0)); assert!((o - 0.53).abs() < 0.02 && s > 0.35, "{o} {s}");
         assert!(d.parlaklik(kutu(2.0, -3.0, 0.0, 0.0)).0.is_finite());
+        let s = d.serit(kutu(0.0, 0.9, 1.0, 0.1), false); assert!(s[..31].iter().all(|l| *l > 0.9) && s[33..].iter().all(|l| *l < 0.15), "{s:?}"); assert!(d.serit(kutu(0.0, 0.0, 0.1, 1.0), true).iter().all(|l| *l > 0.9));
         assert!(d.ortalama(kutu(0.0, 0.0, 0.4, 1.0)).parlaklik() > 0.9 && d.ortalama(kutu(0.6, 0.2, 0.4, 0.3)).parlaklik() < 0.15);
         assert!(d.renk.oklch().1 < 0.01, "gri");
         assert_eq!(d.bulanik.en.min(d.bulanik.boy), 128);

@@ -85,30 +85,32 @@ thread_local! {
     static A: RefCell<Ayarlar> = RefCell::new(Ayarlar::default());
     static DINLE: RefCell<Vec<Rc<dyn Fn(&Ayarlar)>>> = const { RefCell::new(Vec::new()) };
     static KAYIT: Cell<usize> = const { Cell::new(0) };
-    static EKSIK: Cell<bool> = const { Cell::new(false) }; // dosya var ama açılışta okunamadı: eldeki varsayılanlar kullanıcının değil
+    static EKSIK: RefCell<Option<String>> = const { RefCell::new(None) }; // dosya var ama açılışta okunamadı: eldeki varsayılanlar (burada yazılı) kullanıcının değil
 }
 pub fn al() -> Ayarlar { A.with(|a| a.borrow().clone()) }
 /// Değişen her ayarda çağrılır (arayüz iş parçacığında).
 pub fn dinle(f: impl Fn(&Ayarlar) + 'static) { DINLE.with(|d| d.borrow_mut().push(Rc::new(f))) }
 /// Okur ve temayı kurar. Süreç başında bir kez.
 pub fn yukle() {
-    let m = ayar::oku(DOSYA);
-    let okunamadi = m.is_none() && ayar::yol(DOSYA).exists();
-    let a = match m { Some(m) => Ayarlar::coz(&m), None => Ayarlar::eskiden(&ayar::oku("tema.txt").unwrap_or_default(), &ayar::oku("sehir.txt").unwrap_or_default(), crate::sistem::olcum::pil().is_some()) };
+    let m = ayar::oku_hali(DOSYA);
+    let okunamadi = m == ayar::Okuma::Okunamadi;
+    let a = match m { ayar::Okuma::Metin(m) => Ayarlar::coz(&m), _ => Ayarlar::eskiden(&ayar::oku("tema.txt").unwrap_or_default(), &ayar::oku("sehir.txt").unwrap_or_default(), crate::sistem::olcum::pil().is_some()) };
     A.with(|x| *x.borrow_mut() = a);
-    if okunamadi { EKSIK.set(true); eksigi_tamamla() }
+    if okunamadi { EKSIK.set(Some(al().yaz())); eksigi_tamamla(3000) }
     if let Some((k, b)) = crate::masaustu::sakli_gok() { gok::kur(k, b) }
     uygula()
 }
-fn eksigi_tamamla() { sonra(3000, || if EKSIK.get() { yenile(); eksigi_tamamla() }); }
+/// Aralığı katlanarak ~6 dakika denenir; sonrası uyanışta ya da başka sürecimiz haber verince.
+fn eksigi_tamamla(ms: u32) { sonra(ms, move || if EKSIK.with_borrow(|e| e.is_some()) { yenile(); if ms < 190_000 { eksigi_tamamla(ms * 2) } }); }
 /// Başka bir sürecimiz ayarı değiştirdi: yeniden oku. Bu arada burada da değişen varsa (daha yazılmadı) dosyadaki eskidir.
 pub fn yenile() {
     is_sonra(|| ayar::oku(DOSYA), |m| if let Some(m) = m {
-        let eksik = EKSIK.replace(false);
-        if !eksik && KAYIT.get() != 0 { return }
-        let y = Ayarlar::coz(&m);
+        let ilk = EKSIK.take();
+        if ilk.is_none() && KAYIT.get() != 0 { return }
+        // dosya tutulurken kullanıcının değiştirdikleri gelenin üstüne yeniden uygulanır (aynı satırın sonuncusu geçerlidir)
+        let y = Ayarlar::coz(&match &ilk { Some(ilk) => al().yaz().lines().filter(|s| !ilk.lines().any(|i| i == *s)).fold(m, |m, s| m + "\r\n" + s), None => m });
         if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) }
-        if eksik { sirali_yaz(DOSYA, m) } // okunması ile bu an arasında varsayılanlar üstüne yazılmış olabilir
+        if ilk.is_some() { sirali_yaz(DOSYA, y.yaz()) } // okunması ile bu an arasında varsayılanlar üstüne yazılmış olabilir
     })
 }
 fn duyur(a: &Ayarlar) { for f in DINLE.with(|d| d.borrow().clone()) { f(a) } }
@@ -166,7 +168,7 @@ mod sinama {
         yenile(); degistir(|a| a.saat_stil = 3); // öbür sürecimiz haber verdi, o yarım saniyede burada da ayar değişti
         std::thread::sleep(std::time::Duration::from_millis(700)); sirali_yaz(DOSYA, al().yaz()); // dosya okundu, yanıtı daha işlenmedi: bekleyiş o arada doldu
         assert!(dongu::bekle(8000, || al().sehir == "Artvin"), "gerçek ayarlar hiç gelmedi"); dongu::bekle(900, || false); bosalt_esz();
-        let d = Ayarlar::coz(&std::fs::read_to_string(&y).unwrap()); assert_eq!((d.sehir.as_str(), d.konum), ("Artvin", 2)); let _ = std::fs::remove_file(&y);
+        let d = Ayarlar::coz(&std::fs::read_to_string(&y).unwrap()); assert_eq!((d.sehir.as_str(), d.konum, d.saat_stil, al().saat_stil), ("Artvin", 2, 3, 3), "tutulurken seçilen saat de kalır"); let _ = std::fs::remove_file(&y);
     }
     #[test] fn sirali_yazma() {
         // art arda yazmalar birbirini bozmaz, dosyada en son içerik kalır

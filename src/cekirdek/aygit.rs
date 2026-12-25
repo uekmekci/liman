@@ -41,7 +41,12 @@ fn fabrika_dene() -> Result<&'static Fabrika> {
 /// Çizim açılabiliyor mu? Süreç başında bir kez: açılamıyorsa nedeni kullanıcıya söylenir.
 pub fn dene() -> Result<()> { fabrika_dene()?; super::cizici::dene(yazi_hazirla) }
 /// İlk karenin yazısı: biçimleyicinin kitaplığı ile arayüz yazı tipleri soğuk diskte 0,3 sn sürebiliyor; aygıt beklenirken yüklenir.
-fn yazi_hazirla() { use super::ciz::{olc, yz}; for k in [400, 500, 600, 700] { olc("Aaığüşöç 0123", yz(13.0).kalin(k)); } olc("0123456789:", yz(40.0).baslik()); }
+fn yazi_hazirla() {
+    use super::ciz::{olc, yz};
+    for k in [400, 500, 600, 700] { olc("Aaığüşöç 0123", yz(13.0).kalin(k)); } olc("0123456789:", yz(40.0).baslik());
+    // pencere gövdelerinin bölge işlevleri de ilk çağrıda kitaplık yükler
+    unsafe { use windows::Win32::Graphics::Gdi::*; let _ = DeleteObject(CreateRoundRectRgn(0, 0, 9, 9, 2, 2).into()); }
+}
 /// Çiziciyi şimdiden hazırlar, beklemez (ilk pencere açılana kadar aygıt kurulmuş olur).
 pub fn isit() { super::cizici::isit() }
 /// Yedek yazı tipleri (Çince, Arapça, emoji, oklar…) ilk kullanıldıklarında diskten okunur: burada her biri 2-4 ms, soğuk bir sabit diskte yüzlerce.

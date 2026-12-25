@@ -226,7 +226,13 @@ fn yakin(a: f32, b: f32) -> bool { (a - b).abs() < 0.03 }
     assert!(!s.adlar().iter().any(|a| a.contains("Halka"))); ayarlar::degistir(|a| a.saat_stil = 6); k.png("gorunum-halka"); assert!(s.var("Saat: Halka, seçili")); s.tikla("Saat: Ufuk"); assert_eq!(ayarlar::al().saat_stil, 0);
     s.tikla("Konum: Üst"); assert_eq!((ayarlar::al().konum, k.komutlar.take()), (1, vec![Komut::PanelKapat]));
 }
-#[test] fn sayfa_cizgisi_kosede_kisalir() { assert_eq!([kose_payi(0.0), kose_payi(panel::KOSE), kose_payi(300.0)], [panel::KOSE, 0.0, 0.0]); assert!((kose_payi(6.0) - 8.13).abs() < 0.05) }
+#[test] fn sayfa_cizgisi_kosede_kisalir() { assert_eq!([kose_payi(0.0), kose_payi(panel::KOSE), kose_payi(300.0)], [panel::KOSE, 0.0, 0.0]); assert!((kose_payi(6.0) - 8.13).abs() < 0.05);
+    // çizimde: çizgi panelin altından kalkarken yuvarlak köşenin dışındaki piksel hiç yanmaz
+    let k = ac(dolu(), 17.3, 0x5B3A6E, 0);
+    let kose = |k: &Kur| { let (r, o) = (k.s.p.goruntu().unwrap(), k.s.p.olcek()); (1..12).map(|d| r.veri[(((panel::PAY + d as f32 * 0.5) * o) as u32 * r.en + ((panel::PAY + 0.6) * o) as u32) as usize * 4 + 3]).max().unwrap() };
+    let dingin = kose(&k); k.s.p.girdi(|g| g.sakin = false); k.v(|v| v.sayfa = Sayfa::Gorunum); k.s.p.yenile();
+    for _ in 0..90 { dongu::zaman_ileri(5.0); k.s.p.ciz_kare(); let y = kose(&k); assert!(y <= dingin.saturating_add(12), "köşede {y}, dinginken {dingin}") }
+}
 #[test] fn haller() {
     // masaüstü PC: Wi-Fi, Bluetooth, parlaklık, pil yok
     let az = Durum { ses: Ses { var: Some(true), duzey: 0.3, cikislar: vec![Cikis { id: "h".into(), ad: "Hoparlör".into(), aygit: "Realtek".into(), tur: CikisTuru::Hoparlor, secili: true }], ..Default::default() }, ag: Ag { radyo: Radyo::Yok, kablo: Kablo::Internet, ..Default::default() }, mavi: Mavi { radyo: Radyo::Yok, ..Default::default() }, ..Default::default() };

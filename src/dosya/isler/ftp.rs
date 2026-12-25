@@ -72,6 +72,8 @@ fn oturum_bul(kok: &str) -> Option<(String, String)> {
     oturum_koy(kok, &o.0, &o.1);
     Some(o)
 }
+/// Bu adresle hangi kullanıcı olarak bağlanılıyor (yollar onun ev klasörüne göredir).
+pub fn oturum_adi(kok: &str) -> Option<String> { oturum_bul(kok).map(|o| o.0) }
 /// Oturum penceresinin yanıtı: bilgiler bu kök ve kullanıcılı kök için geçerli olur. Dönen: kullanıcılı kök.
 pub fn oturum_ac(kok: &str, g: &FtpGiris) -> String {
     let k = g.kullanici.trim();

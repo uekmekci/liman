@@ -118,6 +118,8 @@ pub fn pencereler() -> Vec<Pencere> { PENCERELER.with(|p| p.borrow().values().cl
 pub fn bul_tur<V: Gorunum>() -> Option<Pencere> { pencereler().into_iter().find(|p| p.0.gorunum.try_borrow().is_ok_and(|g| g.as_ref().is_some_and(|g| (g.as_ref() as &dyn Any).is::<V>()))) }
 /// Tema değişti gibi: hepsini yeniden çiz.
 pub fn hepsini_yenile() { for p in pencereler() { p.yenile() } }
+/// Çıkışta: döngü bitti, pencereler yalnız ekrandan kalkar.
+pub fn hepsini_sakla() { for p in pencereler() { unsafe { let _ = ShowWindow(p.hwnd(), SW_HIDE); } } }
 
 /// Pencere başka sanal masaüstünden geri geldi: o sırada değişmişse eski görüntüsü kalmasın (Windows bunu iletiyle bildirmez).
 fn gorunme_kancasi() {

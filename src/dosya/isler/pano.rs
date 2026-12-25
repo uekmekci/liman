@@ -6,7 +6,7 @@ use windows::{
     Win32::{
         Foundation::*, Storage::FileSystem::FILE_ATTRIBUTE_DIRECTORY,
         System::{Com::{StructuredStorage::StgCreateDocfile, *}, DataExchange::*, Memory::*, Ole::*, SystemServices::*, Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}},
-        UI::Shell::*,
+        UI::{Shell::*, WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE}},
     },
     core::*,
 };
@@ -311,8 +311,13 @@ pub fn birakma_kur(p: &Pencere, f: impl Fn(BirakOlay) -> Option<String> + 'stati
         let d = birakma(h, move |x, y| { let (o, (ox, oy, ..)) = (p2.olcek(), p2.ekranda(kutu(0.0, 0.0, 0.0, 0.0))); ((x - ox) as f32 / o, (y - oy) as f32 / o) }, f);
         if let Err(e) = unsafe { RegisterDragDrop(h, &d) } { crate::cekirdek::ayar::kaydet_satir("hata.txt", &format!("bırakma hedefi kurulamadı: {:#x}", e.code().0)) }
     });
-    // sürükleme yardımcısı kabuk kitaplıklarını yükler: soğuk diskte arayüz 1,2 sn duruyordu. Önce arka planda bir kez kurulup bırakılır
-    is_sonra(|| { let _ = std::thread::spawn(|| unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); drop(CoCreateInstance::<_, IUnknown>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)); CoUninitialize(); }).join(); }, move |_| { let k = kur; (k.0)() })
+    // sürükleme yardımcısı kabuk kitaplıklarını yükler, ilk kayıt da sürecin COM kanallarını kurar: soğuk diskte arayüz 1,2 sn, yavaş ARM'da 0,4 sn
+    // duruyordu. Önce arka planda, görünmeyen bir pencerede bir kez yapılıp bırakılır
+    is_sonra(|| { let _ = std::thread::spawn(|| unsafe {
+        let _ = OleInitialize(None);
+        if let Ok(h) = CreateWindowExW(Default::default(), w!("STATIC"), None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) { let _ = RegisterDragDrop(h, &birakma(h, |_, _| (0.0, 0.0), |_| None)); let _ = RevokeDragDrop(h); let _ = DestroyWindow(h); }
+        OleUninitialize();
+    }).join(); }, move |_| { let k = kur; (k.0)() })
 }
 
 #[cfg(test)]

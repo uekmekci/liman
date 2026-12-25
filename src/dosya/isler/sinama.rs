@@ -46,6 +46,14 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
     let (s, _) = bekle(|b| kopyala(y(&k, &["tek.txt", "a"]), k.clone(), false, b)); assert_eq!(s.yeni, y(&k, &["tek - Kopya.txt", "a - Kopya"]));
     let (s, _) = bekle(|b| kopyala(y(&k, &["tek.txt"]), k.clone(), false, b)); assert_eq!(s.yeni, y(&k, &["tek - Kopya (2).txt"])); assert!(sorular().is_empty());
 }
+/// Hedefte de bulunan boş alt klasör: geri alınca kaynakta yeniden belirir, yinelenince yine gider.
+#[test] fn bos_klasor_geri_al() {
+    let _t = tek(); let (k, h) = kur("tasi-bos"); let kay = birlestir(&k, "K"); let hed = birlestir(&h, "K");
+    for y in [birlestir(&kay, "alt"), birlestir(&hed, "alt")] { std::fs::create_dir_all(uzun(&y)).unwrap() } yaz(&birlestir(&kay, "x.txt"), "x");
+    let bak = || (var(&kay).then(|| agac(&kay)), agac(&hed)); let once = bak();
+    yanitla(vec![(CakismaYanit::UzerineYaz, true)]); let (s, _) = bekle(|b| kopyala(vec![kay.clone()], h.clone(), true, b)); assert!(s.tamam, "{s:?}"); let sonra = bak(); assert!(sonra.0.is_none());
+    let (s, _) = bekle(geri_al); assert!(s.tamam, "{s:?}"); assert_eq!(bak(), once); let (s, _) = bekle(yinele); assert!(s.tamam, "{s:?}"); assert_eq!(bak(), sonra); kopya::kalici_sil(&Is::default(), &[k]);
+}
 #[test] fn tasi_geri_al() {
     let _t = tek();
     for ayri in [false, true] {

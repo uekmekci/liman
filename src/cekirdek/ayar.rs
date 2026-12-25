@@ -50,8 +50,17 @@ fn tasin_ic(eski_exe: &str, yerel: &Path, yeni: &Path, ez: bool) -> bool {
     k.is_none_or(|k| tasin(k, yeni, ez && kendinde)) && y
 }
 fn tasin(eski: &Path, yeni: &Path, ez: bool) -> bool {
-    // yalnız içeriği: salt okunurluk da gelse burada bir daha kaydedilemezdi. O an tutulan dosya beklenir
-    let al = |a: &str| { for d in 0..6 { match fs::read(eski.join(a)) { Ok(b) => return yaz_dosya(&yeni.join(a), &b), Err(h) if h.kind() == io::ErrorKind::NotFound => return true, Err(_) => std::thread::sleep(Duration::from_millis(20 << d)) } } false };
+    // yalnız içeriği: salt okunurluk da gelse burada bir daha kaydedilemezdi. Beklenen yalnız o an tutulan dosyadır (32, 33), hepsi için toplam 1,5 sn:
+    // boş kart okuyucu, izin yok, OneDrive'ın veremediği dosya beklemekle açılmaz ve ilk kare bunu bekliyor
+    let bas = std::time::Instant::now();
+    let al = |a: &str| loop {
+        match fs::read(eski.join(a)) {
+            Ok(b) => return yaz_dosya(&yeni.join(a), &b),
+            Err(h) if h.kind() == io::ErrorKind::NotFound => return true,
+            Err(h) if matches!(h.raw_os_error(), Some(32 | 33)) && bas.elapsed() < Duration::from_millis(1500) => std::thread::sleep(Duration::from_millis(40)),
+            Err(_) => return false,
+        }
+    };
     TERCIHLER.iter().filter(|a| ez || !yeni.join(a).exists()).fold(true, |h, a| al(a) && h)
 }
 pub fn yerel_yol(ad: &str) -> PathBuf { yerel().join(ad) }

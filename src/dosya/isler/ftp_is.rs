@@ -150,7 +150,11 @@ fn uzak_sil(o: &mut Oturum, i: &Is, yol: &str, s: &Satir, inen: Option<&HashMap<
     Ok(())
 }
 /// Taşınan öğenin sunucudaki özgünü: bu sırada gelen ya da değişen dosya silinmez.
-fn ozgunu_sil(o: &mut Oturum, i: &Is, yol: &str, inen: &HashMap<String, (u64, i64)>) -> R<()> { let (u, ad) = yol.rsplit_once('/').unwrap_or(("", yol)); match o.yap(|f| f.liste(u))?.iter().find(|s| s.ad == ad) { Some(s) => uzak_sil(o, i, yol, s, Some(inen)), None => Ok(()) } }
+fn ozgunu_sil(o: &mut Oturum, i: &Is, yol: &str, inen: &HashMap<String, (u64, i64)>) -> R<()> {
+    // tek dosyada boyu ve tarihi sormak yeter; tarihi listedeki gibi vermeyen sunucuda üst klasör okunur (iki bin dosyada iki bin liste olmasın)
+    if inen.len() == 1 && let Some(&(n, t)) = inen.get(yol) && t != 0 && o.yap(|f| f.boyut(yol))? == Some(n) && o.yap(|f| f.degisme(yol))? == t { return o.yap(|f| f.dosya_sil(yol)) }
+    let (u, ad) = yol.rsplit_once('/').unwrap_or(("", yol)); match o.yap(|f| f.liste(u))?.iter().find(|s| s.ad == ad) { Some(s) => uzak_sil(o, i, yol, s, Some(inen)), None => Ok(()) }
+}
 /// Seçilen adreslerin sunucudaki karşılığı (dosya mı, klasör mü, bağlantı mı): üst klasörler birer kez okunur.
 fn bul(o: &mut Oturum, yollar: &[&str], hatalar: &mut Vec<String>) -> R<Vec<Option<Satir>>> {
     let mut l: HashMap<String, Vec<Satir>> = HashMap::new();
@@ -203,7 +207,7 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
         let ayni_yer = alis && y.rsplit_once('/').is_some_and(|(u, _)| u == hedef);
         if ayni_yer && tasi { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
         // aynı sunucuya iki ayrı adresle (kullanıcılı, adsız) bakılıyor: öğe kendi üzerine aktarılıp silinmesin
-        if !ayni_yer && alis && veris && sunucu_adi(&kk).eq_ignore_ascii_case(sunucu_adi(&hk)) && bol(y).1 == bol(&birlestir(hedef, &ad)).1 && dolu.get(&anahtar(&ad)).is_some_and(|d| (d.boyut, d.tarih) == (oge.boyut, oge.tarih)) { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
+        if !ayni_yer && alis && veris && sunucu_adi(&kk).eq_ignore_ascii_case(sunucu_adi(&hk)) && oturum_adi(&kk) == oturum_adi(&hk) && bol(y).1 == bol(&birlestir(hedef, &ad)).1 && dolu.get(&anahtar(&ad)).is_some_and(|d| (d.boyut, d.tarih) == (oge.boyut, oge.tarih)) { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
         if alis && hedef.starts_with(&format!("{y}/")) || hedef == *y { hatalar.push(format!("{}: klasör kendi içine aktarılamaz", oge.ad)); continue }
         let dolu_mu = |a: &str| dolu.contains_key(&anahtar(a)) || alinan.contains(&anahtar(a));
         if ayni_yer { ad = kopya_adi(&ad, oge.klasor, dolu_mu) } else if alinan.contains(&anahtar(&ad)) { ad = bos_ad(&ad, oge.klasor, dolu_mu) } else if let Some(e) = dolu.get(&anahtar(&ad)) { cakisan.push((isler.len(), oge.clone(), e.clone())) }
@@ -229,10 +233,20 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
                 // var olanın üzerine yazdırmayan sunucu: eskisi önce kenara alınır, taşıma olmazsa geri konur
                 Err(Hata::Ileti(_)) if uzerine && !oge.klasor && !dolu.get(&anahtar(&ad)).is_some_and(|d| d.klasor) => {
                     let g = format!("{}/.{}.wbd-ad", &t[..t.rfind('/').unwrap_or(0)], rastgele());
-                    uzak_tasi(&mut k, t, &g).and_then(|_| match uzak_tasi(&mut k, e, t) {
-                        Ok(()) => { let _ = k.yap(|f| f.dosya_sil(&g)); Ok(()) }
-                        Err(h) => if uzak_tasi(&mut Oturum::yeni(&kk, &Iptal::default()), &g, t).is_err() { Err(Hata::Ileti(format!("{}; hedefteki dosya “{}” adıyla kaldı", h.metin(), son_ad(&g)))) } else { Err(h) },
-                    })
+                    // yanıtı yiten kenara alma da işlenmiş olabilir: iki durumda da yeni bağlantıyla geri konur, konamadıysa adı söylenir
+                    let geri_koy = |h: Hata| {
+                        let kendi = Iptal::default();
+                        let mut o = Oturum::yeni(&kk, &kendi);
+                        if uzak_tasi(&mut o, &g, t).is_ok() || matches!(uzak_var(&mut o, &g), Ok(false)) { h } else { Hata::Ileti(format!("{}; hedefteki eski dosya “{}” adıyla kalmış olabilir", h.metin(), son_ad(&g))) }
+                    };
+                    match uzak_tasi(&mut k, t, &g) {
+                        Ok(()) => match uzak_tasi(&mut k, e, t) {
+                            Ok(()) => { if let Err(h) = k.yap(|f| f.dosya_sil(&g)) { hatalar.push(format!("{ad}: taşındı ama hedefteki eski dosya “{}” adıyla kaldı; {}", son_ad(&g), h.metin())) } Ok(()) }
+                            Err(h) => Err(geri_koy(h)),
+                        },
+                        Err(h @ (Hata::Kopuk(_) | Hata::Durdu)) => Err(geri_koy(h)),
+                        Err(h) => Err(h),
+                    }
                 }
                 r => r,
             };

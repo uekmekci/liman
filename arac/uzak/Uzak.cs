@@ -133,7 +133,9 @@ public static class U {
   // ---------- görev çubuğu
   [DllImport("ntdll")] static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll")] static extern int NtResumeProcess(IntPtr h);
   /// Gezgin'i dondurur ya da çözer: takılmış bir Gezgin'in taklidi.
-  public static void Dondur(bool don) { foreach (var p in Process.GetProcessesByName("explorer")) using (p) { if (don) NtSuspendProcess(p.Handle); else NtResumeProcess(p.Handle); } }
+  /// En çok 90 sn: betiğin kendisi takılı Gezgin'i beklerse deneme sonsuza kadar sürmesin.
+  public static void Dondur(bool don) { DondurIc(don); if (don) { var t = new Thread(() => { Thread.Sleep(90000); DondurIc(false); }); t.IsBackground = true; t.Start(); } }
+  static void DondurIc(bool don) { foreach (var p in Process.GetProcessesByName("explorer")) using (p) { if (don) NtSuspendProcess(p.Handle); else NtResumeProcess(p.Handle); } }
   [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "SystemParametersInfoW")] static extern bool KagitKur(uint a, int b, string c, uint f);
   public static bool Kagit(string yol) { return KagitKur(20, 0, yol, 3); }
   public static IntPtr Cubuk() { return FindWindowW("Shell_TrayWnd", null); }
