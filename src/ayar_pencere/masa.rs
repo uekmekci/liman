@@ -27,7 +27,7 @@ pub fn bar_ciz(c: &mut Ciz, k: Kutu, a: &Ayarlar, o: f32, oran: f32) {
     let yer = |u: f32| n(p.x + (q.x - p.x) * u, p.y + (q.y - p.y) * u);
     let (iu, m) = (0.06 + 0.88 * g.yol, yer(0.06 + 0.88 * g.yol));
     // gerçek bar gibi: açık kâğıtta gövde okunacak kadar koyu, şeffaf stilde de
-    let taban = DUVAR.with(|d| d.borrow().as_ref().map_or(0.0, |d| { let l = d.parlaklik(kutu((b.x - k.x) / k.w, (b.y - k.y) / k.h, b.w / k.w, b.h / k.h)).0; govde_tabani(l, t.panel, a.bar == 1) }));
+    let taban = DUVAR.with(|d| d.borrow().as_ref().map_or(0.0, |d| { let l = d.serit(kutu((b.x - k.x) / k.w, (b.y - k.y) / k.h, b.w / k.w, b.h / k.h), dikey).into_iter().fold(0.0, f32::max); govde_tabani(l, t.panel, a.bar == 1) }));
     if a.bar != 1 || taban > 0.0 {
         c.golge(b, r, 8.0 * o, Renk::SIYAH.alfa(0.34));
         if a.bar == 2 { if let Some(d) = duvar(true) { c.resim_kapla(b, r, &d, 1.0) } }

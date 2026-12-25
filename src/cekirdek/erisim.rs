@@ -126,7 +126,7 @@ mod sinama {
         let yuklu = || unsafe { GetModuleHandleW(w!("uiautomationcore.dll")) }.is_ok();
         sinama_baslat();
         let (once, sor) = (yuklu(), || yanitla(HWND::default(), WPARAM(0), LPARAM(UiaRootObjectId as isize)));
-        birak(HWND::default()); assert!(sor().is_none()); assert_eq!(yuklu(), once, "arayüzde yüklendi");
+        birak(HWND::default()); assert_eq!(yuklu(), once, "arayüzde yüklendi"); assert!(sor().is_none()); // sonrasını arka plan yükler, hemen bitebilir
         assert!(crate::cekirdek::dongu::bekle(60_000, || HAZIR.load(Acquire)) && yuklu() && sor().is_some());
         let n = std::thread::spawn(|| unsafe { yukle(); let mut n = 0u32; let _ = EnumThreadWindows(GetCurrentThreadId(), Some(var), LPARAM(&mut n as *mut u32 as isize)); n }).join().unwrap();
         assert_eq!(n, 0);

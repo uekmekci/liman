@@ -70,7 +70,7 @@ impl Sahne2 {
     ornek_koy(&k); let y = yazi(&k);
     saatte(17.2, 0x5B4A7A);
     let s = ac(&[format!(r"{y}\Faturalar"), y.clone(), format!(r"{y}\Tatil 2026")], 1340.0, 780.0);
-    s.tikla("Sekme: Kıyı evi"); s.bekle(); s.tikla("Kapadokya.png"); s.dur(150); s.bekle(); s.foto("tanitim");
+    s.tikla("Sekme: Kıyı evi"); s.bekle(); s.tikla("Kapadokya.png"); s.dur(150); s.bekle(); s.p.ile::<Gezgin, _>(|g, _| g.yer_mut().bos_alan = Some(1_288_490_188_800)); s.foto("tanitim");
     drop(s); std::fs::remove_dir_all(k).unwrap();
 }
 #[test] fn goruntuler_durumlar() {

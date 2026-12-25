@@ -151,8 +151,8 @@ public static class U {
   public static bool Olcek(int basamak) { return SystemParametersInfoW(0x9F, basamak, IntPtr.Zero, 1); }
 
   // ---------- yük ve takılma
-  static Dictionary<int, string> roller = new Dictionary<int, string>();
-  public static string Rol(int pid) { string r; lock (roller) if (roller.TryGetValue(pid, out r)) return r; try { using (var m = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId=" + pid)) foreach (System.Management.ManagementObject o in m.Get()) { string k = (o["CommandLine"] ?? "").ToString(); int i = k.LastIndexOf(".exe", StringComparison.OrdinalIgnoreCase); k = i < 0 ? k : k.Substring(i); i = k.IndexOf("--"); r = i < 0 ? "kabuk" : k.Substring(i).Split(' ')[0]; if (r == "--yeniden" || r == "--goster") r = "kabuk"; } } catch { } if (r != null) lock (roller) roller[pid] = r; return r ?? "?"; }
+  static Dictionary<string, string> roller = new Dictionary<string, string>();
+  public static string Rol(int pid) { string r, an = pid + ""; try { using (var p = Process.GetProcessById(pid)) an += "/" + p.StartTime.Ticks; } catch { } /* Windows kapanan sürecin numarasını yeniden verir */ lock (roller) if (roller.TryGetValue(an, out r)) return r; try { using (var m = new System.Management.ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId=" + pid)) foreach (System.Management.ManagementObject o in m.Get()) { string k = (o["CommandLine"] ?? "").ToString(); int i = k.LastIndexOf(".exe", StringComparison.OrdinalIgnoreCase); k = i < 0 ? k : k.Substring(i); i = k.IndexOf("--"); r = i < 0 ? "kabuk" : k.Substring(i).Split(' ')[0]; if (r == "--yeniden" || r == "--goster") r = "kabuk"; } } catch { } if (r != null) lock (roller) roller[an] = r; return r ?? "?"; }
   public static int Pid(string rol) { return Surecler().FirstOrDefault(p => Rol(p) == rol); }
   [DllImport("kernel32")] static extern bool TerminateProcess(IntPtr h, int kod);
   /// kod: 0xC0000005 çökme sayılır, 1 Görev Yöneticisi'nin "Görevi sonlandır"ıdır.

@@ -85,6 +85,7 @@ thread_local! {
     static A: RefCell<Ayarlar> = RefCell::new(Ayarlar::default());
     static DINLE: RefCell<Vec<Rc<dyn Fn(&Ayarlar)>>> = const { RefCell::new(Vec::new()) };
     static KAYIT: Cell<usize> = const { Cell::new(0) };
+    static SAYAC: Cell<u32> = const { Cell::new(0) }; // burada yapılan değişiklikler
     static EKSIK: RefCell<Option<String>> = const { RefCell::new(None) }; // dosya var ama açılışta okunamadı: eldeki varsayılanlar (burada yazılı) kullanıcının değil
 }
 pub fn al() -> Ayarlar { A.with(|a| a.borrow().clone()) }
@@ -104,13 +105,15 @@ pub fn yukle() {
 fn eksigi_tamamla(ms: u32) { sonra(ms, move || if EKSIK.with_borrow(|e| e.is_some()) { yenile(); if ms < 190_000 { eksigi_tamamla(ms * 2) } }); }
 /// Başka bir sürecimiz ayarı değiştirdi: yeniden oku. Bu arada burada da değişen varsa (daha yazılmadı) dosyadaki eskidir.
 pub fn yenile() {
-    is_sonra(|| ayar::oku(DOSYA), |m| if let Some(m) = m {
+    // bizim yazmamız yoldayken ya da okuma sürerken değişen ayar, okunandan yenidir
+    let (yazilan, sayac) = (kilit(&YAZILAN).iter().any(|x| x.0 == DOSYA), SAYAC.get());
+    is_sonra(|| ayar::oku(DOSYA), move |m| if let Some(m) = m {
         let ilk = EKSIK.take();
-        if ilk.is_none() && KAYIT.get() != 0 { return }
+        if ilk.is_none() && (yazilan || KAYIT.get() != 0 || SAYAC.get() != sayac) { return }
         // dosya tutulurken kullanıcının değiştirdikleri gelenin üstüne yeniden uygulanır (aynı satırın sonuncusu geçerlidir)
         let y = Ayarlar::coz(&match &ilk { Some(ilk) => al().yaz().lines().filter(|s| !ilk.lines().any(|i| i == *s)).fold(m, |m, s| m + "\r\n" + s), None => m });
         if A.with(|x| x.replace(y.clone())) != y { uygula(); duyur(&y) }
-        if ilk.is_some() { sirali_yaz(DOSYA, y.yaz()) } // okunması ile bu an arasında varsayılanlar üstüne yazılmış olabilir
+        if ilk.is_some() { SAYAC.set(SAYAC.get() + 1); sirali_yaz(DOSYA, y.yaz()) } // okunması ile bu an arasında varsayılanlar üstüne yazılmış olabilir
     })
 }
 fn duyur(a: &Ayarlar) { for f in DINLE.with(|d| d.borrow().clone()) { f(a) } }
@@ -118,6 +121,7 @@ fn duyur(a: &Ayarlar) { for f in DINLE.with(|d| d.borrow().clone()) { f(a) } }
 pub fn degistir(f: impl FnOnce(&mut Ayarlar)) {
     let (eski, yeni) = A.with(|a| { let mut a = a.borrow_mut(); let e = a.clone(); f(&mut a); (e, a.clone()) });
     if eski == yeni { return }
+    SAYAC.set(SAYAC.get() + 1);
     uygula();
     duyur(&yeni);
     sonra_iptal(KAYIT.get());
@@ -169,6 +173,13 @@ mod sinama {
         std::thread::sleep(std::time::Duration::from_millis(700)); sirali_yaz(DOSYA, al().yaz()); // dosya okundu, yanıtı daha işlenmedi: bekleyiş o arada doldu
         assert!(dongu::bekle(8000, || al().sehir == "Artvin"), "gerçek ayarlar hiç gelmedi"); dongu::bekle(900, || false); bosalt_esz();
         let d = Ayarlar::coz(&std::fs::read_to_string(&y).unwrap()); assert_eq!((d.sehir.as_str(), d.konum, d.saat_stil, al().saat_stil), ("Artvin", 2, 3, 3), "tutulurken seçilen saat de kalır"); let _ = std::fs::remove_file(&y);
+    }
+    #[test] fn yavas_okuma_geri_almaz() {
+        // uyanışta okuma başladı, kullanıcı bu arada barı taşıdı ve yazıldı: dosyanın eski içeriği seçimi geri almaz
+        sinama_baslat(); ayar::yaz(DOSYA, "konum=1\r\n"); yenile(); assert!(dongu::bekle(3000, || al().konum == 1));
+        yenile(); std::thread::sleep(std::time::Duration::from_millis(150)); // okundu, sonucu arayüz sırasında
+        degistir(|a| a.konum = 3); sonra_iptal(KAYIT.replace(0)); sirali_yaz(DOSYA, al().yaz());
+        dongu::bekle(300, || false); assert_eq!(al().konum, 3); bosalt_esz(); let _ = std::fs::remove_file(ayar::yol(DOSYA));
     }
     #[test] fn sirali_yazma() {
         // art arda yazmalar birbirini bozmaz, dosyada en son içerik kalır

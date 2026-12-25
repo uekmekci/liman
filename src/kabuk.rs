@@ -601,7 +601,7 @@ pub fn calistir(acilista: &[String]) -> ! {
     // Gezgin takılıysa çubuk 3 sn beklenir: o arada donmuş bar ve saat ekranda durmasın
     let geri = std::thread::spawn(cubuk::geri_yukle_esz);
     pencere::hepsini_sakla();
-    let _ = geri.join();
+    dongu::bitene_kadar(geri);
     ayarlar::bosalt_esz(); // son yarım saniyede değişen ayar, sıradaki sabit.txt yazması kaybolmasın
     dongu::bitir(0)
 }

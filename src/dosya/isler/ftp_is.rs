@@ -26,6 +26,14 @@ fn uzak_tasi(o: &mut Oturum, e: &str, y: &str) -> R<()> {
     r
 }
 fn uzak_var(o: &mut Oturum, yol: &str) -> R<bool> { let (u, ad) = yol.rsplit_once('/').unwrap_or(("", yol)); Ok(o.yap(|f| f.liste(u))?.iter().any(|s| s.ad == ad)) }
+/// Siler. Yanıtı yiten silme işlenmiş olabilir: yeniden denenince reddedilen ama artık listede olmayan öğe silinmiştir.
+fn uzak_yok_et(o: &mut Oturum, yol: &str, klasor: bool) -> R<()> {
+    let r = o.yap(|f| if klasor { f.klasor_sil(yol) } else { f.dosya_sil(yol) });
+    if matches!(r, Err(Hata::Ileti(_))) && matches!(uzak_var(o, yol), Ok(false)) { return Ok(()) }
+    r
+}
+/// Sunucuda kısa süreliğine kullanılan ad. Noktayla başlamaz: bazı sunucular noktalı adları listede göstermez, dosya yok sanılırdı.
+fn gecici_ad(ust: &str) -> String { format!("{ust}/wbd-ad-{}", rastgele()) }
 fn yerel(k: u32) -> Hata { Hata::Ileti(hata_metni(k)) }
 fn io(e: std::io::Error) -> Hata { yerel(iok(&e)) }
 
@@ -144,15 +152,15 @@ fn uzak_sil(o: &mut Oturum, i: &Is, yol: &str, s: &Satir, inen: Option<&HashMap<
     while let Some((yol, s, d)) = y.pop() {
         if i.dur() { return Err(Hata::Durdu) }
         if inen.is_some_and(|l| l.get(&yol).is_none_or(|x| !s.klasor && !s.baglanti && *x != (s.boyut.unwrap_or(0), s.tarih()))) { return Err(Hata::Ileti(format!("“{}” bu sırada değişti", s.ad))) }
-        if s.klasor && d < DERINLIK { for x in o.yap(|f| f.liste(&yol))? { y.push((format!("{yol}/{}", x.ad), x, d + 1)) } klasorler.push(yol) } else { i.yaz("Siliniyor", -1.0, s.ad.clone()); o.yap(|f| f.dosya_sil(&yol))? }
+        if s.klasor && d < DERINLIK { for x in o.yap(|f| f.liste(&yol))? { y.push((format!("{yol}/{}", x.ad), x, d + 1)) } klasorler.push(yol) } else { i.yaz("Siliniyor", -1.0, s.ad.clone()); uzak_yok_et(o, &yol, false)? }
     }
-    for k in klasorler.iter().rev() { o.yap(|f| f.klasor_sil(k))? }
+    for k in klasorler.iter().rev() { uzak_yok_et(o, k, true)? }
     Ok(())
 }
 /// Taşınan öğenin sunucudaki özgünü: bu sırada gelen ya da değişen dosya silinmez.
 fn ozgunu_sil(o: &mut Oturum, i: &Is, yol: &str, inen: &HashMap<String, (u64, i64)>) -> R<()> {
     // tek dosyada boyu ve tarihi sormak yeter; tarihi listedeki gibi vermeyen sunucuda üst klasör okunur (iki bin dosyada iki bin liste olmasın)
-    if inen.len() == 1 && let Some(&(n, t)) = inen.get(yol) && t != 0 && o.yap(|f| f.boyut(yol))? == Some(n) && o.yap(|f| f.degisme(yol))? == t { return o.yap(|f| f.dosya_sil(yol)) }
+    if inen.len() == 1 && let Some(&(n, t)) = inen.get(yol) && t != 0 && o.yap(|f| f.boyut(yol))? == Some(n) && o.yap(|f| f.degisme(yol))? == t { return uzak_yok_et(o, yol, false) }
     let (u, ad) = yol.rsplit_once('/').unwrap_or(("", yol)); match o.yap(|f| f.liste(u))?.iter().find(|s| s.ad == ad) { Some(s) => uzak_sil(o, i, yol, s, Some(inen)), None => Ok(()) }
 }
 /// Seçilen adreslerin sunucudaki karşılığı (dosya mı, klasör mü, bağlantı mı): üst klasörler birer kez okunur.
@@ -206,8 +214,9 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
         let mut ad = if veris { oge.ad.clone() } else { ad_temizle(&oge.ad) };
         let ayni_yer = alis && y.rsplit_once('/').is_some_and(|(u, _)| u == hedef);
         if ayni_yer && tasi { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
-        // aynı sunucuya iki ayrı adresle (kullanıcılı, adsız) bakılıyor: öğe kendi üzerine aktarılıp silinmesin
-        if !ayni_yer && alis && veris && sunucu_adi(&kk).eq_ignore_ascii_case(sunucu_adi(&hk)) && oturum_adi(&kk) == oturum_adi(&hk) && bol(y).1 == bol(&birlestir(hedef, &ad)).1 && dolu.get(&anahtar(&ad)).is_some_and(|d| (d.boyut, d.tarih) == (oge.boyut, oge.tarih)) { hatalar.push(format!("{}: zaten bu klasörde", oge.ad)); continue }
+        // aynı sunucuya iki ayrı adresle (kullanıcılı, adsız) bakılıyor: öğe kendi üzerine aktarılıp silinmesin. İki hesabın ayrı ama boyu ve tarihi bile
+        // aynı dosyası da reddedilir: hangisi olduğu buradan bilinemez, yanlışı dosyayı yok eder
+        if !ayni_yer && alis && veris && sunucu_adi(&kk).eq_ignore_ascii_case(sunucu_adi(&hk)) && bol(y).1 == bol(&birlestir(hedef, &ad)).1 && dolu.get(&anahtar(&ad)).is_some_and(|d| (d.boyut, d.tarih) == (oge.boyut, oge.tarih)) { hatalar.push(format!("{}: iki adres aynı dosyayı gösteriyor", oge.ad)); continue }
         if alis && hedef.starts_with(&format!("{y}/")) || hedef == *y { hatalar.push(format!("{}: klasör kendi içine aktarılamaz", oge.ad)); continue }
         let dolu_mu = |a: &str| dolu.contains_key(&anahtar(a)) || alinan.contains(&anahtar(a));
         if ayni_yer { ad = kopya_adi(&ad, oge.klasor, dolu_mu) } else if alinan.contains(&anahtar(&ad)) { ad = bos_ad(&ad, oge.klasor, dolu_mu) } else if let Some(e) = dolu.get(&anahtar(&ad)) { cakisan.push((isler.len(), oge.clone(), e.clone())) }
@@ -232,7 +241,7 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
             let r = match uzak_tasi(&mut k, e, t) {
                 // var olanın üzerine yazdırmayan sunucu: eskisi önce kenara alınır, taşıma olmazsa geri konur
                 Err(Hata::Ileti(_)) if uzerine && !oge.klasor && !dolu.get(&anahtar(&ad)).is_some_and(|d| d.klasor) => {
-                    let g = format!("{}/.{}.wbd-ad", &t[..t.rfind('/').unwrap_or(0)], rastgele());
+                    let g = gecici_ad(&t[..t.rfind('/').unwrap_or(0)]);
                     // yanıtı yiten kenara alma da işlenmiş olabilir: iki durumda da yeni bağlantıyla geri konur, konamadıysa adı söylenir
                     let geri_koy = |h: Hata| {
                         let kendi = Iptal::default();
@@ -241,7 +250,7 @@ fn aktar_ic(i: &Is, kaynaklar: &[String], hedef: &str, tasi: bool, (alis, veris)
                     };
                     match uzak_tasi(&mut k, t, &g) {
                         Ok(()) => match uzak_tasi(&mut k, e, t) {
-                            Ok(()) => { if let Err(h) = k.yap(|f| f.dosya_sil(&g)) { hatalar.push(format!("{ad}: taşındı ama hedefteki eski dosya “{}” adıyla kaldı; {}", son_ad(&g), h.metin())) } Ok(()) }
+                            Ok(()) => { if let Err(h) = uzak_yok_et(&mut k, &g, false) { hatalar.push(format!("{ad}: taşındı ama hedefteki eski dosya “{}” adıyla kaldı; {}", son_ad(&g), h.metin())) } Ok(()) }
                             Err(h) => Err(geri_koy(h)),
                         },
                         Err(h @ (Hata::Kopuk(_) | Hata::Durdu)) => Err(geri_koy(h)),
@@ -327,15 +336,23 @@ pub fn adlandir(i: &Is, l: &[(String, String)]) -> Sonuc {
         if var.contains(y) && !kaynak.contains(&**y) { return olmadi(format!("Bu adda bir öğe zaten var: {}", son_ad(y))) }
     }
     let dolasik = c.iter().any(|(_, y)| kaynak.contains(&**y));
-    let adimlar: Vec<(String, String)> = if dolasik { let g: Vec<String> = c.iter().map(|_| format!("{ust}/.{}.wbd-ad", rastgele())).collect(); c.iter().zip(&g).map(|(c, g)| (c.0.to_string(), g.clone())).chain(g.iter().cloned().zip(c.iter().map(|c| c.1.clone()))).collect() } else { c.iter().map(|c| (c.0.to_string(), c.1.clone())).collect() };
+    let adimlar: Vec<(String, String)> = if dolasik { let g: Vec<String> = c.iter().map(|_| gecici_ad(ust)).collect(); c.iter().zip(&g).map(|(c, g)| (c.0.to_string(), g.clone())).chain(g.iter().cloned().zip(c.iter().map(|c| c.1.clone()))).collect() } else { c.iter().map(|c| (c.0.to_string(), c.1.clone())).collect() };
     for (n, (e, y)) in adimlar.iter().enumerate() {
         let Err(h) = uzak_tasi(&mut o, e, y) else { continue };
+        let n = n + (dolasik && matches!(h, Hata::Kopuk(_) | Hata::Durdu)) as usize; // yanıtı yiten adım da işlenmiş olabilir
         let mut s = hata(h);
         if !dolasik { return Sonuc { tamam: false, ileti: s, yeni: c[..n].iter().map(|c| format!("{kok}{}", c.1)).collect() } }
-        // yarıda kaldı: ters sırayla hepsi eski adına
+        // yarıda kaldı: ters sırayla hepsi eski adına. Üzerine sormadan yazan sunucuda kimse ezilmesin diye her adımda iki ada da bakılır
         let bos = Iptal::default();
         let mut o = Oturum::yeni(kok, &bos);
-        for (e, y) in adimlar[..n].iter().rev() { if uzak_tasi(&mut o, y, e).is_err() { s += &format!("; “{}” sunucuda “{}” adıyla kaldı", son_ad(e), son_ad(y)); break } }
+        for (e, y) in adimlar[..n].iter().rev() {
+            match uzak_var(&mut o, y).and_then(|y| Ok((y, uzak_var(&mut o, e)?))) {
+                Ok((false, _)) => {} // bu adım hiç olmamış
+                Ok((true, false)) if uzak_tasi(&mut o, y, e).is_ok() => {}
+                Ok(_) => s += &format!("; “{}” sunucuda “{}” adıyla kaldı", son_ad(e), son_ad(y)),
+                Err(_) => { s += "; bazı dosyalar sunucuda “wbd-ad-…” adıyla kalmış olabilir"; break }
+            }
+        }
         return olmadi(s)
     }
     oldu(if c.len() == 1 { "Yeniden adlandırıldı".into() } else { format!("{} öğe yeniden adlandırıldı", c.len()) }, c.iter().map(|c| format!("{kok}{}", c.1)).collect())

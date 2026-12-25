@@ -526,6 +526,11 @@ pub fn baslat() {
 /// Oturum açılırken hizmet henüz hazır olmayabilir: iki dakika boyunca 5 sn'de bir denenir.
 fn oturum_kaydi(kalan: u32) { if unsafe { WTSRegisterSessionNotification(ana(), NOTIFY_FOR_THIS_SESSION) }.is_err() && kalan > 0 { sonra(5000, move || oturum_kaydi(kalan - 1)); } }
 
+/// Döngü bittikten sonra `t`yi bekler. Bu arada başka programların gönderdiği iletiler yanıtlanır (yoksa yanıt vermiyor sayılırız), sıraya konanlar işlenmez.
+pub fn bitene_kadar(t: std::thread::JoinHandle<bool>) {
+    while !t.is_finished() { unsafe { let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); } std::thread::sleep(Duration::from_millis(5)) }
+    let _ = t.join();
+}
 /// Program kapanana kadar iletileri işler.
 pub fn calistir() {
     MESGUL_BAS.store(0, SeqCst); // açılış bitti

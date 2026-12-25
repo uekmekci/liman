@@ -254,8 +254,8 @@ pub mod sinama {
     fn kosede(x: &Pencere, m: &mut sahne::Masa, i: i32, j: i32) { x.ciz_kare(); m.resim(&x.goruntu().unwrap(), i, j) }
     #[test] fn bicimler() {
         for (ad, saat, w) in [("aydinlik", 10.16, AYDINLIK), ("koyu", 16.9, KOYU), ("gece", 1.63, GECE)] {
-            let mut m = sahne::Masa::yeni(3 * 900, 2 * 640, [Renk::h(w.0[0]), Renk::h(w.0[1]), Renk::h(w.0[1])], Renk::h(w.0[1]));
-            for (i, stil) in [0u8, 1, 3, 4, 5, 6].into_iter().enumerate() { kur_(saat, Some(ornek(2, 30, 9.0)), w, |a| { a.saat_stil = stil; a.hava = i % 2 == 0 }); kosede(&pencereler().unwrap().saat, &mut m, (i % 3) as i32 * 900 + 20, (i / 3) as i32 * 640 + 60) }
+            let mut m = sahne::Masa::yeni(3 * 1060, 2 * 620, [Renk::h(w.0[0]), Renk::h(w.0[1]), Renk::h(w.0[1])], Renk::h(w.0[1]));
+            for (i, stil) in [0u8, 1, 3, 4, 5, 6].into_iter().enumerate() { kur_(saat, Some(ornek(2, 30, 9.0)), w, |a| { a.saat_stil = stil; a.hava = i % 2 == 0 }); kosede(&pencereler().unwrap().saat, &mut m, (i % 3) as i32 * 1060 + 60, (i / 3) as i32 * 620 + 60) }
             m.kaydet(Path::new(&format!("target/masaustu/bicim-{ad}.png")));
         }
     }
