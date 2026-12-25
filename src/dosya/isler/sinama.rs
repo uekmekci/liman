@@ -409,3 +409,25 @@ fn salt_okunur(yol: &str) { let r = uzun(yol); let mut p = std::fs::metadata(&r)
         let kalan: Vec<_> = agac(&birlestir(&k, "h")).into_iter().map(|x| (x.0.to_lowercase(), x.1.unwrap())).collect(); assert_eq!(kalan, [("a (2).txt".into(), b"iki".to_vec()), ("a.txt".into(), b"bir".to_vec())], "ayrı {ayri}");
     }
 }
+#[test] fn masaustune_cikarma() {
+    let _t = tek();
+    let k = alan("masaustune"); let (m, ortak, baska) = (birlestir(&k, "Masa"), birlestir(&k, "Ortak"), birlestir(&k, "Belgeler"));
+    for d in [&m, &ortak, &baska] { std::fs::create_dir_all(uzun(d)).unwrap() }
+    let masa = [m.clone(), ortak.clone()];
+    let cikar = |yol: String, ad: &str| { let (masa, ad) = (masa.clone(), ad.to_string()); bekle(move |b| yurut(b, move |_| kopya::masaustune_is(&yol, &ad, &masa))).0 };
+    // zaten masaüstünde: dokunulmaz
+    let a = birlestir(&m, "a.txt"); yaz(&a, "a"); let s = cikar(a.clone(), "a"); assert!(s.tamam, "{s:?}"); assert_eq!((s.yeni, agac(&m).len()), (vec![a.clone()], 1));
+    // silinmişse kutudan özgün yerine, içeriğiyle
+    let a2 = a.clone(); assert!(bekle(|b| sil(vec![a2], false, b)).0.tamam); assert!(!var(&a));
+    let s = cikar(a.clone(), "a"); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&a), b"a");
+    // hiçbir yerde yoksa başarısız, bir şey oluşmaz
+    let s = cikar(birlestir(&m, "yok.txt"), "yok"); assert!(!s.tamam && s.ileti.contains("Geri Dönüşüm"), "{s:?}"); assert_eq!(agac(&m).len(), 1);
+    // başka klasördeki dosya yerinde kalır, kısayolu gelir; aynı ad doluysa üstüne yazılmaz
+    let r = birlestir(&baska, "Rapor.pdf"); yaz(&r, "r");
+    for ad in ["Rapor.lnk", "Rapor (2).lnk"] { let s = cikar(r.clone(), "Rapor"); assert!(s.tamam, "{s:?}"); assert_eq!(s.yeni, y(&m, &[ad])); assert!(oku(&s.yeni[0]).len() > 100) }
+    assert_eq!(oku(&r), b"r");
+    // yolu olmayan mağaza / Windows uygulaması
+    let s = cikar(r"shell:AppsFolder\Microsoft.Windows.Explorer".into(), "Dosya: Gezgini"); assert!(s.tamam, "{s:?}"); assert_eq!(s.yeni, y(&m, &["Dosya_ Gezgini.lnk"])); assert!(oku(&s.yeni[0]).len() > 100);
+    // kısayolun kendisi kopyalanır
+    let l = birlestir(&baska, "Oyun.LNK"); yaz(&l, "kısayol"); let s = cikar(l.clone(), "Oyun"); assert!(s.tamam, "{s:?}"); assert_eq!(oku(&birlestir(&m, "Oyun.LNK")), oku(&l));
+}

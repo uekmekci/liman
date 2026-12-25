@@ -1,5 +1,5 @@
 //! Kabuk süreci: bar, başlatıcı, denetim merkezi ve masaüstü araçlarını birbirine bağlar. Modüller birbirini tanımaz, buradan `komut` verir.
-use crate::{bar::model::Uyg, cekirdek::*};
+use crate::{bar::model::Uyg, cekirdek::{pencere::sol_basili, *}};
 use std::cell::RefCell;
 
 /// Modüllerin kabuktan istedikleri.
@@ -11,6 +11,8 @@ pub enum Komut {
     SabitDegis(Uyg),
     /// Bir panelden bara sürükleniyor (imlecin ekran pikseli) / bırakıldı / vazgeçildi.
     Surukle(Uyg, (i32, i32)), SurukleBirak, SurukleIptal,
+    /// Sabitlenmiş öğeyi (varsa bu klasörün içinden) masaüstüne çıkar.
+    Masaustune(Uyg, Option<String>),
     /// Açık paneli (başlatıcı, denetim merkezi…) kapat.
     PanelKapat,
     GorevCubugu(bool),
@@ -33,8 +35,8 @@ pub fn sabitli(u: &Uyg) -> bool { SABIT.with(|s| crate::bar::model::sabitli(&s.b
 
 // ---------- kabuk süreci
 use crate::{
-    ayar_pencere, ayarlar::{self, Ayarlar}, baslatici::{self, BaslaticiIcerik}, denetim::{self, DenetimIcerik}, dosya::isler::{birakma_kur, BirakOlay}, masaustu,
-    bar::{gorunum::{self, BarGorunum, Eylem, Gosterge, Oge, Yon}, klasor::{AdIcerik, KlasorIcerik}, model, onizleme::OnizlemeIcerik, panel::{self, BarYeri}, sekmeler, soru::SoruIcerik},
+    ayar_pencere, ayarlar::{self, Ayarlar}, baslatici::{self, BaslaticiIcerik}, denetim::{self, DenetimIcerik}, dosya::{depo, isler::{self, birakma_kur, BirakOlay}}, masaustu,
+    bar::{gorunum::{self, BarGorunum, Eylem, Gosterge, Oge, Yon}, klasor::{AdIcerik, KlasorIcerik}, model, onizleme::OnizlemeIcerik, panel::{self, BarYeri}, sekmeler, soru::SoruIcerik, tasinan},
     sistem::{acilis, calistir as calis, cubuk, duvar, guncelle::{self, Durum, Surum}, konak, medya, olcum, pencereler::{self, Masa, OnDurum, PencereBilgi}, prtsc, tek},
 };
 use std::{collections::HashMap, os::windows::process::CommandExt, time::{Duration, Instant}};
@@ -168,6 +170,7 @@ impl Kabuk {
     fn soruyu_getir_sonra(&self) {
         if self.acik == Some(PanelTur::Soru) { birazdan(|| { ile(|k| panel::boyut_degisti::<SoruIcerik>(&k.soru, 0.5)); }) } // açık ilerleme kartı soruya döndü: boyu değişir
         if self.acik.is_none() && self.soru_bekliyor() { birazdan(|| { ile(|k| if k.acik.is_none() && k.bar.gorunur() && k.soru_bekliyor() { k.panel_ac(PanelTur::Soru, 0.0) }); }) } }
+    fn surukluyor(&self) -> bool { self.bar.ile::<BarGorunum, _>(|v, _| v.surukluyor()).unwrap_or(false) }
     fn imlec_barda(&self) -> bool {
         let mut p = POINT::default();
         unsafe { let _ = GetCursorPos(&mut p); }
@@ -217,7 +220,7 @@ impl Kabuk {
         if self.acik == Some(t) { self.acik = None }
         if self.acik.is_none() {
             // panel, içinden sürüklenen şey bırakılmadan kapandıysa (Esc, başka pencereye geçiş) bardaki gölgesi kalmasın
-            self.bar(|v| { v.baslatici_acik = false; v.disaridan(&Uyg::default(), None) });
+            self.bar(|v| { v.baslatici_acik = false; let t = v.disaridan(&Uyg::default(), None); if t { tasinan::bitir() } t });
             sonra(170, || { ile(|k| if k.acik.is_none() { k.bar(|v| v.en_az = 0.0); }); }); // panel çizgiye indikten sonra bar eski boyuna döner
             if self.cagrildi { self.cekil_bekle(); self.soruyu_getir_sonra() } else { self.gorunurluk() } }
     }
@@ -258,6 +261,8 @@ impl Kabuk {
             Eylem::BildirimSimgeleri => cubuk::kullan(),
             Eylem::PencereyiKapat(h) => pencereler::kapat(h, self.pid(h)),
             Eylem::Medya(k) => medya::komut(k),
+            Eylem::Tasiniyor(u) => tasinan::basla(&u, &self.bar),
+            Eylem::Masaustune(u) => self.masaustune(u, None),
             Eylem::Sabitler(m) => { if let Some(l) = self.bar.ile::<BarGorunum, _>(|v, _| v.sabitler()) { sabit_kur(l) } ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur(); self.klasoru_tazele() }
             Eylem::Onizle(i, u) => {
                 let Some(o) = oge(self, i) else { return };
@@ -366,12 +371,22 @@ impl Kabuk {
         }
     }
     fn sabit_degis(&mut self, f: impl FnOnce(&mut Vec<Uyg>)) { let mut l = sabitler(); f(&mut l); let m = model::yaz(&l); sabit_kur(l); ayarlar::sirali_yaz("sabit.txt", m); self.ogeleri_kur() }
+    /// Dosyası masaüstüne geldikten sonra bardan kalkar; gelemezse yerinde kalır ve nedeni sorulur.
+    fn masaustune(&mut self, u: Uyg, klasor: Option<String>) {
+        isler::masaustune(u.yol.clone(), u.ad.clone(), std::sync::Arc::new(move |d| if let isler::IsDurum::Bitti(s) = d { let (u, klasor) = (u.clone(), klasor.clone()); birazdan(move || cikti(u, klasor, s)) }));
+    }
     fn komut(&mut self, k: Komut) {
         match k {
             Komut::Ayarlar => { self.panel_kapat(false); ayar_pencere::ac() }
             Komut::SabitDegis(u) => self.sabit_degis(|l| model::degistir(l, &u)),
-            Komut::Surukle(u, (x, y)) => { let (b, o) = (self.bar.yer(), self.bar.olcek()); let yer = n((x - b.0) as f32 / o, (y - b.1) as f32 / o); self.bar(|v| v.disaridan(&u, Some(yer))); }
-            Komut::SurukleBirak => { let i = self.imlec_barda(); let b = self.bar.clone(); b.ile::<BarGorunum, _>(|v, p| if i { v.disaridan_birak(p) } else { v.disaridan(&Uyg::default(), None); }); b.yenile() }
+            Komut::Masaustune(u, klasor) => self.masaustune(u, klasor),
+            Komut::Surukle(u, (x, y)) => { if self.acik == Some(PanelTur::Klasor) && u.masaya_cikar() { tasinan::basla(&u, &self.bar) } let (b, o) = (self.bar.yer(), self.bar.olcek()); let yer = n((x - b.0) as f32 / o, (y - b.1) as f32 / o); self.bar(|v| v.disaridan(&u, Some(yer))); }
+            Komut::SurukleBirak => {
+                let i = self.imlec_barda(); let b = self.bar.clone();
+                let u = b.ile::<BarGorunum, _>(|v, p| if i { v.disaridan_birak(p); None } else { let u = v.disaridan_gelen(); v.disaridan(&Uyg::default(), None); u }).flatten(); b.yenile();
+                // klasör panelinden masaüstüne bırakıldı
+                if self.acik == Some(PanelTur::Klasor) && let Some(u) = u.filter(|u| u.masaya_cikar() && tasinan::masaustunde()) { let k = self.klasor.ile::<panel::Panel<KlasorIcerik>, _>(|v, _| v.i.k.yol.clone()); self.masaustune(u, k) }
+            }
             Komut::SurukleIptal => { self.bar(|v| v.disaridan(&Uyg::default(), None)); }
             Komut::PanelKapat => self.panel_kapat(false),
             Komut::GorevCubugu(g) => self.cubuk(g),
@@ -420,6 +435,18 @@ fn gosterge(tur: u8) -> Option<Gosterge> {
         _ => None,
     }
 }
+/// Masaüstüne çıkarma bitti. Bir şey sürüklenirken öğe listesi değişmez (sürüklenen, sırasıyla anılır); yanıt bekleyen başka soru da ezilmez.
+fn cikti(u: Uyg, klasor: Option<String>, s: depo::Sonuc) {
+    let bitti = ile(|k| {
+        if sol_basili() || k.surukluyor() || !s.tamam && k.soru_bekliyor() { return false }
+        if s.tamam { k.sabit_degis(|l| model::kaldir(l, klasor.as_deref(), &u.yol)); k.klasoru_tazele(); return true }
+        k.panel_kapat(false);
+        let (yol, klasor) = (u.yol.clone(), klasor.clone());
+        k.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor(&format!("“{}” masaüstüne çıkarılamadı", u.ad), &s.ileti, "Bardan kaldır", "Kalsın", None, move |e| if e == Some(true) { ile(|k| k.sabit_degis(|l| model::kaldir(l, klasor.as_deref(), &yol))); }));
+        k.soruyu_getir_sonra(); true
+    });
+    if bitti != Some(true) { sonra(if s.tamam { 100 } else { 1000 }, move || cikti(u, klasor, s)); }
+}
 /// Bar kenardan çağrıldıysa: imleç uzaklaşınca (iki bakışta üst üste) yeniden çekilir. Aynı anda tek bakış zinciri çalışır:
 /// barın üstüne her girip çıkışta yeni bir zincir eklenirse çeyrek saniyelik bakışlar çoğalır.
 fn cekil_bak(uzak: u8) {
@@ -427,7 +454,7 @@ fn cekil_bak(uzak: u8) {
         let surer = ile(|k| {
             if !k.cagrildi || k.acik.is_some() { k.cekil_bakiyor = false; return None } // panel kapanınca yeniden başlatılır
             let menu = bul_tur::<menu::MenuGorunum>().is_some();
-            let u = if k.imlec_barda() || menu { 0 } else { uzak + 1 };
+            let u = if k.imlec_barda() || menu || k.surukluyor() { 0 } else { uzak + 1 };
             if u >= 2 { (k.cagrildi, k.cekil_bakiyor) = (false, false); k.gorunurluk(); None } else { Some(u) }
         });
         match surer { Some(Some(u)) => cekil_bak(u), Some(None) => {} None => cekil_bak(uzak) }

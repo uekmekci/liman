@@ -6,3 +6,4 @@ pub mod onizleme;
 pub mod panel;
 pub mod sekmeler;
 pub mod soru;
+pub mod tasinan;

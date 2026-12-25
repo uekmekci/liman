@@ -127,7 +127,7 @@ mod sinama {
         masa(&[&b.p, &p]).kaydet(Path::new("target/klasor.png"));
         dur(&s, "Paint");
         s.tikla("Paint"); s.sag_tikla("Edge");
-        sahne_bul::<menu::MenuGorunum>().unwrap().tikla("Klasörden çıkar"); s.durul();
+        sahne_bul::<menu::MenuGorunum>().unwrap().tikla("Bara çıkar"); s.durul();
         assert_eq!(*l.borrow(), ["aç Paint", "çıkar Edge"]);
         // basarken 7 DIP kayan el tıktır; gerçek sürükleme bara komut verir, tık saymaz
         let kom = Rc::new(RefCell::new(vec![])); let k2 = kom.clone(); crate::kabuk::isleyen(move |k| k2.borrow_mut().push(k));

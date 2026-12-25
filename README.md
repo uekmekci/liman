@@ -48,7 +48,7 @@ You can run the same check on your own PC: `WinBarDesktop.exe --tani` writes the
 
 ## Features
 
-- **Bar** – pinned and running apps (drag to reorder), folders, the playing track with its controls, and a battery, memory or processor gauge that lists the five heaviest programs when you hover over it. Bottom, top, left or right; glass, frosted or fully transparent. When a window is maximized, the bar steps back to a thin line of light.
+- **Bar** – pinned and running apps (drag to reorder, drag onto the desktop to take one out), folders, the playing track with its controls, and a battery, memory or processor gauge that lists the five heaviest programs when you hover over it. Bottom, top, left or right; glass, frosted or fully transparent. When a window is maximized, the bar steps back to a thin line of light.
 - **Window previews** – hover over a running app to see its windows side by side; browser and File Explorer tabs are listed by name.
 - **Launcher** – one box that finds apps, files and Windows settings and does sums. Pinned apps, groups, recent files, and a strip of letters that jumps through the full list. Ctrl+Alt+Space opens it from anywhere.
 - **Control center** – Wi-Fi networks, Bluetooth devices, volume per output and per app, brightness of built-in and external screens, power mode, night light, media.

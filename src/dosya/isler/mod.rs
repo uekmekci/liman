@@ -37,6 +37,11 @@ pub fn klasor_yap(ust: String, ad: String, b: Bildir) -> Iptal { yurut(b, move |
 pub fn dosya_yap(ust: String, ad: String, b: Bildir) -> Iptal { yurut(b, move |_| if ftp::ftp_mu(&ust) { olmadi("Sunucuda boş dosya oluşturulmuyor; bilgisayarında oluşturup yükle") } else { kopya::yeni_is(&ust, &ad, false) }) }
 /// Kısayol (.lnk) oluşturur.
 pub fn kisayol_yap(hedef: String, klasor: String, b: Bildir) -> Iptal { yurut(b, move |_| kopya::kisayol_is(&hedef, &klasor)) }
+/// Bara sabitlenmiş öğeyi masaüstünde de bulunur kılar: zaten oradaysa dokunmaz, silinmişse geri dönüşüm kutusundan geri getirir, başka yerdeyse kısayolunu koyar.
+pub fn masaustune(yol: String, ad: String, b: Bildir) -> Iptal {
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_PublicDesktop};
+    yurut(b, move |_| kopya::masaustune_is(&yol, &ad, &[&FOLDERID_Desktop, &FOLDERID_PublicDesktop].into_iter().filter_map(super::yerler::bilinen).collect::<Vec<_>>()))
+}
 /// `hedef_zip` boşsa ilk öğenin yanında, onun adıyla; o ad doluysa ` (2)`.
 pub fn zip(yollar: Vec<String>, hedef_zip: String, b: Bildir) -> Iptal { yurut(b, move |i| zip_is::yap_is(i, &yollar, &hedef_zip)) }
 /// `hedef`: oluşturulacak yeni klasör (boşsa zip'in yanında, onun adıyla); o ad doluysa ` (2)`.

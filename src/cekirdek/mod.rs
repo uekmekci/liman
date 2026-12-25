@@ -20,7 +20,8 @@ pub fn sinamada() -> bool { SINAMA.load(Relaxed) != 0 }
 pub(crate) fn sinama_olcek() -> f32 { f32::from_bits(SINAMA.load(Relaxed)) }
 /// `cargo test` arayüz sınamalarının başı (tek iş parçacığında, sırayla koşarlar).
 #[cfg(test)]
-pub fn sinama_baslat() { sinama_kur(1.5); unsafe { std::env::set_var("WBD_KLASOR", concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama-klasor")) }; dongu::baslat() }
+/// `WBD_KLASOR` önceden verilmişse o kalır: aynı anda koşan modüller birbirinin ayar dosyasına yazmasın.
+pub fn sinama_baslat() { sinama_kur(1.5); if std::env::var_os("WBD_KLASOR").is_none() { unsafe { std::env::set_var("WBD_KLASOR", concat!(env!("CARGO_MANIFEST_DIR"), "/target/sinama-klasor")) } } dongu::baslat() }
 /// Windows yapı numarası (ör. 26100). Uyumluluk kipinden etkilenmez.
 pub fn surum() -> u32 {
     static S: std::sync::OnceLock<u32> = std::sync::OnceLock::new();

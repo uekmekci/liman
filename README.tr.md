@@ -48,7 +48,7 @@ Aynı denetimi kendi bilgisayarında da yapabilirsin: `WinBarDesktop.exe --tani`
 
 ## Özellikler
 
-- **Bar** – sabitlenen ve açık uygulamalar (sürükleyerek sırala), klasörler, düğmeleriyle çalan parça; pil, bellek ya da işlemci göstergesi. Göstergenin üstüne gelince en çok tüketen beş program listelenir. Altta, üstte, solda ya da sağda; cam, buzlu ya da tam şeffaf. Bir pencere ekranı kaplayınca bar ince bir ışık çizgisine çekilir.
+- **Bar** – sabitlenen ve açık uygulamalar (sürükleyerek sırala, çıkarmak için masaüstüne bırak), klasörler, düğmeleriyle çalan parça; pil, bellek ya da işlemci göstergesi. Göstergenin üstüne gelince en çok tüketen beş program listelenir. Altta, üstte, solda ya da sağda; cam, buzlu ya da tam şeffaf. Bir pencere ekranı kaplayınca bar ince bir ışık çizgisine çekilir.
 - **Pencere önizlemesi** – açık bir uygulamanın simgesine gelince pencereleri yan yana görünür; tarayıcı ve Dosya Gezgini sekmeleri adlarıyla listelenir.
 - **Başlatıcı** – uygulamaları, dosyaları ve Windows ayarlarını bulan, hesap da yapan tek kutu. Sabitlenenler, gruplar, son dosyalar ve bütün listede harfe atlayan bir şerit. Ctrl+Alt+Boşluk her yerden açar.
 - **Denetim merkezi** – Wi-Fi ağları, Bluetooth aygıtları, çıkış ve uygulama başına ses, dahili ve harici ekranların parlaklığı, güç modu, gece ışığı, medya.

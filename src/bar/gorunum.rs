@@ -4,7 +4,7 @@
 //! kenarını aydınlatır. Çizgi imlecin altında hafifçe kabarır; paneller bu çizginin yükselmesiyle açılır (`panel.rs`). Bar gizlenince
 //! çizgi ekranın kenarında kalır. Işık tutulup çekilirse bütün masa o saate gider.
 //! Yerleşim yönden bağımsız "u, v" ile yapılır: u çizgi boyunca, v çizgiden içeri; `Yon` ekrana çevirir.
-use super::{model::{self, *}, panel};
+use super::{model::{self, *}, panel, tasinan};
 pub use crate::sistem::medya::MedyaDurum;
 use crate::{ayarlar, cekirdek::*, gok, klasor};
 use windows_numerics::Vector2;
@@ -32,6 +32,8 @@ pub enum Eylem {
     /// Uygulamayı aç (kapalıysa) ya da penceresini getir / küçült.
     Ac(usize), YeniPencere(Uyg),
     PencereyiKapat(isize), Medya(i8),
+    /// Bardan masaüstüne çıkar.
+    Masaustune(Uyg), /** sabitli öğe sürüklenmeye başladı */ Tasiniyor(Uyg),
     /// Sabitlenenler değişti: kaydet ve öğeleri yeniden kur.
     Sabitler(String),
     /// İmleç açık bir uygulamada durdu / ayrıldı.
@@ -173,6 +175,10 @@ impl BarGorunum {
             (s, Some(y)) => { *s = Some(Surukle { u: u.clone(), kaynak: None, yer: y, ara: self.ogeler.len(), birles: None }); true }
         }
     }
+    /// Bir öğe tutulmuş sürükleniyor.
+    pub fn surukluyor(&self) -> bool { self.surukle.is_some() }
+    /// Başka panelden sürüklenmekte olan.
+    pub fn disaridan_gelen(&self) -> Option<Uyg> { self.surukle.as_ref().filter(|s| s.kaynak.is_none()).map(|s| s.u.clone()) }
     /// Dışarıdan sürüklenen bırakıldı.
     pub fn disaridan_birak(&mut self, p: &Pencere) { if let Some(s) = self.surukle.take() { self.birak(s, p) } }
     /// Gezgin'den bırakılan dosya, program ve klasörler: hepsi bırakılan yere, kendi sıralarıyla.
@@ -220,6 +226,7 @@ impl BarGorunum {
         if !o.pencereler.is_empty() && !u.yol.starts_with("wbd:") { let x = u.clone(); m = m.oge("Yeni pencere", simge::YENI_PENCERE, "Orta tık", move |v, p| v.yap(Eylem::YeniPencere(x), p)).ayrac() }
         let x = u.clone();
         m = m.oge(if o.sabitli { "Sabitlemeyi kaldır" } else { "Bara sabitle" }, if o.sabitli { simge::IGNE_KALDIR } else { simge::IGNE }, "", move |v, p| v.sabit_degis(p, |l| degistir(l, &x)));
+        if o.sabitli && u.masaya_cikar() { let x = u.clone(); m = m.oge("Masaüstüne çıkar", simge::MASAUSTU, "", move |v, p| v.yap(Eylem::Masaustune(x), p)) }
         let mut alt = Menu::<BarGorunum>::yeni();
         for k in self.ogeler.iter().filter(|o| o.u.klasor()) { let (x, y) = (u.clone(), k.u.yol.clone()); alt = alt.oge(&format!("“{}”", k.u.ad), simge::KLASOR, "", move |v, p| v.sabit_degis(p, |l| klasore(l, &x, Some(&y)))) }
         let x = u.clone();
@@ -604,8 +611,9 @@ impl Gorunum for BarGorunum {
 
         // ---------- sürükleme
         // fare yakalaması başkasına geçti (Alt+Tab, sistem penceresi): bırakma gelmeyecek, simge imlece yapışık kalmasın
-        if kaynak.is_some() && !tutuluyor { self.surukle = None; c.surdur() }
-        if let Some(s) = baslayan { self.yap(Eylem::OnizleBirak, &p); self.surukle = Some(s) }
+        if kaynak.is_some() && !tutuluyor { self.surukle = None; tasinan::bitir(); c.surdur() }
+        let cikabilir = |v: &Self, s: &Surukle| s.u.masaya_cikar() && s.kaynak.and_then(|k| v.ogeler.get(k)).is_some_and(|o| o.sabitli);
+        if let Some(s) = baslayan { self.yap(Eylem::OnizleBirak, &p); if cikabilir(self, &s) { self.yap(Eylem::Tasiniyor(s.u.clone()), &p) } self.surukle = Some(s) }
         if let Some(s) = &mut self.surukle { if s.kaynak.is_some() { if let Some(f) = c.fare() { s.yer = f } } }
         self.yeri_bul(y.ogeler, o, z);
         if let Some(s) = &self.surukle {
@@ -617,7 +625,7 @@ impl Gorunum for BarGorunum {
                 oge_ciz(c, k, &s.u, 0.95);
             }
         }
-        if birakilan { if let Some(s) = self.surukle.take() { if yon.uv(tk, s.yer).1 > -60.0 { self.birak(s, &p) } } }
+        if birakilan { if let Some(s) = self.surukle.take() { if cikabilir(self, &s) && tasinan::masaustunde() { self.yap(Eylem::Masaustune(s.u), &p) } else if yon.uv(tk, s.yer).1 > -60.0 { self.birak(s, &p) } } }
 
         // ---------- tıklama geçirgenliği: gövde + gölge payı; simge sıçrarken, sürüklenirken üstünde de yer bırak (şeridin tamamı hiç kapanmaz)
         let ust = if self.surukle.is_some() || self.ogeler.iter().any(|o| o.aciliyor.is_some_and(|t| z - t < 0.8)) || cek > 0.001 { PAY } else { 10.0 };
@@ -899,7 +907,13 @@ pub mod sinama {
         s.surukle((a.mx(), a.my()), (b.x + 3.0, b.my()));
         let sira = |s: &Sahne| s.p.ile::<BarGorunum, _>(|v, _| v.ogeler.iter().map(|o| o.u.ad.clone()).collect::<Vec<_>>()).unwrap();
         assert_eq!(sira(&s)[..2], ["Paint", "Dosyalar"]);
-        assert!(matches!(&al()[..], [Eylem::Sabitler(m)] if m.starts_with("Paint|")));
+        assert!(matches!(&al()[..], [Eylem::Tasiniyor(u), Eylem::Sabitler(m)] if u.ad == "Paint" && m.starts_with("Paint|")));
+        // masaüstüne bırak: çıkması istenir, öğe o ana kadar yerinde kalır; başka pencerenin üstüne bırakmak bir şey yapmaz
+        for masada in [true, false] {
+            tasinan::MASADA.set(masada); let (a, once) = (s.bul("Not Defteri").unwrap(), sira(&s));
+            s.surukle((a.mx(), a.my()), (a.mx(), a.my() - 300.0)); let l = al();
+            assert!(matches!(&l[..], [Eylem::Tasiniyor(_), Eylem::Masaustune(u)] if masada && u.ad == "Not Defteri") || !masada && matches!(l[..], [Eylem::Tasiniyor(_)]), "{l:?}"); assert_eq!(sira(&s), once);
+        }
         // klasörün ortasına bırak: içine girer
         let (a, b) = (s.bul("Paint").unwrap(), s.bul("Araçlar").unwrap());
         s.surukle((a.mx(), a.my()), (b.mx(), b.my()));
@@ -907,14 +921,14 @@ pub mod sinama {
         al();
         s.sag_tikla("Not Defteri");
         let m = sahne_bul::<MenuGorunum>().unwrap();
-        assert_eq!(m.adlar(), ["Sabitlemeyi kaldır", "Klasöre koy"]);
+        assert_eq!(m.adlar(), ["Sabitlemeyi kaldır", "Masaüstüne çıkar", "Klasöre koy"]);
         m.tikla("Sabitlemeyi kaldır"); s.durul();
         assert!(!sira(&s).contains(&"Not Defteri".to_string()));
         // önizleme: açık uygulamada durunca
         al();
         let k = s.bul("Edge").unwrap();
         s.fare(k.mx(), k.my()); s.zaman_ileri(400.0);
-        assert!(matches!(al()[..], [Eylem::Onizle(_, _)]));
+        let l = al(); assert!(matches!(l[..], [Eylem::Onizle(_, _)]), "{l:?}");
         // tıklanınca kapanır, imleç ayrılıp dönmeden bir daha çıkmaz
         s.tikla("Edge"); s.zaman_ileri(400.0); s.zaman_ileri(400.0); assert!(matches!(al()[..], [Eylem::Ac(_)]));
         let u = s.bul("Uygulamalar").unwrap(); s.fare(u.mx(), u.my()); s.fare(k.mx(), k.my()); s.zaman_ileri(400.0); assert!(matches!(al()[..], [Eylem::Onizle(_, _)]));

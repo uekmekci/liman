@@ -26,6 +26,8 @@ pub fn kisayol(yol: &str) -> Option<&'static (&'static str, &'static str, Simge,
 impl Uyg {
     pub fn yeni(ad: &str, yol: &str) -> Uyg { Uyg { ad: kisayol(yol).map_or(ad, |k| k.1).to_string(), yol: yol.into(), ..Default::default() } }
     pub fn klasor(&self) -> bool { self.yol.starts_with(KLASOR) }
+    /// Masaüstüne çıkarılabilir mi: dosyası, klasörü ya da programı olan öğe (kendi kısayollarımız, bar klasörü ve yolu bilinmeyen pencere değil).
+    pub fn masaya_cikar(&self) -> bool { !self.yol.is_empty() && !["wbd:", "pencere:", "\""].iter().any(|b| self.yol.starts_with(b)) }
     /// Aynı uygulama mı: yol aynıysa, kimlik aynıysa ya da programı aynıysa. Tarayıcıya kurulan web uygulamaları (`_crx_`) tarayıcıya karışmaz.
     pub fn ayni(&self, o: &Uyg) -> bool {
         if self.yol == o.yol { return true }
@@ -80,6 +82,10 @@ pub fn klasorden(l: &mut Vec<Uyg>, klasor: &str, u: Option<&Uyg>) {
     for (j, c) in cikan.into_iter().enumerate() { l.insert(i + 1 + j, c) }
     if bos { l.remove(i); }
 }
+/// Yalnız verilen yerdeki (bir klasörün içi ya da barın kendisi) sabitlemeyi kaldırır; boşalan klasör kalkar.
+pub fn kaldir(l: &mut Vec<Uyg>, klasor: Option<&str>, yol: &str) {
+    match klasor { None => l.retain(|x| x.yol != yol), Some(k) => { if let Some(k) = l.iter_mut().find(|x| x.yol == k) { k.uyeler.retain(|x| x.yol != yol) } l.retain(|x| !x.klasor() || !x.uyeler.is_empty()) } }
+}
 pub fn klasor_adi(l: &mut [Uyg], klasor: &str, ad: &str) { if let Some(k) = l.iter_mut().find(|x| x.yol == klasor) { k.ad = ad.replace('|', " ").trim().to_string() } }
 
 #[cfg(test)]
@@ -111,6 +117,12 @@ mod sinama {
         klasore(&mut l, &u("a"), None); assert_eq!(l[0].ad, "Klasör 2");
         klasorden(&mut l, &k, None); assert_eq!(d(&l), "Klasör 2cb");
         klasore(&mut l, &u("z"), Some("wbd:klasor:yok")); assert_eq!(d(&l), "Klasör 2cbz"); // kaybolmaz
+    }
+    #[test] fn kaldirma() {
+        let mut l = vec![u("a"), Uyg { uyeler: vec![u("a"), u("b")], ..u("wbd:klasor:1") }];
+        kaldir(&mut l, Some("wbd:klasor:1"), "a"); assert_eq!((l.len(), l[1].uyeler.len()), (2, 1), "bardaki aynı öğe kalır");
+        kaldir(&mut l, None, "a"); kaldir(&mut l, Some("wbd:klasor:1"), "b"); assert!(l.is_empty(), "boşalan klasör kalkar");
+        assert!(u(r"C:\a.txt").masaya_cikar() && u(r"shell:AppsFolder\x").masaya_cikar()); assert!(!u("wbd:kilit").masaya_cikar() && !u("pencere:5").masaya_cikar() && !u("").masaya_cikar() && !u("\"C:\\x.exe\" -y").masaya_cikar());
     }
     #[test] fn web_uygulamasi() { let e = |k: &str| Uyg { yol: k.into(), exe: r"C:\chrome.exe".into(), kimlik: k.into(), ..Default::default() }; assert!(!e("Chrome").ayni(&e("Chrome._crx_abc"))); assert!(e("Chrome").ayni(&Uyg { yol: "x.lnk".into(), ..e("") })); }
     #[test] fn ayni_uygulama() { let e = |y: &str, x: &str| Uyg { yol: y.into(), exe: x.into(), ..Default::default() }; assert!(e("a.lnk", r"C:\X.exe").ayni(&e("b.lnk", r"c:\x.EXE"))); assert!(!e("a", "").ayni(&e("b", ""))); }

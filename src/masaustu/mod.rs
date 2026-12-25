@@ -20,6 +20,8 @@ thread_local! {
     /// Son yerleşimin ölçeği.
     static OLCEK: Cell<f32> = const { Cell::new(0.0) };
 }
+/// Masaüstünde duran pencerelerimizden biri mi (saat, hava kartı)?
+pub fn bizim(h: isize) -> bool { pencereler().is_some_and(|p| [&p.saat, &p.tutamak, &p.golge, &p.kart].iter().any(|x| x.no() == h)) }
 fn pencereler() -> Option<Pencereler> { P.with(|p| p.borrow().clone()) }
 /// Masaüstü kaplanmış ya da tam ekran bir pencerenin altında ya da oturum kilitli: hiçbir şey kendiliğinden çizilmez.
 fn ortulu() -> bool { let (d, g) = MASA.get(); dongu::oturum_kilitli() || !g && matches!(d, OnDurum::Kapli | OnDurum::TamEkran) }

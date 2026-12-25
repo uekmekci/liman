@@ -14,7 +14,7 @@ impl Surucu {
 #[derive(Default)]
 pub struct Yerler { pub hizli: Vec<(String, String, Simge)>, pub suruculer: Vec<Surucu>, /** (ad, yol, ayrıntı) */ pub ag: Vec<(String, String, String)>, pub sik: Vec<String>, /** klasörü şu an yok: gösterilmez, dosyada kalır */ pub sik_yok: Vec<String>, pub(super) bilet: u64 }
 
-fn bilinen(k: &GUID) -> Option<String> { unsafe { let p = SHGetKnownFolderPath(k, KF_FLAG_DONT_VERIFY, None).ok()?; let s = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); s } }
+pub fn bilinen(k: &GUID) -> Option<String> { unsafe { let p = SHGetKnownFolderPath(k, KF_FLAG_DONT_VERIFY, None).ok()?; let s = p.to_string().ok(); CoTaskMemFree(Some(p.0 as _)); s } }
 /// Kullanıcının ev klasörü (kayıtlı sekme yokken açılır).
 /// Kabuğa sorulmaz: ilk kareden önce, arayüzde çağrılır.
 pub fn ev() -> String { std::env::var("USERPROFILE").ok().filter(|y| y.len() > 2).unwrap_or_else(|| yol::PC.into()) }

@@ -35,7 +35,7 @@ impl Icerik for KlasorIcerik {
             if e.tik || e.birakti && self.suruklenen.is_none() { tik = Some(u.clone()) } // 10 DIP'e varmadan bırakılan basış tıktır
             if e.surukle.is_some_and(|(x, y)| self.suruklenen.is_some() || x * x + y * y > 100.0) { if let Some(f) = c.fare() { let y = c.p.ekranda(kutu(f.x, f.y, 0.0, 0.0)); kabuk::komut(Komut::Surukle(u.clone(), (y.0, y.1))); self.suruklenen = Some(i) } }
             if e.birakti && self.suruklenen.take().is_some() { kabuk::komut(Komut::SurukleBirak) }
-            if e.sag { let u = u.clone(); Menu::<super::panel::Panel<KlasorIcerik>>::yeni().baslik(&u.ad.clone()).oge("Klasörden çıkar", simge::KLASOR_ACIK, "", move |v, _| (v.i.cikar)(&u)).ac_farede(c.p) }
+            if e.sag { let u = u.clone(); Menu::<super::panel::Panel<KlasorIcerik>>::yeni().baslik(&u.ad.clone()).oge_ise(u.masaya_cikar(), "Masaüstüne çıkar", simge::MASAUSTU, "", { let u = u.clone(); move |v, _| kabuk::komut(Komut::Masaustune(u, Some(v.i.k.yol.clone()))) }).oge("Bara çıkar", simge::KLASOR_ACIK, "", move |v, _| (v.i.cikar)(&u)).ac_farede(c.p) }
         });
         if let Some(u) = tik { (self.ac)(&u) }
     }

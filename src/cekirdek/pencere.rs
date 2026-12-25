@@ -295,7 +295,7 @@ impl Pencere {
     /// Görünmeyen pencere çizim belleği tutmaz.
     fn yuzey_birak(&self) { self.0.bekleyen.take(); cizici::birak(self.0.h) }
     /// İpucu durumuna dokunmadan gizler, yüzeyi tutar (balonun kendisi için).
-    pub(super) fn gizle_sessiz(&self) { self.gizle_ic(); }
+    pub fn gizle_sessiz(&self) { self.gizle_ic(); }
     pub fn kapat(&self) {
         super::ipucu::gizle(self, false);
         let p = self.clone();

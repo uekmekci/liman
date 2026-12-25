@@ -5,7 +5,7 @@
 //! güvenlik işareti) taşır, ilerleme bildirir, iptal edilince yarım dosyasını siler. Her planlanan öğe tek bir sonuçla biter.
 use super::{geri, kutu, ortak::*, *};
 use std::{collections::{HashMap, HashSet}, sync::{Mutex, atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering::*}, mpsc::{RecvTimeoutError, channel}}, time::Duration};
-use windows::{Win32::{Foundation::*, Storage::FileSystem::*, System::Com::*, UI::Shell::{IShellLinkW, ShellLink}}, core::*};
+use windows::{Win32::{Foundation::*, Storage::FileSystem::*, System::Com::*, UI::Shell::{IShellLinkW, SHParseDisplayName, ShellLink}}, core::*};
 
 const BUYUK: u64 = 1 << 20;
 /// Tek bir öğe: nereden, hangi tam yola.
@@ -339,13 +339,44 @@ fn yeni(yol: &str, klasor: bool) -> std::result::Result<(), String> {
 fn kisayol(hedef: &str, klasor: &str) -> std::result::Result<String, String> {
     let g = if klasor_mu(hedef) { son_ad(hedef) } else { govde_uzanti(son_ad(hedef)).0 };
     let y = birlestir(klasor, &bos_ad(&format!("{g} - Kısayol.lnk"), false, |a| var(&birlestir(klasor, a))));
+    kisayol_yaz(hedef, &y).map(|_| y)
+}
+/// `hedef`: dosya, klasör ya da `shell:AppsFolder\…`.
+fn kisayol_yaz(hedef: &str, y: &str) -> std::result::Result<(), String> {
     let t = || -> Result<()> { unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-        l.SetPath(&HSTRING::from(hedef))?;
-        if !klasor_mu(hedef) { l.SetWorkingDirectory(&HSTRING::from(ust_klasor(hedef)))?; }
-        l.cast::<IPersistFile>()?.Save(&HSTRING::from(&*y), true)
+        if hedef.starts_with("shell:") {
+            let mut p = std::ptr::null_mut();
+            SHParseDisplayName(&HSTRING::from(hedef), None, &mut p, 0, None)?;
+            let r = l.SetIDList(p); CoTaskMemFree(Some(p as _)); r?
+        } else {
+            l.SetPath(&HSTRING::from(hedef))?;
+            if !klasor_mu(hedef) { l.SetWorkingDirectory(&HSTRING::from(ust_klasor(hedef)))?; }
+        }
+        l.cast::<IPersistFile>()?.Save(&HSTRING::from(y), true)
     } };
-    t().map(|_| y).map_err(|e| format!("Kısayol oluşturulamadı: {}", hata_metni(kod(&e))))
+    t().map_err(|e| format!("Kısayol oluşturulamadı: {}", hata_metni(kod(&e))))
+}
+/// `masa`: masaüstü klasörleri, ilki kullanıcınınki. Aslına hiçbir durumda dokunulmaz.
+pub fn masaustune_is(yol: &str, ad: &str, masa: &[String]) -> Sonuc {
+    let Some(m) = masa.first() else { return olmadi("Masaüstü klasörü bulunamadı") };
+    let yeni = |a: &str| birlestir(m, &bos_ad(a, false, |a| var(&birlestir(m, a))));
+    let bitti = |y: String| { duyur(ust_klasor(&y)); oldu("", vec![y]) };
+    if !yol.starts_with("shell:") {
+        if !var(yol) {
+            let Some(r) = kutu::bul(yol) else { return olmadi("Dosya yerinde yok, Geri Dönüşüm Kutusu'nda da bulunamadı. Taşınmış, adı değişmiş ya da sürücüsü takılı değil olabilir.") };
+            if kutu::geri_koy(&[kutu::Kutuda { yol: yol.into(), yer: Some(r.clone()) }]).is_empty() { return masaustune_is(yol, ad, masa) }
+            // özgün yeri yazılamıyor (ortak masaüstü yönetici ister): kullanıcının masaüstüne
+            let y = yeni(son_ad(yol));
+            let h = kutu::geri_koy(&[kutu::Kutuda { yol: y.clone(), yer: Some(r) }]);
+            return if h.is_empty() { bitti(y) } else { olmadi(h.join("\n")) }
+        }
+        if masa.iter().any(|m| ayni(ust_klasor(yol), m)) { return oldu("", vec![yol.into()]) }
+        // kısayolun kısayolu olmaz: kendisi kopyalanır
+        if matches!(govde_uzanti(son_ad(yol)).1.to_lowercase().as_str(), ".lnk" | ".url") { let y = yeni(son_ad(yol)); return match std::fs::copy(uzun(yol), uzun(&y)) { Ok(_) => bitti(y), Err(e) => olmadi(hata_satiri(yol, iok(&e))) } }
+    }
+    let y = yeni(&format!("{}.lnk", ad_temizle(ad)));
+    match kisayol_yaz(yol, &y) { Ok(()) => bitti(y), Err(e) => olmadi(e) }
 }
 
 // ---------- sözleşmenin işleri
