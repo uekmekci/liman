@@ -2,7 +2,7 @@
 //!
 //! Hepsi tek çizgi, tek ışık dilindedir: saatin rakamları ufuk çizgisinin üstünde durur, güneş (gece ay) arkalarından geçer; kartın
 //! göğü aynı çizgiyle biter; kartın gölgesi güneşten uzağa düşer. Güneş tutulup çekilince bütün masa o saate gider.
-mod json; mod kart; mod parca; mod saat; mod sira; mod tahmin; mod veri;
+pub mod json; mod kart; mod parca; mod saat; mod sira; mod tahmin; mod veri;
 pub use veri::{konum_iste, sakli_gok, yer};
 use crate::{ayarlar, cekirdek::*, gok, sistem::{duvar::{self, Duvar}, medya, pencereler::{Masa, OnDurum}}};
 use kart::Kart; use parca::Parca; use saat::{Saat, Tutamak}; use tahmin::Tahmin;

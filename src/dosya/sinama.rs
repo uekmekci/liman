@@ -63,6 +63,25 @@ impl Sahne2 {
     saatte(12.5, 0x9FB8CC); s.tikla("notlar.txt"); s.dur(150); s.bekle(); s.foto("gun-metin");
     s.tikla("Karo görünümü: küçük resimler (Ctrl+Shift+2)"); s.dur(300); s.foto("karo");
 }
+/// Klasör görünümü: liste, karo ve önizleme aynı çizimi kullanır; bilinen klasör işaretlenir, kendi simgesi olan korunur.
+#[test] fn klasor_gorunumu() {
+    let k = ornek(); let y = yazi(&k); saatte(17.2, 0x5B4A7A);
+    // salt okunur işaretli ama kendi simgesi olmayan klasör sıradandır; desktop.ini ile simge verilen değildir
+    let salt = |a: &str| { let mut i = std::fs::metadata(k.join(a)).unwrap().permissions(); i.set_readonly(true); std::fs::set_permissions(k.join(a), i).unwrap() };
+    std::fs::write(k.join("Müşteriler").join("desktop.ini"), "[.ShellClassInfo]\r\nIconResource=C:\\Windows\\System32\\shell32.dll,43\r\n").unwrap();
+    salt("Arşiv"); salt("Müşteriler");
+    ayarlar::degistir(|a| a.klasor = 1);
+    let s = ac(&[y.clone()], 1340.0, 780.0);
+    s.g(|g| g.yerler.hizli[1].1 = format!(r"{y}\Faturalar"));
+    s.tikla("Çizimler"); s.dur(150); s.bekle(); s.foto("klasor-liste");
+    let sor = |a: &str| s.g(|g| { let r = g.yer().gor.iter().find(|r| r.ad == a).unwrap().clone(); let yer = g.yer().yol.clone(); g.simgeler.siradan_klasor(&r, &yer, 32) });
+    assert!(sor("Arşiv") && sor("Tatil 2026"), "sıradan klasör bizim çizimimizle"); assert!(s.0.bekle(5000, || !sor("Müşteriler")), "kendi simgesi olan klasör onu korur"); assert!(!sor("notlar.txt"));
+    assert!(s.g(|g| matches!(g.oniz.icerik, Icerik::Klasor(_, true))));
+    s.tikla("Müşteriler"); s.dur(150); s.bekle(); s.0.bekle(3000, || s.g(|g| matches!(g.oniz.icerik, Icerik::Klasor(..)))); assert!(s.g(|g| matches!(g.oniz.icerik, Icerik::Klasor(_, false))));
+    s.tikla("Karo görünümü: küçük resimler (Ctrl+Shift+2)"); s.dur(300); s.foto("klasor-karo");
+    ayarlar::degistir(|a| a.klasor = 2); s.durul(); s.foto("klasor-kagitli"); ayarlar::degistir(|a| a.klasor = 0); s.durul(); s.foto("klasor-windows");
+    for a in ["Arşiv", "Müşteriler"] { let mut i = std::fs::metadata(k.join(a)).unwrap().permissions(); #[allow(clippy::permissions_set_readonly_false)] i.set_readonly(false); std::fs::set_permissions(k.join(a), i).unwrap() }
+}
 /// README görüntüsü: yolu temiz bir klasörde, iş bitince silinir.
 #[test] #[ignore] fn tanitim() {
     sinama_baslat();

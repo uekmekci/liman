@@ -3,7 +3,7 @@
 #![windows_subsystem = "windows"]
 #![allow(non_upper_case_globals)] // Windows sabitlerinin adları (UIA_…TypeId) örüntülerde böyle geçer
 #[cfg(test)] mod tanitim;
-mod ayar_pencere; mod ayarlar; mod bar; mod baslatici; mod cekirdek; mod denetim; mod dosya; mod gok; mod hesap; mod kabuk; mod masaustu; mod sistem; mod tani; mod yakala;
+mod ayar_pencere; mod ayarlar; mod bar; mod baslatici; mod cekirdek; mod denetim; mod dosya; mod gok; mod hesap; mod kabuk; mod klasor; mod masaustu; mod sistem; mod tani; mod yakala;
 use std::path::PathBuf;
 
 /// Görev çubuğunda ve bildirimlerde her aracımız kendi adıyla dursun.
@@ -23,6 +23,8 @@ fn main() {
     if var("--kaldir").is_some() { return kabuk::kaldir() }
     if var("--acilis").is_some() { return println!("{}", sistem::acilis::onar_esz()) }
     if let Some(g) = deger("--gezgin") { return println!("{}", if sistem::acilis::gezgin_kur_esz(g == "1") { "açık" } else { "kapalı" }) }
+    // inen yeni sürümün bu bilgisayarda gerçekten açılıp çizebildiğini eski sürüm böyle anlar
+    if var("--surum").is_some() { if cekirdek::aygit::dene().is_ok() { println!("{}", env!("CARGO_PKG_VERSION")) } return }
     if var("--bekci").is_some() { sistem::cubuk::bekci(deger("--bekci").and_then(|p| p.parse().ok()).unwrap_or(0)) }
     if var("--konak").is_some() { sistem::konak::calistir() }
     if var("--ekran").is_some() { denetim::ekran_calistir() }

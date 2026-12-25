@@ -1,34 +1,12 @@
 //! Yazılan şehrin bulunması (open-meteo, anahtarsız): hava da aynı adı aynı yerden çözer, burada görünen yer orada kullanılacak yerdir.
-use windows::{Win32::Networking::WinHttp::*, core::*};
+use crate::sistem::ag;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Yer { pub ad: String, /** "Marmara, Türkiye" */ pub bolge: String }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hata { Yok, Ag }
 
-struct Tutamac(*mut core::ffi::c_void);
-impl Drop for Tutamac { fn drop(&mut self) { if !self.0.is_null() { unsafe { let _ = WinHttpCloseHandle(self.0); } } } }
-fn tut(h: *mut core::ffi::c_void) -> Option<Tutamac> { (!h.is_null()).then_some(Tutamac(h)) }
-
-/// HTTPS GET; en çok 64 KB. Bekletir (en kötü ~16 sn): arka planda çağrılır.
-fn al_esz(sunucu: &str, yol: &str) -> Option<String> {
-    unsafe {
-        let o = tut(WinHttpOpen(w!("WinBarDesktop"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
-        WinHttpSetTimeouts(o.0, 4000, 4000, 4000, 4000).ok()?;
-        let b = tut(WinHttpConnect(o.0, &HSTRING::from(sunucu), 443, 0))?;
-        let i = tut(WinHttpOpenRequest(b.0, w!("GET"), &HSTRING::from(yol), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(i.0, None, None, 0, 0, 0).ok()?;
-        WinHttpReceiveResponse(i.0, std::ptr::null_mut()).ok()?;
-        let (mut kod, mut n) = (0u32, 4u32);
-        WinHttpQueryHeaders(i.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut kod as *mut _ as _), &mut n, std::ptr::null_mut()).ok()?;
-        if kod != 200 { return None }
-        let (mut v, mut t) = (Vec::new(), [0u8; 4096]);
-        let bas = std::time::Instant::now();
-        // damla damla gelen yanıt aramayı dakikalarca "Aranıyor"da tutmasın
-        while v.len() < 65_536 && bas.elapsed().as_secs() < 10 { let mut n = 0; WinHttpReadData(i.0, t.as_mut_ptr() as _, t.len() as u32, &mut n).ok()?; if n == 0 { break } v.extend_from_slice(&t[..n as usize]) }
-        Some(String::from_utf8_lossy(&v).into_owned())
-    }
-}
+fn al_esz(sunucu: &str, yol: &str) -> Option<String> { ag::al_esz(sunucu, yol, 64 << 10, std::time::Duration::from_secs(10), |_| {}).ok().map(|v| String::from_utf8_lossy(&v).into_owned()) }
 fn kacir(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 /// Düz JSON'da `"ad":` değerinin başı.
 fn deger<'a>(j: &'a str, ad: &str) -> Option<&'a str> { j.split_once(&format!("\"{ad}\":")).map(|x| x.1.trim_start()) }

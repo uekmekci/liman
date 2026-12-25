@@ -3,6 +3,7 @@ use crate::{ayarlar, cekirdek::*, sistem::tek};
 use std::{path::PathBuf, sync::Arc};
 use windows::Win32::UI::WindowsAndMessaging::WM_DEVICECHANGE;
 mod bicim; mod durum; pub mod depo; mod gezgin; pub mod isler; mod izle; mod komut; mod liste; mod metin_gor; mod onizleme; mod oynatici; mod sekme; mod simgeler; mod soru; mod tara; mod ust; mod yan; pub mod yerler; mod yol;
+pub use simgeler::klasor_ornegi;
 use gezgin::*; use soru::Soru;
 
 impl Gorunum for Gezgin {

@@ -2,9 +2,9 @@
 //! Dışarıya giden tek bilgi ~1 km'ye yuvarlanmış konum ya da kullanıcının yazdığı şehir adıdır. Konum izni yoksa yer adı servisi
 //! şehri isteğin geldiği internet adresinden söyler; ona ayrıca bir bilgi gönderilmez.
 use super::json::J;
-use crate::{ayarlar, cekirdek::*, gok, sistem::medya::sinirli};
-use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
-use windows::{Devices::Geolocation::*, Security::Authorization::AppCapabilityAccess::*, Win32::Networking::WinHttp::*, core::*};
+use crate::{ayarlar, cekirdek::*, gok, sistem::{ag, medya::sinirli}};
+use std::{cell::RefCell, rc::Rc, time::Duration};
+use windows::{Devices::Geolocation::*, Security::Authorization::AppCapabilityAccess::*, core::*};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Saatlik { pub sicaklik: f32, pub kod: u16, /** olasılık % */ pub yagis: u8, /** 0-1 */ pub bulut: f32 }
@@ -103,32 +103,9 @@ impl Hava {
 
 // ---------- ağ (arka planda)
 type Sonuc<T> = std::result::Result<T, Hata>;
-struct Tutamac(*mut std::ffi::c_void);
-impl Drop for Tutamac { fn drop(&mut self) { if !self.0.is_null() { unsafe { let _ = WinHttpCloseHandle(self.0); } } } }
-/// HTTPS GET; bütünü en çok ~10 sn (Windows'un vekil sunucu ayarıyla).
 fn indir_esz(sunucu: &str, yol: &str) -> Sonuc<String> {
-    let bas = Instant::now();
-    let t = |h: *mut std::ffi::c_void| if h.is_null() { Err(Hata::Baglanti) } else { Ok(Tutamac(h)) };
-    let k = |_| Hata::Baglanti;
-    unsafe {
-        let o = t(WinHttpOpen(w!("Mozilla/5.0"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
-        WinHttpSetTimeouts(o.0, 5000, 5000, 5000, 8000).map_err(k)?;
-        let b = t(WinHttpConnect(o.0, &HSTRING::from(sunucu), 443, 0))?;
-        let r = t(WinHttpOpenRequest(b.0, w!("GET"), &HSTRING::from(yol), None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(r.0, None, None, 0, 0, 0).map_err(k)?;
-        WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(k)?;
-        let (mut kod, mut n) = (0u32, 4u32);
-        WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut kod as *mut _ as _), &mut n, std::ptr::null_mut()).map_err(k)?;
-        if !(200..300).contains(&kod) { return Err(Hata::Sunucu) }
-        let (mut v, mut p) = (Vec::new(), vec![0u8; 16 << 10]);
-        loop {
-            let mut n = 0;
-            WinHttpReadData(r.0, p.as_mut_ptr() as _, p.len() as u32, &mut n).map_err(k)?;
-            if n == 0 { return String::from_utf8(v).map_err(|_| Hata::Sunucu) }
-            v.extend_from_slice(&p[..n as usize]);
-            if v.len() > 4 << 20 || bas.elapsed() > Duration::from_secs(12) { return Err(Hata::Baglanti) }
-        }
-    }
+    let v = ag::al_esz(sunucu, yol, 4 << 20, Duration::from_secs(12), |_| {}).map_err(|h| if h == ag::AgHata::Sunucu { Hata::Sunucu } else { Hata::Baglanti })?;
+    String::from_utf8(v).map_err(|_| Hata::Sunucu)
 }
 fn yuzde_kodla(s: &str) -> String { s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
 fn yuzde_coz(s: &str) -> String { let b = s.as_bytes(); let (mut v, mut i) = (vec![], 0); while i < b.len() { match (b[i], s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) { (b'%', Some(k)) => { v.push(k); i += 3 } (k, _) => { v.push(k); i += 1 } } } String::from_utf8_lossy(&v).into_owned() }

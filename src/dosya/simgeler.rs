@@ -24,7 +24,7 @@ fn anahtar(s: &Satir, tam: &str) -> (String, bool) {
     else if uzantisi(&s.ad, &[".exe", ".lnk", ".ico", ".url", ".cur"]) { (kucuk, true) }
     else { (yol::uzanti(&s.ad).to_lowercase(), false) }
 }
-fn klasor_ornegi() -> String { format!("{}\\System32", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())) }
+pub fn klasor_ornegi() -> String { format!("{}\\System32", std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())) }
 
 impl Simgeler {
     pub fn kare_basi(&mut self) { self.kare += 1; self.istek.clear() }
@@ -48,6 +48,14 @@ impl Simgeler {
         // özel simgesi gelene kadar türününki
         if r.is_none() && ozel && s.klasor && !surucu { return self.al(format!("|k|{px}"), |anahtar| Istek { anahtar, yol: klasor_ornegi(), px, kucuk: false, ornek: false }) }
         r
+    }
+    /// Bizim klasör çizimimizle mi gösterilsin: kendine özel simgesi olan klasör ve sürücü Windows'unkini korur. Özel olabilecek klasörün simgesi
+    /// sıradan klasörünkiyle aynıysa (yalnız adı ya da görünümü özelleştirilmiş) o da bizimkiyle çizilir.
+    pub fn siradan_klasor(&mut self, s: &Satir, klasor: &str, px: u32) -> bool {
+        if !s.klasor || !anahtar(s, &s.tam(klasor)).1 { return s.klasor }
+        if yol::kok(&s.tam(klasor)) { return false }
+        let ornek = self.al(format!("|k|{px}"), |anahtar| Istek { anahtar, yol: klasor_ornegi(), px, kucuk: false, ornek: false });
+        match (self.simge(s, klasor, px), ornek) { (Some(a), Some(b)) => a.kimlik() == b.kimlik() || a.veri == b.veri, _ => true }
     }
     /// İçerikten küçük resim (resim, video, PDF…).
     pub fn kucuk(&mut self, s: &Satir, klasor: &str, px: u32) -> Option<Resim> {

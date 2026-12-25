@@ -30,13 +30,17 @@ pub struct Ayarlar {
     pub parca: bool,
     /// Canlandırmalar (Windows'un kendi ayarı da kapatır).
     pub canli: bool,
+    /// Klasör görünümü: 0 Windows'un simgesi, 1-5 bizim çizimlerimiz (`klasor::STILLER`).
+    pub klasor: u8,
+    /// Yeni sürüm çıkınca haber ver.
+    pub guncelle: bool,
     /// Açılışta Windows görev çubuğunu gizle.
     pub cubuk_gizle: bool,
     /// Bu sürümün tanımadığı satırlar (daha yeni bir sürümün ayarları): olduğu gibi geri yazılır.
     pub diger: String,
 }
 impl Default for Ayarlar {
-    fn default() -> Self { Ayarlar { renk: None, duvar: Renk::h(0x3A4A6B), saydam: 0.10, bar: 0, konum: 0, gosterge: 0, cizgi: true, bar_saat: 0, saat_stil: 0, saat_boyut: 1, hava: true, hava_dar: false, sehir: String::new(), parca: true, canli: true, cubuk_gizle: true, diger: String::new() } }
+    fn default() -> Self { Ayarlar { renk: None, duvar: Renk::h(0x3A4A6B), saydam: 0.10, bar: 0, konum: 0, gosterge: 0, cizgi: true, bar_saat: 0, saat_stil: 0, saat_boyut: 1, hava: true, hava_dar: false, sehir: String::new(), parca: true, canli: true, klasor: 0, guncelle: true, cubuk_gizle: true, diger: String::new() } }
 }
 /// Hazır renkler (Ayarlar penceresinde); ilki "duvar kâğıdından" seçeneğidir ve listede yoktur.
 pub const RENKLER: [u32; 8] = [0x17181D, 0x2B2A33, 0x1B2B4A, 0x4A2F1A, 0x35214F, 0x1B3F2F, 0x4F2036, 0x3A3A3F];
@@ -54,7 +58,7 @@ impl Ayarlar {
                 "saydam" => a.saydam = d.parse::<f32>().ok().filter(|v| v.is_finite()).map_or(a.saydam, |v| v.clamp(0.0, 0.9)),
                 "bar" => a.bar = say(2, a.bar), "konum" => a.konum = say(3, a.konum), "gosterge" => a.gosterge = say(3, a.gosterge), "cizgi" => a.cizgi = d == "1", "bar_saat" => a.bar_saat = say(2, a.bar_saat),
                 "saat_stil" => a.saat_stil = say(6, a.saat_stil), "saat_boyut" => a.saat_boyut = say(2, a.saat_boyut), "hava" => a.hava = d == "1", "hava_dar" => a.hava_dar = d == "1", "sehir" => a.sehir = d.to_string(),
-                "parca" => a.parca = d == "1", "canli" => a.canli = d == "1", "cubuk_gizle" => a.cubuk_gizle = d == "1",
+                "parca" => a.parca = d == "1", "canli" => a.canli = d == "1", "klasor" => a.klasor = say(5, a.klasor), "guncelle" => a.guncelle = d == "1", "cubuk_gizle" => a.cubuk_gizle = d == "1",
                 k if !k.is_empty() && a.diger.len() < 4096 => { a.diger.push_str(s.trim()); a.diger.push_str("\r\n") }
                 _ => {}
             }
@@ -63,8 +67,8 @@ impl Ayarlar {
     }
     pub fn yaz(&self) -> String {
         let b = |v: bool| v as u8;
-        format!("renk={}\r\nduvar={}\r\nsaydam={:.2}\r\nbar={}\r\nkonum={}\r\ngosterge={}\r\ncizgi={}\r\nbar_saat={}\r\nsaat_stil={}\r\nsaat_boyut={}\r\nhava={}\r\nhava_dar={}\r\nsehir={}\r\nparca={}\r\ncanli={}\r\ncubuk_gizle={}\r\n{}",
-            self.renk.map_or("duvar".into(), Renk::yaz), self.duvar.yaz(), self.saydam, self.bar, self.konum, self.gosterge, b(self.cizgi), self.bar_saat, self.saat_stil, self.saat_boyut, b(self.hava), b(self.hava_dar), self.sehir.replace(['\r', '\n'], " "), b(self.parca), b(self.canli), b(self.cubuk_gizle), self.diger)
+        format!("renk={}\r\nduvar={}\r\nsaydam={:.2}\r\nbar={}\r\nkonum={}\r\ngosterge={}\r\ncizgi={}\r\nbar_saat={}\r\nsaat_stil={}\r\nsaat_boyut={}\r\nhava={}\r\nhava_dar={}\r\nsehir={}\r\nparca={}\r\ncanli={}\r\nklasor={}\r\nguncelle={}\r\ncubuk_gizle={}\r\n{}",
+            self.renk.map_or("duvar".into(), Renk::yaz), self.duvar.yaz(), self.saydam, self.bar, self.konum, self.gosterge, b(self.cizgi), self.bar_saat, self.saat_stil, self.saat_boyut, b(self.hava), b(self.hava_dar), self.sehir.replace(['\r', '\n'], " "), b(self.parca), b(self.canli), self.klasor, b(self.guncelle), b(self.cubuk_gizle), self.diger)
     }
     /// 2.x'in tema.txt'si: renk;saydamlık;bar;konum;gösterge;saat stili;saat boyutu;dar hava
     pub fn eskiden(tema: &str, sehir: &str, pil_var: bool) -> Ayarlar {
@@ -89,6 +93,8 @@ thread_local! {
     static EKSIK: RefCell<Option<String>> = const { RefCell::new(None) }; // dosya var ama açılışta okunamadı: eldeki varsayılanlar (burada yazılı) kullanıcının değil
 }
 pub fn al() -> Ayarlar { A.with(|a| a.borrow().clone()) }
+/// Klasör görünümü (çizimde her klasör için sorulur: ayarların tamamı kopyalanmasın).
+pub fn klasor() -> u8 { A.with(|a| a.borrow().klasor) }
 /// Değişen her ayarda çağrılır (arayüz iş parçacığında).
 pub fn dinle(f: impl Fn(&Ayarlar) + 'static) { DINLE.with(|d| d.borrow_mut().push(Rc::new(f))) }
 /// Okur ve temayı kurar. Süreç başında bir kez.
@@ -156,7 +162,7 @@ pub fn uygula() { let a = al(); pencere::canli_kur(a.canli); tema::kur(gok::simd
 mod sinama {
     use super::*;
     #[test] fn gidis_donus() {
-        let a = Ayarlar { renk: Some(Renk::h(0x1B3F2F)), saydam: 0.35, bar: 2, konum: 3, gosterge: 2, saat_stil: 6, hava_dar: true, sehir: "İzmir".into(), canli: false, cizgi: false, ..Default::default() };
+        let a = Ayarlar { renk: Some(Renk::h(0x1B3F2F)), saydam: 0.35, bar: 2, konum: 3, gosterge: 2, saat_stil: 6, hava_dar: true, sehir: "İzmir".into(), canli: false, cizgi: false, klasor: 4, guncelle: false, ..Default::default() };
         assert_eq!(Ayarlar::coz(&a.yaz()), a);
         let b = Ayarlar::coz("saydam=9\nkonum=77\nrenk=xyz\nbilinmeyen=1\nbozuk\nsaydam=NaN"); assert_eq!((b.saydam, b.konum, b.renk), (0.9, 3, None));
         // daha yeni sürümün satırları eski sürümden geçerken kaybolmaz; anlamsız satır taşınmaz

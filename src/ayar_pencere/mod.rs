@@ -1,6 +1,6 @@
 //! Ayarlar penceresi (kabuk sürecinde). Değişiklik anında uygulanır; üstteki küçük masa sonucu gösterir.
 //! Her ayar `S` listesinde bir satırdır: bölümü, adı, tek cümlelik açıklaması ve denetimi. Arama aynı listeyi süzer.
-use crate::{gok, ayarlar::{self, Ayarlar, RENKLER, RENK_ADI}, bar::gorunum::ufuk_isareti, cekirdek::*, hesap, kabuk::{self, Komut}, sistem::{acilis, calistir::{self, Arac}, olcum, prtsc}};
+use crate::{gok, ayarlar::{self, Ayarlar, RENKLER, RENK_ADI}, bar::gorunum::ufuk_isareti, cekirdek::*, hesap, kabuk::{self, Komut}, klasor, sistem::{acilis, calistir::{self, Arac}, guncelle::{self, Durum}, konak, olcum, prtsc}};
 use sehir::{Hata, Yer};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 mod masa; mod sehir;
@@ -12,11 +12,12 @@ const BOLUMLER: [(Bolum, &str, Simge); 6] = [(Bolum::Gorunum, "Görünüm", simg
 const CUBUK: Simge = simge::Simge("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 16h8");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum S { Ton, Canli, Stil, Konum, Saydam, Gosterge, BarSaat, Cizgi, Parca, SaatStil, SaatBoyut, Hava, HavaEn, Sehir, Acilis, Cubuk, Gezgin, Kisayol, Sifirla, Kaldir, Surum, Klasor, Baglar }
+enum S { Ton, Klasorler, Canli, Stil, Konum, Saydam, Gosterge, BarSaat, Cizgi, Parca, SaatStil, SaatBoyut, Hava, HavaEn, Sehir, Acilis, Cubuk, Gezgin, Kisayol, Sifirla, Kaldir, Surum, Guncelle, Klasor, Baglar }
 use S::*;
 /// (ayar, bölüm, ad, açıklama, aramada bulunacağı başka sözler)
-const L: [(S, Bolum, &str, &str, &str); 23] = [
+const L: [(S, Bolum, &str, &str, &str); 25] = [
     (Ton, Bolum::Gorunum, "Renk", "Barın ve panellerin tonu. Duvar kâğıdından seçilirse kâğıt değişince o da değişir.", "tema palet koyu duvar kâğıdı"),
+    (Klasorler, Bolum::Gorunum, "Klasörler", "Dosyalar'daki, aramadaki ve bardaki klasörler böyle görünür. Kendine özel simgesi olan klasör onu korur.", "klasör simge ikon tasarım windows"),
     (Canli, Bolum::Gorunum, "Canlandırmalar", "Kapalıyken paneller beklemeden açılır; yavaş bilgisayarda ferahlatır.", "animasyon hareket efekt hız"),
     (Stil, Bolum::Bar, "Bar stili", "Cam duvar kâğıdını hafifçe geçirir, buzlu bulanıklaştırır, şeffafta yalnız çizgi ve simgeler kalır. Çok açık bir duvar kâğıdında gövde, yazılar okunsun diye koyulaşır.", "cam şeffaf buzlu bulanık"),
     (Konum, Bolum::Bar, "Barın yeri", "Paneller de o kenardan açılır.", "konum alt üst sol sağ"),
@@ -37,10 +38,11 @@ const L: [(S, Bolum, &str, &str, &str); 23] = [
     (Sifirla, Bolum::Sistem, "Ayarları ilk haline döndür", "Renk, bar, saat ve hava ayarları ilk günkü gibi olur. Sabitlediklerin, geçmişin ve yukarıdaki Windows seçimlerin kalır.", "sıfırla varsayılan fabrika"),
     (Kaldir, Bolum::Sistem, "Bilgisayardan kaldır", "Görev çubuğunu, açılış kaydını, klasör ayarını ve PrtScn tuşunu eski haline getirip programı kapatır. Programın klasörünü sonra silebilirsin.", "sil uninstall kur geri al"),
     (Surum, Bolum::Hakkinda, "Win Bar Desktop", "", "sürüm lisans mit hakkında"),
+    (Guncelle, Bolum::Hakkinda, "Yeni sürümü haber ver", "Günde birkaç kez GitHub'a bakar; yeni sürüm varsa bir kart çıkar, tek tıkla indirip kurar. Seninle ilgili bir bilgi gönderilmez.", "güncelleme güncelle update otomatik indir sürüm"),
     (Klasor, Bolum::Hakkinda, "Ayar klasörü", "Ayarlar, sabitlenenler ve hesap geçmişi burada düz metin dosyalarında durur; kopyalarsan yedeğin olur.", "yedek dosya"),
     (Baglar, Bolum::Hakkinda, "Kaynak kod", "Program özgür yazılımdır. Hata ve öneriler için GitHub'daki sayfası kullanılır.", "github lisans hata öneri"),
 ];
-const DEPO: &str = env!("CARGO_PKG_REPOSITORY");
+use guncelle::DEPO;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Arama { Yok, Suruyor, Bulundu(Yer), Olmadi(Hata) }
@@ -63,10 +65,12 @@ struct AyarGorunum {
     /// Görev çubuğunun gizlenmesi en son ne zaman istendi.
     cubuk_an: f64,
     son_odak: u64,
+    /// Windows'un klasör simgesi (seçeneklerde gösterilir).
+    klasor_simgesi: Option<Resim>,
 }
 
 impl AyarGorunum {
-    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, prtsc: None, emin: None, enter: false, cubuk_an: f64::NEG_INFINITY, son_odak: 0 } }
+    fn yeni() -> AyarGorunum { let a = ayarlar::al(); AyarGorunum { bolum: Bolum::Gorunum, aranan: String::new(), boy: 0.0, renk_acik: false, hex: String::new(), koyuldu: false, sehir: a.sehir, arama: Arama::Yok, arama_no: 0, zamanli: 0, acilis: None, gezgin: None, hata: None, prtsc: None, emin: None, enter: false, cubuk_an: f64::NEG_INFINITY, son_odak: 0, klasor_simgesi: None } }
     fn bolume(&mut self, g: &mut Girdi, b: Bolum) { self.bolum = b; self.emin = None; self.aranan.clear(); g.kaydir_kur(kimlik("icerik"), 0.0) }
     fn gorunen(&self) -> Vec<S> {
         let a = hesap::kucuk(self.aranan.trim());
@@ -250,6 +254,14 @@ impl AyarGorunum {
         let t = t();
         match s {
             Ton => self.renk_ciz(c, a, ay),
+            Klasorler => {
+                let w = self.klasor_simgesi.clone();
+                if let Some(v) = Self::karolar(c, a, s, 92.0, 0.72, &klasor::STILLER, ay.klasor, |c, k, v| {
+                    c.dolgu(k, 12.0, t.kart);
+                    let b = c.px_kutu(k.ortala(k.h * 0.74, k.h * 0.74));
+                    match &w { _ if v > 0 => { klasor::ciz(c, b, v, false, None, 1.0); } Some(r) => { c.resim_sigdir(b, r, 1.0); } None => c.simge(b.ic(b.w * 0.14), simge::KLASOR, t.soluk) }
+                }) { ayarlar::degistir(|a| a.klasor = v) }
+            }
             Canli => if let Some(v) = Self::anahtar_satiri(c, a, s, ay.canli) { ayarlar::degistir(|a| a.canli = v) },
             Stil => if let Some(v) = Self::karolar(c, a, s, 104.0, 0.56, &[("Cam", 0), ("Şeffaf", 1), ("Buzlu", 2)], ay.bar, |c, k, v| {
                 // fark görünsün diye örnek, seçilenden saydamdır
@@ -323,6 +335,29 @@ impl AyarGorunum {
                 c.yazi(d.ust(27.0), "Win Bar Desktop", yz(20.0).baslik().kalin(500).renk(t.yazi));
                 c.yazi(d, &format!("Sürüm {}  ·  MIT lisansı", env!("CARGO_PKG_VERSION")), yz(13.0).renk(t.soluk));
                 a.ust(16.0);
+            }
+            Guncelle => {
+                if let Some(v) = Self::anahtar_satiri(c, a, s, ay.guncelle) { ayarlar::degistir(|a| a.guncelle = v) }
+                // sürümün hali: aynı yerde, aynı boyda
+                let (mut k, d) = (a.ust(36.0), guncelle::durum());
+                a.ust(16.0);
+                let dugme = match &d { Durum::Bakiliyor | Durum::Iniyor(..) | Durum::Kuruluyor(_) => None, Durum::Var(_) => Some(("İndir ve kur", true)), Durum::Olmadi(..) => Some(("Yeniden dene", false)), _ => Some(("Şimdi denetle", false)) };
+                if let Some((ad, ana)) = dugme {
+                    let b = k.sag(132.0).ortala(132.0, 34.0); k.sag(12.0);
+                    if c.dugme(b, None, ad, ana).tik { if matches!(d, Durum::Var(_) | Durum::Olmadi(Some(_), _)) { guncelle::kur(|_| {}) } else { guncelle::denetle(true, |_| {}) } }
+                }
+                let (i, m) = match &d {
+                    Durum::Bilinmiyor => (simge::BILGI, format!("{} sürümünü kullanıyorsun.", guncelle::bizim())),
+                    Durum::Bakiliyor => (simge::ARA, "Bakılıyor…".into()),
+                    Durum::Guncel => (simge::ONAY, format!("En yeni sürümü kullanıyorsun: {}.", guncelle::bizim())),
+                    Durum::Var(s) => (simge::INDIR, format!("{} sürümü hazır, {}.", s.ad, guncelle::boyut_yazi(s.boyut))),
+                    Durum::Iniyor(s, o) => (simge::INDIR, format!("{} sürümü iniyor: %{:.0}", s.ad, o * 100.0)),
+                    Durum::Kuruluyor(s) => (simge::INDIR, format!("{} sürümü kuruluyor. Bar bir an kaybolup geri gelecek.", s.ad)),
+                    Durum::Olmadi(_, h) => (simge::UYARI, h.clone()),
+                };
+                if let Durum::Iniyor(_, o) = &d { let l = kutu(k.x, k.alt_y(), a.w, 3.0); c.dolgu(l, 1.5, t.secili); c.dolgu(Kutu { w: (l.w * o).max(3.0), ..l }, 1.5, t.vurgu) }
+                c.simge(k.sol(18.0).ortala(18.0, 18.0), i, if matches!(d, Durum::Var(_)) { t.vurgu } else { t.soluk }); k.sol(10.0);
+                c.yazi(k, &m, yz(13.0).renk(if matches!(d, Durum::Olmadi(..)) { t.uyari.karis(t.yazi, 0.45) } else { t.soluk }).sar(18.0));
             }
             Klasor => { let d = Self::satir(c, a, s, 128.0, 34.0); if c.dugme(d, Some(simge::KLASOR_ACIK), "Klasörü aç", false).tik && !sinamada() { calistir::arac(Arac::Dosyalar(Some(ayar::klasor().clone()))) } }
             Baglar => {
@@ -468,6 +503,7 @@ pub fn ac() {
 /// Windows'taki gerçek durumlar: pencere açılırken ve yeniden çağrılınca (arada bardan ya da Windows'tan değişmiş olabilir).
 fn oku(p: &Pencere) {
     let posta = p.posta::<AyarGorunum>();
+    let p2 = posta.clone(); konak::simge(&crate::dosya::klasor_ornegi(), 96, move |r| p2.gonder(move |v, _| v.klasor_simgesi = r));
     if sinamada() { posta.gonder(|v, _| (v.acilis, v.gezgin, v.prtsc) = (Some(false), Some(false), Some(false))); return }
     let p2 = posta.clone(); is_sonra(prtsc::windowsun, move |w| p2.gonder(move |v, _| v.prtsc = Some(w)));
     let p2 = posta.clone(); acilis::oku(move |a| p2.gonder(move |v, _| v.acilis = Some(a)));
@@ -492,6 +528,7 @@ mod sinama {
         assert!(al().renk.is_none());
         s.tikla("Çam"); assert_eq!(al().renk, Some(Renk::h(0x1B3F2F))); s.tikla("Duvar kâğıdından"); assert!(al().renk.is_none());
         s.tikla("Canlandırmalar"); assert!(!al().canli);
+        for (ad, n) in klasor::STILLER.iter().rev().filter(|x| x.0 != "Çizgi").chain([&("Çizgi", 5)]) { s.tikla(ad); assert_eq!(al().klasor, *n, "{ad}") } s.tikla("Windows");
         // kendi rengi: alandan, koddan, okunaklılık
         s.tikla("Kendi rengin"); let k = s.bul("Ton ve doygunluk").unwrap(); s.surukle((k.x + 5.0, k.y + 5.0), (k.x + k.w * 0.5, k.y + 10.0));
         let h = al().renk.unwrap().oklch(); assert!((h.2 - 180.0).abs() < 25.0, "{h:?}");
@@ -518,6 +555,20 @@ mod sinama {
         s.tikla("Döndür…"); assert_eq!(al(), e); s.tikla("Vazgeç"); assert_eq!(al(), e); s.tikla("Döndür…"); s.kaydet(Path::new("target/ayar-sifirla.png"), None); s.tikla("Evet, döndür");
         let y = al(); assert_eq!(y, Ayarlar { duvar: e.duvar, cubuk_gizle: false, gosterge: y.gosterge, ..Default::default() }); assert!(s.var("Döndür…")); s.tikla("Hava"); assert!(!s.var("Şehri sil"), "kutu da boşalır");
         kapat(s);
+    }
+    #[test] fn guncelleme() {
+        sinama_baslat(); sifirla(0x3A4A6B);
+        let s = sahne(900.0, 700.0); let o = guncelle::sinama::ornek(); let koy = |d: Durum, ad: &str| { guncelle::koy(d); s.durul(); s.kaydet(Path::new(&format!("target/ayar-guncelle-{ad}.png")), None); assert!(s.durulma().is_some_and(|d| d < 1.5), "{ad}") };
+        s.tikla("Hakkında"); s.tikla("Yeni sürümü haber ver"); assert!(!ayarlar::al().guncelle); s.tikla("Yeni sürümü haber ver");
+        s.tikla("Şimdi denetle"); assert_eq!(guncelle::durum(), Durum::Bakiliyor); assert!(!s.var("Şimdi denetle"));
+        koy(Durum::Guncel, "guncel"); assert!(s.var("Şimdi denetle"));
+        koy(Durum::Var(o.clone()), "var"); s.tikla("İndir ve kur"); assert_eq!(guncelle::durum(), Durum::Iniyor(o.clone(), 0.0)); assert!(!s.var("İndir ve kur"), "iki kez başlatılamaz");
+        guncelle::denetle(true, |_| {}); assert!(matches!(guncelle::durum(), Durum::Iniyor(..)), "inerken denetleme durumu bozmaz");
+        koy(Durum::Iniyor(o.clone(), 0.42), "iniyor"); koy(Durum::Kuruluyor(o.clone()), "kuruluyor");
+        koy(Durum::Olmadi(Some(o.clone()), "Yeni sürüm bu bilgisayarda açılamadı; antivirüs ya da kurum kuralı engellemiş olabilir. Eski sürüm yerinde.".into()), "olmadi");
+        s.boyutla(460.0, 700.0); s.kaydet(Path::new("target/ayar-guncelle-dar.png"), None); s.tikla("Yeniden dene"); assert!(matches!(guncelle::durum(), Durum::Iniyor(..)), "yeniden dener");
+        koy(Durum::Olmadi(None, "İnternete ulaşılamadı.".into()), "ag"); s.tikla("Yeniden dene"); assert_eq!(guncelle::durum(), Durum::Bakiliyor);
+        guncelle::koy(Durum::Bilinmiyor); kapat(s);
     }
     #[test] fn sehir_aramasi() {
         sinama_baslat(); sifirla(0x3A4A6B);

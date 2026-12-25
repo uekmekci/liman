@@ -1,7 +1,7 @@
 //! Başlatıcının çizimi. Tek çizgi: üstünde yazı durur, altında A–Z cetveli; ışık yazının ya da bulunulan harfin altında yatar.
 //! Liste tek düz dizidir (`Yer`): ana sayfa, grup içi ve sonuçlar aynı seçim, menü, sürükleme kodunu kullanır; yalnız görünen çizilir.
 use super::{*, dosyalar::zaman_yazisi};
-use crate::{bar::{gorunum, model::kisayol}, gok};
+use crate::{ayarlar, bar::{gorunum, model::kisayol}, gok, klasor};
 
 const YAN: f32 = 28.0;
 const ALT: f32 = 56.0;
@@ -98,6 +98,7 @@ impl BaslaticiIcerik {
     }
     /// Grup: ilk dört uygulama tek yuvada.
     fn grup_ciz(&self, c: &Ciz, k: Kutu, l: &[(&str, &str)]) {
+        if ayarlar::klasor() > 0 { let f = klasor::ciz(c, k, ayarlar::klasor(), true, None, 1.0); for ((yol, ad), y) in l.iter().zip(klasor::yuvalar(c, f)) { self.simge_ciz(c, y, yol, ad) } return }
         c.dolgu(k, k.w * 0.27, t().secili);
         let (b, p) = (k.w * 0.34, k.w * 0.12);
         for (i, (yol, ad)) in l.iter().take(4).enumerate() { self.simge_ciz(c, kutu(k.x + p + (i % 2) as f32 * (b + k.w * 0.08), k.y + p + (i / 2) as f32 * (b + k.w * 0.08), b, b), yol, ad) }
@@ -117,6 +118,7 @@ impl BaslaticiIcerik {
                 self.grup_ciz(c, k, &l);
                 for y in eksik { self.simge_gerek(&y) }
             }
+            Hedef::Dosya(d) if d.klasor && ayarlar::klasor() > 0 => { klasor::ciz(c, c.px_kutu(k), ayarlar::klasor(), false, None, 1.0); }
             Hedef::Dosya(d) => {
                 let a = Self::dosya_anahtari(d);
                 self.simge_al(a.clone(), &d.yol);

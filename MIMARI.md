@@ -97,6 +97,13 @@ is(move || { let n = yavas_is(); posta.gonder(move |v, _p| v.n = n) });   // ark
 - Her modülün görüntüsü üretilir ve **gözle incelenir** (gündüz / akşam / gece, dar / geniş, boş / dolu / hata durumu).
 - Sınama sistemin durumunu değiştirmez: ses, parlaklık, ağ, kayıt defteri, görev, görev çubuğu, pano, kullanıcının dosyaları ve programları. Dosya sınaması `target/sinama/…` içinde. Kişisel bilgi yazdırılmaz (yalnız sayı).
 
+## Güncelleme (`sistem/guncelle.rs`)
+
+- GitHub'ın son yayını sorulur; yalnız kendi depomuzun `WinBarDesktop.exe`'si, SHA-256 özeti tutarsa ve `--surum` ile bu bilgisayarda açılıp çizebildiği görülürse kurulur. Yayına exe `WinBarDesktop.exe` adıyla konur, etiket `vX.Y.Z` olur.
+- Çalışan exe'nin adı değişir, yenisi yerini alır, yeni kabuk `goster <sürüm>` ile eskisini kapatır. Kapanmazsa eskisi geri konur. Artıklar sonraki açılışta silinir.
+- Güncelleme sırasında açık kalan eski araç pencereleri yeni exe'nin yardımcısını (`--konak`) başlatabilir: konak ve boru iletişimi sürümler arasında uyumlu kalmalı.
+- Yayımdan önce denemek için: `WBD_KLASOR` + `WBD_SURUM=2.9.0` + `WBD_GUNCELLE=<surum.json ve exe'nin klasörü>`.
+
 ## 6. Kod üslubu
 
 En az kodla tam iş. Türkçe adlar (ASCII), sıkı satırlar, yorum yalnız kodun gösteremediği "neden" için. Var olanı kullan (`cekirdek`, `gok`, `ayarlar`, `sistem`), yeniden yazma. Bilinen sınırlı kestirme: `// kestirme: <sınır>, <ne zaman büyütülmeli>`. Her karmaşık mantığın küçük bir sınaması vardır. `unsafe` blokları dar tutulur; HRESULT yutulmaz.
@@ -107,9 +114,10 @@ En az kodla tam iş. Türkçe adlar (ASCII), sıkı satırlar, yorum yalnız kod
 |---|---|
 | `cekirdek/` | pencere, çizim kaydı (`ciz`), çizici iş parçacığı (`cizici`), girdi, menü, döngü, takılma yığını (`yigin`), sınama sahnesi |
 | `gok.rs` | güneş / ay konumu, gök renkleri, masanın saati (`gok::unix()`, `gok::yerel()`) |
+| `klasor.rs` | klasör görünümleri (Windows'unki ve bizim beş çizimimiz) |
 | `ayarlar.rs` | kalıcı ayarlar + tema (`ayarlar::al()`, `degistir(|a| …)`, `dinle`) |
 | `kabuk.rs` | modüller arası komutlar (`kabuk::komut(Komut::…)`), sabitlenenler |
 | `bar/` | bar, çizgiden yükselen panel, bar klasörleri, pencere önizlemesi |
-| `sistem/` | konak, pencereler, calistir, cubuk, acilis, tek, olcum, medya, duvar, (denetim merkezinin aygıtları), (hava) |
+| `sistem/` | konak, pencereler, calistir, cubuk, acilis, tek, olcum, medya, duvar, ag (HTTPS), guncelle, (denetim merkezinin aygıtları), (hava) |
 | `baslatici/`, `denetim/`, `masaustu/`, `ayar_pencere/` | kabuk sürecindeki arayüzler |
 | `hesap/`, `yakala/`, `dosya/` | araç süreçleri |

@@ -59,6 +59,8 @@ You can run the same check on your own PC: `WinBarDesktop.exe --tani` writes the
 - **Calculator** – made for the keyboard, with history, unit conversion and exact decimals.
 - **Screenshot tool** (PrtScn) – select an area or a window, draw, cover private parts, number the steps, take the text out of the picture, then copy, save or pin it on top of the screen.
 - **Repeat last command** – Ctrl+Alt+R runs again the last app, file or shortcut you opened.
+- **Folder looks** – keep the Windows folder icon or pick one of five designs: Ufuk (takes the colours of the sky), Kâğıtlı (yellow, with paper), Mavi (blue), Cam (glass) and Çizgi (outline). Used in the file manager, the launcher and the bar.
+- **Updates itself** – when a new version is out a card says so; one click downloads it, checks it and replaces the old one. If anything goes wrong the old version stays.
 - **Settings** – every option in one searchable window (right-click the bar → Ayarlar).
 
 The interface is in Turkish. Everything can be reached with the keyboard and has a name for screen readers.
@@ -87,7 +89,7 @@ The program is `target\release\WinBarDesktop.exe`. [MIMARI.md](MIMARI.md) (in Tu
 
 ## Privacy
 
-No account, no telemetry, no update check. The only network use of its own is the weather: [Open-Meteo](https://open-meteo.com) gets your approximate location (rounded to about 1 km) or the city you typed. BigDataCloud turns the location into a city name; if Windows location is off, it estimates the city from your internet address. To use a fixed city, enter it in Ayarlar → Hava.
+No account, no telemetry. The program uses the network for two things of its own. A few times a day it asks GitHub for the latest version number; nothing about you is sent, and you can turn it off in Ayarlar → Hakkında. The other is the weather: [Open-Meteo](https://open-meteo.com) gets your approximate location (rounded to about 1 km) or the city you typed. BigDataCloud turns the location into a city name; if Windows location is off, it estimates the city from your internet address. To use a fixed city, enter it in Ayarlar → Hava.
 
 ## Author
 

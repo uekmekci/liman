@@ -1,6 +1,6 @@
 //! Önizleme bölmesi: resim, metin, ses / video; ötekiler için küçük resim ya da simge. Altında dosyanın bilgileri.
 use super::{bicim, depo::Iptal, gezgin::*, isler::{self, IsDurum}, metin_gor::MetinGor, oynatici::*, simgeler::*, tara::*, yol};
-use crate::{cekirdek::*, sistem::konak};
+use crate::{ayarlar, cekirdek::*, klasor, sistem::konak};
 use std::{path::Path, sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}}};
 
 const METINLER: [&str; 55] = [".txt", ".md", ".log", ".ini", ".cfg", ".conf", ".csv", ".tsv", ".json", ".xml", ".xaml", ".yml", ".yaml", ".toml", ".html", ".htm", ".css", ".js", ".ts", ".jsx", ".tsx", ".cs", ".csproj", ".sln", ".props", ".c", ".h", ".cpp", ".hpp", ".java", ".kt", ".gradle", ".py", ".rb", ".go", ".rs", ".php", ".sql", ".sh", ".bat", ".cmd", ".ps1", ".reg", ".gitignore", ".srt", ".svg", ".vtt", ".tex", ".lua", ".swift", ".url", ".inf", ".nfo", ".diff", ".lock"];
@@ -8,7 +8,7 @@ const MEDYALAR: [&str; 14] = [".mp3", ".wav", ".wma", ".m4a", ".aac", ".flac", "
 const KENAR: u32 = 1400;
 
 #[derive(Default)]
-pub enum Icerik { #[default] Bos, Bekliyor, Simge(Option<Resim>), Resim(Resim), Metin(MetinGor), Medya(Oynatici) }
+pub enum Icerik { #[default] Bos, Bekliyor, Simge(Option<Resim>), /** kendi simgesi; sıradan bir klasör mü */ Klasor(Option<Resim>, bool), Resim(Resim), Metin(MetinGor), Medya(Oynatici) }
 #[derive(Default)]
 pub struct Onizleme { anahtar: Option<(String, i64, u64)>, bilet: u64, iptal: Iptal, pub icerik: Icerik, pub ad: String, pub satirlar: Vec<(&'static str, String)>, pub ek: Option<(&'static str, String)>, bas: f64, birakilan: Option<Arc<AtomicBool>>, /** başlayacak işin dokunduğu yollar (boş: her yer); `is_yap` işe taşır */ pub tutulan: Vec<String> }
 
@@ -86,7 +86,9 @@ impl Gezgin {
         }
         if yol::sanal(&tam) { self.oniz.icerik = Icerik::Simge(None); return }
         if s.klasor {
-            simge(tam.clone());
+            // sıradan klasör mü, kendi simgesi mi var: örnek klasörünkiyle karşılaştırılır
+            let kok = yol::kok(&tam);
+            konak::simge(&tam, 256, move |r| konak::simge(&klasor_ornegi(), 256, move |o| { let siradan = !kok && r.as_ref().map(|r| &r.veri) == o.as_ref().map(|o| &o.veri); koy(Icerik::Klasor(r, siradan)) }));
             if yol::kok(&tam) { return }
             return is_yolda(Path::new(&tam.clone()), move || { let mut n = 0usize; let r = tara_esz(&tam, false, &iptal, |l| { n += l.len(); if n > 100_000 { iptal.et() } }); if r.is_ok() || n > 100_000 { ek("İçerik", if n == 0 { "Boş".into() } else { format!("{}{}", oge(n.min(100_000)), if n > 100_000 { "den çok" } else { "" }) }) } });
         }
@@ -124,6 +126,7 @@ impl Gezgin {
             let (s, m) = if n == 0 { (simge::GOZ, "Önizlemek için bir dosya seç".to_string()) } else { (simge::HEPSI, format!("{} seçili{}", oge(n), if boyut > 0 { format!(", {}", bicim::boyut(boyut)) } else { String::new() })) };
             return bos_durum(c, a, s, &m);
         }
+        let bilinen = self.oniz.anahtar.as_ref().and_then(|a| self.bilinen_simge(&a.0));
         let o = &mut self.oniz;
         let satirlar: Vec<_> = o.satirlar.iter().chain(o.ek.as_ref().filter(|e| !o.satirlar.iter().any(|x| x.0 == e.0))).cloned().collect();
         const ETIKET: f32 = 92.0;
@@ -137,7 +140,8 @@ impl Gezgin {
         let alt = match &mut o.icerik {
             Icerik::Bos => ust.y,
             Icerik::Bekliyor => { if c.zaman - o.bas > 0.3 { c.yazi(kutu(ust.x, ust.y, ust.w, 120.0), "Hazırlanıyor…", yz(12.0).orta().renk(t.soluk)); } else { c.sonra(300) } ust.y + 136.0 }
-            Icerik::Simge(r) => { let b = kutu(ust.x, ust.y + 12.0, ust.w, 112.0); match r { Some(r) => { c.resim_sigdir(b.ortala(96.0, 96.0), r, 1.0); } None => c.simge_kalin(b.ortala(56.0, 56.0), simge::DOSYA, t.soluk, 1.6) } b.alt_y() + 12.0 }
+            Icerik::Klasor(_, siradan) if ayarlar::klasor() > 0 && (*siradan || bilinen.is_some()) => { let b = kutu(ust.x, ust.y + 12.0, ust.w, 112.0); klasor::ciz(c, b.ortala(112.0, 112.0), ayarlar::klasor(), false, bilinen, 1.0); b.alt_y() + 12.0 }
+            Icerik::Simge(r) | Icerik::Klasor(r, _) => { let b = kutu(ust.x, ust.y + 12.0, ust.w, 112.0); match r { Some(r) => { c.resim_sigdir(b.ortala(96.0, 96.0), r, 1.0); } None => c.simge_kalin(b.ortala(56.0, 56.0), simge::DOSYA, t.soluk, 1.6) } b.alt_y() + 12.0 }
             Icerik::Resim(r) => {
                 let ol = (ust.w * c.olcek / r.en as f32).min(ust.h.min(ust.w * 1.3) * c.olcek / r.boy as f32).min(1.0);
                 let (w, h) = (r.en as f32 * ol / c.olcek, r.boy as f32 * ol / c.olcek);

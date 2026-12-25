@@ -1,6 +1,6 @@
 //! Dosya listesi: ayrıntılar, karolar, sürücüler. Üçü de aynı ızgaradır (ayrıntılarda tek sütun): seçim, klavye, sürükleme ortaktır.
 use super::{bicim, gezgin::*, isler, komut::*, metin_gor, onizleme::{bos_durum, tur_yazi}, simgeler::*, tara::*, ust::*, yol};
-use crate::cekirdek::*;
+use crate::{ayarlar, cekirdek::*, klasor};
 use std::sync::Arc;
 
 const SATIR: f32 = 32.0;
@@ -225,10 +225,14 @@ impl Gezgin {
         yer
     }
 
+    /// İndirilenler, Müzik… klasörünün işareti (kendi çizimimizin üstüne konur).
+    pub fn bilinen_simge(&self, tam: &str) -> Option<Simge> { self.yerler.hizli.iter().find(|x| yol::ayni(&x.1, tam)).map(|x| x.2) }
     /// Satırın simgesi; gelmediyse yerini çizgi simge tutar.
     fn simge_ciz(&mut self, c: &mut Ciz, sag: bool, k: Kutu, s: &Satir, opak: f32) {
         let px = basamak(k.w * c.olcek);
         let yer = self.bolme(sag).yol.clone();
+        let stil = ayarlar::klasor();
+        if stil > 0 && s.klasor { let bilinen = self.bilinen_simge(&s.tam(&yer)); if bilinen.is_some() || self.simgeler.siradan_klasor(s, &yer, px) { klasor::ciz(c, k, stil, false, bilinen, opak); return } }
         match self.simgeler.simge(s, &yer, px) {
             // simge pikseli ekran pikseline bire bir
             Some(r) => { c.resim_sigdir(k, &r, opak); }

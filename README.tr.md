@@ -59,6 +59,8 @@ Aynı denetimi kendi bilgisayarında da yapabilirsin: `WinBarDesktop.exe --tani`
 - **Hesap makinesi** – klavye için yapıldı; geçmişi, birim çevirisi ve tam ondalık hesabı var.
 - **Ekran görüntüsü aracı** (PrtScn) – alan ya da pencere seç, üstüne çiz, özel yerleri kapat, adımları numarala, resimdeki yazıyı al; sonra kopyala, kaydet ya da ekrana sabitle.
 - **Son komutu tekrarla** – Ctrl+Alt+R en son açtığın uygulamayı, dosyayı ya da kısayolu yeniden açar.
+- **Klasör görünümleri** – Windows'un klasör simgesi kalabilir ya da beş tasarımdan biri seçilir: Ufuk (göğün renklerini alır), Kâğıtlı, Mavi, Cam ve Çizgi. Dosyalar'da, başlatıcıda ve barda kullanılır.
+- **Kendini günceller** – yeni sürüm çıkınca bir kart haber verir; tek tıkla iner, denetlenir ve eskisinin yerini alır. Bir şey ters giderse eski sürüm yerinde kalır.
 - **Ayarlar** – bütün seçenekler, içinde arama yapılabilen tek pencerede (bara sağ tık → Ayarlar).
 
 Her şeye klavyeyle ulaşılır ve her öğenin ekran okuyucu için bir adı vardır.
@@ -87,7 +89,7 @@ Program `target\release\WinBarDesktop.exe` olarak çıkar. [MIMARI.md](MIMARI.md
 
 ## Gizlilik
 
-Hesap, kullanım ölçümü ve güncelleme denetimi yok. Programın kendi ağ kullanımı yalnız hava durumudur: [Open-Meteo](https://open-meteo.com) yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) ya da yazdığın şehri alır. BigDataCloud konumu şehir adına çevirir; Windows konumu kapalıysa bulunduğun şehri internet adresinden tahmin eder. Sabit bir şehir kullanmak istersen Ayarlar → Hava bölümüne yaz.
+Hesap ve kullanım ölçümü yok. Program ağı kendiliğinden iki şey için kullanır. Günde birkaç kez GitHub'a son sürüm numarasını sorar; seninle ilgili bir bilgi gönderilmez, Ayarlar → Hakkında bölümünden kapatılır. Öteki hava durumudur: [Open-Meteo](https://open-meteo.com) yaklaşık konumunu (yaklaşık 1 km'ye yuvarlanmış) ya da yazdığın şehri alır. BigDataCloud konumu şehir adına çevirir; Windows konumu kapalıysa bulunduğun şehri internet adresinden tahmin eder. Sabit bir şehir kullanmak istersen Ayarlar → Hava bölümüne yaz.
 
 ## Geliştirici
 

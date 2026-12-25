@@ -35,7 +35,7 @@ pub fn sabitli(u: &Uyg) -> bool { SABIT.with(|s| crate::bar::model::sabitli(&s.b
 use crate::{
     ayar_pencere, ayarlar::{self, Ayarlar}, baslatici::{self, BaslaticiIcerik}, denetim::{self, DenetimIcerik}, dosya::isler::{birakma_kur, BirakOlay}, masaustu,
     bar::{gorunum::{self, BarGorunum, Eylem, Gosterge, Oge, Yon}, klasor::{AdIcerik, KlasorIcerik}, model, onizleme::OnizlemeIcerik, panel::{self, BarYeri}, sekmeler, soru::SoruIcerik},
-    sistem::{acilis, calistir as calis, cubuk, duvar, konak, medya, olcum, pencereler::{self, Masa, OnDurum, PencereBilgi}, prtsc, tek},
+    sistem::{acilis, calistir as calis, cubuk, duvar, guncelle::{self, Durum, Surum}, konak, medya, olcum, pencereler::{self, Masa, OnDurum, PencereBilgi}, prtsc, tek},
 };
 use std::{collections::HashMap, os::windows::process::CommandExt, time::{Duration, Instant}};
 use windows::Win32::{Foundation::{HWND, POINT}, UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::GetCursorPos}};
@@ -332,6 +332,28 @@ impl Kabuk {
         }));
         self.soruyu_getir_sonra();
     }
+    /// Yeni sürüm kartı: tek tıkla iner ve kurulur.
+    fn guncelle_sor(&mut self, s: Surum) {
+        let m = format!("Şu an {} kullanıyorsun. {} indirilir, program yeni sürümle kendiliğinden yeniden açılır. Ayarların ve sabitlediklerin yerinde kalır.", guncelle::bizim(), guncelle::boyut_yazi(s.boyut));
+        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor(&format!("Yeni sürüm hazır: {}", s.ad), &m, "İndir ve kur", "Sonra", Some(60.0), move |e| match e {
+            Some(true) => { guncelle::kur(|h| { ile(|k| k.guncelle_olmadi(&h)); }); sonra(250, || { ile(Kabuk::guncelle_izle); }); }
+            Some(false) => guncelle::ertele(&s, 7),
+            None => guncelle::ertele(&s, 1), // ekranın başında değildi
+        }));
+        self.soruyu_getir_sonra();
+    }
+    fn guncelle_izle(&mut self) {
+        let Durum::Iniyor(s, _) = guncelle::durum() else { return };
+        if self.acik.is_some() || self.soru_bekliyor() || !self.bar.gorunur() { return } // ilerleme Ayarlar'da da görünür
+        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.izle(&format!("{} sürümü iniyor", s.ad), "Bitince bar bir an kaybolur ve yeni sürümle geri gelir.", || match guncelle::durum() { Durum::Iniyor(_, o) => Some(o), Durum::Kuruluyor(_) => Some(1.0), _ => None }));
+        self.panel_ac(PanelTur::Soru, 0.0);
+    }
+    fn guncelle_olmadi(&mut self, neden: &str) {
+        if self.soru_bekliyor() { return } // neden Ayarlar'da da yazılı
+        if self.acik == Some(PanelTur::Soru) { self.panel_kapat(true) }
+        self.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor("Güncelleme kurulamadı", neden, "İndirme sayfasını aç", "Kapat", None, |e| if e == Some(true) { calis::ac(&format!("{}/releases/latest", guncelle::DEPO), |_| {}) }));
+        self.soruyu_getir_sonra();
+    }
     /// Açık klasör panelinden bara sürüklenen üye klasörden çıktı: panel eski üyeyi göstermesin; boşalan klasörün paneli kapanır.
     fn klasoru_tazele(&mut self) {
         if self.acik != Some(PanelTur::Klasor) { return }
@@ -431,6 +453,28 @@ fn prtsc_bak(kalan: u32) {
         if kalan > 0 { sonra(10_000, move || prtsc_bak(kalan - 1)); }
     })
 }
+/// Açılıştan biraz sonra ve altı saatte bir yeni sürüme bakar; ağ yoksa yarım saat sonra yeniden.
+fn guncelle_bak(ms: u32) {
+    sonra(ms, || {
+        if !ayarlar::al().guncelle || !guncelle::kendiliginden() { return guncelle_bak(6 * 3_600_000) }
+        guncelle::denetle(false, |ulasti| { guncelle_goster(); guncelle_bak(if ulasti { 6 * 3_600_000 } else { 1_800_000 }) });
+    });
+}
+/// Kart, bar boşken ve kullanıcı ekranın başındayken çıkar.
+fn guncelle_goster() {
+    let Durum::Var(s) = guncelle::durum() else { return };
+    is_sonra(move || guncelle::sorulur_esz(&s).then_some(s), |s| if let Some(s) = s {
+        let soruldu = ile(|k| { let bos = k.acik.is_none() && !k.soru_bekliyor() && k.masa.durum != OnDurum::TamEkran && dongu::ekran_acik() && !dongu::oturum_kilitli(); if bos { k.guncelle_sor(s) } bos }) == Some(true);
+        if !soruldu { sonra(30_000, guncelle_goster); }
+    })
+}
+/// Az önce güncellendiysek söyle.
+fn guncellendi() {
+    is_sonra(guncelle::guncellendi_esz, |e| if e { ile(|k| if !k.soru_bekliyor() {
+        k.soru.ile::<panel::Panel<SoruIcerik>, _>(|v, _| v.i.sor(&format!("{} sürümü kuruldu", guncelle::bizim()), "Ayarların ve sabitlediklerin yerinde.", "Neler değişti", "Tamam", Some(12.0), |e| if e == Some(true) { calis::ac(&format!("{}/releases/latest", guncelle::DEPO), |_| {}) }));
+        k.soruyu_getir_sonra()
+    }); })
+}
 /// AltGr, Windows'ta Ctrl+Alt'tır: Türkçe Q'da @ € ₺ yazarken (AltGr basılıyken boşluk, E ile T'nin arasındaki R) genel kısayol çalışmasın.
 fn altgr() -> bool { unsafe { GetAsyncKeyState(VK_RMENU.0 as i32) < 0 } }
 const PRTSC_SORULDU: &str = "prtsc-sorusu.txt";
@@ -498,8 +542,6 @@ fn sabiti_tamamla() {
     }));
 }
 fn birlesik(mut l: Vec<Uyg>, yeni: &[Uyg]) -> Vec<Uyg> { for u in yeni { if !l.iter().any(|x| x.ayni(u)) { l.push(u.clone()) } } l }
-/// "3.0.1" > "3.0.0"
-fn yeni_mi(a: &str, b: &str) -> bool { let c = |s: &str| s.split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(); c(a) > c(b) }
 /// Kabuk sürecinin tamamı.
 pub fn calistir(acilista: &[String]) -> ! {
     if yetkiyi_birak() { dongu::bitir(0) }
@@ -513,7 +555,7 @@ pub fn calistir(acilista: &[String]) -> ! {
     if !tek::ilk_mi("kabuk") {
         if tasinacak { onceki = tek::calisan_exe().filter(|e| !ayar::gecici(e.as_ref())) } // zip'ten denenen kopyanın ayarları yerel klasördedir
         // çalışan daha eskiyse yerini bize bırakır (güncelleme); değilse başlatıcısını açar
-        if !tek::gonder_esz("kabuk", &["goster".into(), env!("CARGO_PKG_VERSION").into()]) && let Some((p, exe)) = tek::eski_kopya() {
+        if !tek::gonder_esz("kabuk", &["goster".into(), guncelle::bizim()]) && let Some((p, exe)) = tek::eski_kopya() {
             // 2.x: aynı kilidi tutar ama bizi duymaz
             if !sor("Win Bar Desktop'ın eski sürümü çalışıyor.\n\nKapatılıp yeni sürüm açılsın mı? Ayarların ve bara sabitlediklerin korunur.") { dongu::bitir(0) }
             if tasinacak { onceki = Some(exe) }
@@ -588,10 +630,12 @@ pub fn calistir(acilista: &[String]) -> ! {
     dongu::kisayol(VK_SNAPSHOT, HOT_KEY_MODIFIERS(0), || calis::arac(calis::Arac::Yakala));
     dongu::kisayol(VK_R, MOD_CONTROL | MOD_ALT, || if !altgr() { calis::tekrarla() });
     dongu::kisayol(VK_SPACE, MOD_CONTROL | MOD_ALT, || if !altgr() { ile(|k| { let u = k.baslatici_yeri(); k.panel_ac(PanelTur::Baslatici, u) }); });
-    birazdan(|| tek::dinle("kabuk", |k| match k.first().map(String::as_str) { Some("goster") if k.get(1).is_some_and(|s| yeni_mi(s, env!("CARGO_PKG_VERSION"))) => dongu::cik(), Some("cik") => dongu::cik(), Some("ayarlar") => ayar_pencere::ac(), Some("goster") => { ile(|x| if x.acik != Some(PanelTur::Baslatici) { let u = x.baslatici_yeri(); x.panel_ac(PanelTur::Baslatici, u) }); } _ => {} }));
+    birazdan(|| tek::dinle("kabuk", |k| match k.first().map(String::as_str) { Some("goster") if k.get(1).is_some_and(|s| guncelle::yeni_mi(s, &guncelle::bizim())) => dongu::cik(), Some("cik") => dongu::cik(), Some("ayarlar") => ayar_pencere::ac(), Some("goster") => { ile(|x| if x.acik != Some(PanelTur::Baslatici) { let u = x.baslatici_yeri(); x.panel_ac(PanelTur::Baslatici, u) }); } _ => {} }));
     sonra(60, || masaustu::kur());
     sonra(600, || { ile(|k| { if k.baslatici.is_none() { k.baslatici = Some(bagla::<BaslaticiIcerik>(baslatici::kur(), &k.bar)) } }); sonra(300, || { ile(|k| if k.denetim.is_none() { k.denetim = Some(bagla::<DenetimIcerik>(denetim::kur(), &k.bar)) }); }); });
-    sonra(15_000, || { acilis::onar(); is(eski_artik) });
+    sonra(3000, guncellendi);
+    sonra(15_000, || { acilis::onar(); is(|| { eski_artik(); guncelle::temizle_esz() }) });
+    guncelle_bak(if ayar::deneme().is_empty() { 90_000 } else { 5000 });
     sonra(20_000, || prtsc_bak(12));
     if acilista.iter().any(|x| x == "--bellek") { olcum::bellek_izle() }
     if acilista.iter().any(|x| x == "--sure") { eprintln!("ilk kare: {:.0} ms", dongu::surec_ms()) }
@@ -696,7 +740,6 @@ mod sinama {
         let l = ogeler(&[], &m("a"), &[], &HashMap::new());
         assert!(ogeler(&[], &m("a — 12:01"), &l, &HashMap::new()) == l);
     }
-    #[test] fn surumler() { assert!(yeni_mi("3.0.1", "3.0.0") && yeni_mi("3.10.0", "3.9.9") && !yeni_mi("3.0.0", "3.0.0") && !yeni_mi("2.2.0", "3.0.0")); }
     #[test] fn dikkat_ve_acilis() {
         let c = HashMap::new();
         let m = Masa { pencereler: vec![p(1, r"C:\x.exe", "")], dikkat: vec![1], ..Default::default() };

@@ -6,7 +6,7 @@
 //! Yerleşim yönden bağımsız "u, v" ile yapılır: u çizgi boyunca, v çizgiden içeri; `Yon` ekrana çevirir.
 use super::{model::{self, *}, panel};
 pub use crate::sistem::medya::MedyaDurum;
-use crate::{cekirdek::*, gok};
+use crate::{ayarlar, cekirdek::*, gok, klasor};
 use windows_numerics::Vector2;
 
 /// Bardaki bir öğe ve o anki durumu.
@@ -275,7 +275,10 @@ pub fn karo(c: &Ciz, k: Kutu, s: Simge, renk: Renk, opak: f32) {
 }
 /// Öğenin simgesini çizer: program simgesi, yerleşik karo, klasör (ilk dört üye) ya da baş harf.
 pub fn oge_ciz(c: &Ciz, k: Kutu, u: &Uyg, opak: f32) {
-    if u.klasor() {
+    if u.klasor() && ayarlar::klasor() > 0 {
+        let f = klasor::ciz(c, k, ayarlar::klasor(), true, None, opak);
+        for (x, y) in u.uyeler.iter().zip(klasor::yuvalar(c, f)) { oge_ciz(c, y, x, opak) }
+    } else if u.klasor() {
         c.dolgu(k, k.w * 0.27, Renk::BEYAZ.alfa(0.17 * opak));
         let (b, p) = (k.w * 0.34, k.w * 0.12);
         for (i, x) in u.uyeler.iter().take(4).enumerate() { oge_ciz(c, c.px_kutu(kutu(k.x + p + (i % 2) as f32 * (b + k.w * 0.08), k.y + p + (i / 2) as f32 * (b + k.w * 0.08), b, b)), x, opak) }
